@@ -60,10 +60,13 @@
   const assets = [...window.StageSamples.designs];
   const imageCache = new Map();
   const analysisCache = new Map();
+  const paletteCache = new Map();
   const backdropImages = {};
   let customBackdropImg = null;
   let userCaptionEdited = false;
   let rafId = null;
+  let pendingDraft = false;
+  let settleTimer = null;
   let toastTimer = null;
 
   // DOM helpers
@@ -146,10 +149,17 @@
   function refreshPaletteFromActiveSlot() {
     const asset = getAssetById(state.slots[state.activeSlot] || state.slots.main);
     if (!asset) return;
-    const img = imageCache.get(asset.src);
-    if (img && img.complete) {
-      state.palette = Palette.extract(img, 5);
+    if (paletteCache.has(asset.id)) {
+      state.palette = paletteCache.get(asset.id);
       renderPaletteStrip();
+    } else {
+      const img = imageCache.get(asset.src);
+      if (img && img.complete) {
+        const extracted = Palette.extract(img, 5);
+        paletteCache.set(asset.id, extracted);
+        state.palette = extracted;
+        renderPaletteStrip();
+      }
     }
     renderAnalysisCard();
   }
@@ -187,17 +197,37 @@
     els.canvasFrame.style.height = `${Math.floor(displayH)}px`;
   }
 
-  function scheduleRender() {
+  function getPreviewScale(isDraft) {
+    const ratio = RATIOS[state.ratio] || RATIOS['16:9'];
+    const maxDim = Math.max(ratio.width, ratio.height);
+    const dispW = parseFloat(els.canvasFrame.style.width) || 720;
+    const dispH = parseFloat(els.canvasFrame.style.height) || 480;
+    const dispMax = Math.max(dispW, dispH);
+    const dpr = Math.min(1.5, window.devicePixelRatio || 1);
+    const targetMax = isDraft
+      ? Math.min(820, Math.max(640, Math.round(dispMax)))
+      : Math.min(1180, Math.max(820, Math.round(dispMax * dpr)));
+    return Math.min(1, targetMax / maxDim);
+  }
+
+  function scheduleRender(isDraft = false) {
+    if (isDraft) {
+      pendingDraft = true;
+      clearTimeout(settleTimer);
+      settleTimer = setTimeout(() => {
+        pendingDraft = false;
+        scheduleRender(false);
+      }, 140);
+    }
     if (rafId) return;
     rafId = requestAnimationFrame(() => {
       rafId = null;
-      const ratio = RATIOS[state.ratio] || RATIOS['16:9'];
-      const dpr = Math.min(2, window.devicePixelRatio || 1);
-      const maxDim = Math.max(ratio.width, ratio.height);
-      const previewScale = Math.min(1, (1440 * (dpr > 1 ? 1.15 : 0.85)) / maxDim);
+      const draft = pendingDraft;
+      pendingDraft = false;
       Renderer.render(els.canvas, state, getResolvedImages(), {
-        scale: previewScale,
+        scale: getPreviewScale(draft),
         isExport: false,
+        isDraft: draft,
       });
     });
   }
@@ -596,6 +626,7 @@
     if (idx === -1) return;
     assets.splice(idx, 1);
     analysisCache.delete(assetId);
+    paletteCache.delete(assetId);
 
     Object.keys(state.slots).forEach((s) => {
       if (state.slots[s] === assetId) {
@@ -918,7 +949,7 @@
         slideSlots[sid] = asset ? imageCache.get(asset.src) || null : null;
       });
 
-      Renderer.render(c, slide.overrides, { ...imgs, slots: slideSlots }, { width: thumbW, height: thumbH, isExport: true });
+      Renderer.render(c, { ...slide.overrides, showGuides: false }, { ...imgs, slots: slideSlots }, { width: thumbW, height: thumbH, isExport: false, isDraft: true });
       wrap.appendChild(c);
       card.appendChild(wrap);
 
@@ -1123,7 +1154,7 @@
       input.addEventListener('input', () => {
         state[key] = Number(input.value);
         $(valId).textContent = fmt(state[key]);
-        scheduleRender();
+        scheduleRender(true);
       });
     };
     bindRange('#slider-scale', 'scale', '#val-scale', (v) => `${v}%`);
@@ -1135,7 +1166,7 @@
 
     $('#browser-url-input').addEventListener('input', (e) => {
       state.browserUrl = e.target.value;
-      scheduleRender();
+      scheduleRender(true);
     });
 
     // Safe-zone guides toggle
@@ -1163,7 +1194,7 @@
         media[key] = Number(input.value);
         state.slotMedia[state.activeSlot] = media;
         $(valId).textContent = fmt(media[key]);
-        scheduleRender();
+        scheduleRender(true);
       });
     };
     bindMediaRange('#slider-media-zoom', 'zoom', '#val-media-zoom', (v) => `${v}%`);
@@ -1172,11 +1203,12 @@
 
     // Backdrop & Auto-Style
     $('#custom-bg-color').addEventListener('input', (e) => {
+      const prevBg = state.backdrop;
       state.customBgColor = e.target.value;
       state.backdrop = 'custom-color';
       $('#custom-bg-hex').textContent = e.target.value.toUpperCase();
-      renderBackdrops();
-      scheduleRender();
+      if (prevBg !== 'custom-color') renderBackdrops();
+      scheduleRender(true);
     });
 
     $('#use-palette-bg-btn').addEventListener('click', () => {
@@ -1233,16 +1265,16 @@
     $('#caption-title').addEventListener('input', (e) => {
       userCaptionEdited = true;
       state.captionTitle = e.target.value;
-      scheduleRender();
+      scheduleRender(true);
     });
     $('#caption-subtitle').addEventListener('input', (e) => {
       userCaptionEdited = true;
       state.captionSubtitle = e.target.value;
-      scheduleRender();
+      scheduleRender(true);
     });
     $('#caption-year').addEventListener('input', (e) => {
       state.captionYear = e.target.value;
-      scheduleRender();
+      scheduleRender(true);
     });
 
     // Exports

@@ -4,6 +4,11 @@
 
 window.StageRenderer = (() => {
   let grainCanvas = null;
+  let grainPatternCache = new WeakMap();
+  const goboCache = new Map();
+  let backdropCache = { key: '', canvas: null };
+  let activeDraft = false;
+  let activeExport = false;
 
   function getGrainCanvas() {
     if (grainCanvas) return grainCanvas;
@@ -14,15 +19,74 @@ window.StageRenderer = (() => {
     const ctx = c.getContext('2d');
     const imgData = ctx.createImageData(size, size);
     const d = imgData.data;
+    // Translucent monochrome speckles so source-over avoids slow overlay blending
     for (let i = 0; i < d.length; i += 4) {
-      const v = 128 + (Math.random() - 0.5) * 90;
-      d[i] = v;
-      d[i + 1] = v;
-      d[i + 2] = v;
-      d[i + 3] = 255;
+      const n = Math.random();
+      if (n > 0.52) {
+        d[i] = 255; d[i + 1] = 255; d[i + 2] = 255;
+        d[i + 3] = Math.round((n - 0.52) * 140);
+      } else {
+        d[i] = 16; d[i + 1] = 14; d[i + 2] = 12;
+        d[i + 3] = Math.round((0.52 - n) * 130);
+      }
     }
     ctx.putImageData(imgData, 0, 0);
     grainCanvas = c;
+    return c;
+  }
+
+  function getGrainPattern(ctx) {
+    let pat = grainPatternCache.get(ctx);
+    if (!pat) {
+      pat = ctx.createPattern(getGrainCanvas(), 'repeat');
+      if (pat) grainPatternCache.set(ctx, pat);
+    }
+    return pat;
+  }
+
+  function getCachedGobo(gobo) {
+    if (goboCache.has(gobo)) return goboCache.get(gobo);
+    const gw = 384;
+    const gh = 240;
+    const c = document.createElement('canvas');
+    c.width = gw;
+    c.height = gh;
+    const gctx = c.getContext('2d');
+
+    if (gobo === 'window') {
+      gctx.save();
+      gctx.translate(gw * 0.15, -gh * 0.25);
+      gctx.rotate(0.42);
+      gctx.filter = 'blur(6px)';
+      gctx.fillStyle = 'rgba(22, 20, 18, 0.22)';
+      const step = gh * 0.16;
+      for (let i = -2; i < 9; i++) {
+        gctx.fillRect(-gw * 0.6, i * step, gw * 2.2, step * 0.42);
+      }
+      gctx.restore();
+    } else if (gobo === 'foliage') {
+      gctx.save();
+      gctx.filter = 'blur(5px)';
+      gctx.fillStyle = 'rgba(26, 24, 18, 0.18)';
+      gctx.translate(gw * 0.08, -gh * 0.04);
+      gctx.rotate(0.55);
+      for (let i = 0; i < 8; i++) {
+        const y = i * gh * 0.075;
+        gctx.beginPath();
+        gctx.ellipse(gw * 0.12 + (i % 2) * 4, y, gw * 0.26, gh * 0.024, (i - 3.5) * 0.14, 0, Math.PI * 2);
+        gctx.fill();
+      }
+      gctx.restore();
+    } else if (gobo === 'spotlight') {
+      const spot = gctx.createRadialGradient(gw * 0.5, gh * 0.44, Math.min(gw, gh) * 0.12, gw * 0.5, gh * 0.48, Math.max(gw, gh) * 0.72);
+      spot.addColorStop(0, 'rgba(255, 250, 240, 0.16)');
+      spot.addColorStop(0.55, 'rgba(0, 0, 0, 0)');
+      spot.addColorStop(1, 'rgba(10, 9, 8, 0.34)');
+      gctx.fillStyle = spot;
+      gctx.fillRect(0, 0, gw, gh);
+    }
+
+    goboCache.set(gobo, c);
     return c;
   }
 
@@ -44,7 +108,11 @@ window.StageRenderer = (() => {
   function applyShadow(ctx, intensity, offsetX, offsetY, blur, alphaScale = 1) {
     if (intensity <= 0) return;
     ctx.shadowColor = `rgba(10, 9, 8, ${Math.min(0.65, intensity * 0.42 * alphaScale)})`;
-    ctx.shadowBlur = blur * (0.45 + intensity * 0.75);
+    const rawBlur = blur * (0.45 + intensity * 0.75);
+    // Cap expensive large blur radii during live previews; keep full quality on export
+    ctx.shadowBlur = activeExport
+      ? rawBlur
+      : (activeDraft ? Math.min(24, rawBlur * 0.65) : Math.min(48, rawBlur));
     ctx.shadowOffsetX = offsetX;
     ctx.shadowOffsetY = offsetY * (0.45 + intensity * 0.65);
   }
@@ -123,7 +191,7 @@ window.StageRenderer = (() => {
     const dy = y + (h - drawH) / 2 - panY * (fit === 'contain' ? h * 0.25 : maxPanY);
 
     ctx.imageSmoothingEnabled = true;
-    ctx.imageSmoothingQuality = 'high';
+    ctx.imageSmoothingQuality = activeDraft ? 'low' : 'high';
     ctx.drawImage(img, dx, dy, drawW, drawH);
   }
 
@@ -143,7 +211,7 @@ window.StageRenderer = (() => {
     ctx.save();
     ctx.globalAlpha = isDark ? 0.14 : 0.09;
     ctx.strokeStyle = isDark ? '#1a110b' : '#6c4d2e';
-    const lines = 26;
+    const lines = 16;
     for (let i = 0; i < lines; i++) {
       const ly = y + (i / lines) * h;
       ctx.lineWidth = 1 + (i % 3) * 0.6;
@@ -170,7 +238,7 @@ window.StageRenderer = (() => {
     return preset ? preset.isLight : true;
   }
 
-  function drawBackdrop(ctx, w, h, state, images, isExport) {
+  function drawBackdropRaw(ctx, w, h, state, images, isExport) {
     if (state.backdrop === 'transparent') {
       if (!isExport) {
         drawCheckerboard(ctx, w, h);
@@ -203,7 +271,6 @@ window.StageRenderer = (() => {
       grad.addColorStop(1, pair.to);
       ctx.fillStyle = grad;
       ctx.fillRect(0, 0, w, h);
-      // Soft key-light bloom
       const glow = ctx.createRadialGradient(w * 0.22, h * 0.14, 0, w * 0.22, h * 0.14, Math.max(w, h) * 0.72);
       glow.addColorStop(0, 'rgba(255,255,255,0.28)');
       glow.addColorStop(1, 'rgba(255,255,255,0)');
@@ -230,7 +297,6 @@ window.StageRenderer = (() => {
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, w, h);
 
-    // Subtle studio key light from upper-left
     const bloom = ctx.createRadialGradient(w * 0.25, h * 0.15, 0, w * 0.25, h * 0.15, Math.max(w, h) * 0.78);
     bloom.addColorStop(0, preset.isLight ? 'rgba(255,255,255,0.34)' : 'rgba(255,255,255,0.08)');
     bloom.addColorStop(1, 'rgba(255,255,255,0)');
@@ -240,43 +306,41 @@ window.StageRenderer = (() => {
 
   function drawGoboOverlay(ctx, w, h, gobo) {
     if (!gobo || gobo === 'none') return;
+    const cached = getCachedGobo(gobo);
     ctx.save();
-
-    if (gobo === 'window') {
-      ctx.globalCompositeOperation = 'multiply';
-      ctx.translate(w * 0.15, -h * 0.25);
-      ctx.rotate(0.42);
-      ctx.filter = `blur(${Math.round(Math.min(w, h) * 0.018)}px)`;
-      const count = 9;
-      const step = h * 0.16;
-      ctx.fillStyle = 'rgba(22, 20, 18, 0.22)';
-      for (let i = -2; i < count; i++) {
-        ctx.fillRect(-w * 0.6, i * step, w * 2.2, step * 0.42);
-      }
-      ctx.filter = 'none';
-    } else if (gobo === 'foliage') {
-      ctx.globalCompositeOperation = 'multiply';
-      ctx.filter = `blur(${Math.round(Math.min(w, h) * 0.016)}px)`;
-      ctx.fillStyle = 'rgba(26, 24, 18, 0.16)';
-      ctx.translate(w * 0.08, -h * 0.04);
-      ctx.rotate(0.55);
-      for (let i = 0; i < 8; i++) {
-        const y = i * h * 0.075;
-        ctx.beginPath();
-        ctx.ellipse(w * 0.12 + (i % 2) * 18, y, w * 0.26, h * 0.022, (i - 3.5) * 0.14, 0, Math.PI * 2);
-        ctx.fill();
-      }
-      ctx.filter = 'none';
-    } else if (gobo === 'spotlight') {
-      const spot = ctx.createRadialGradient(w * 0.5, h * 0.44, Math.min(w, h) * 0.12, w * 0.5, h * 0.48, Math.max(w, h) * 0.72);
-      spot.addColorStop(0, 'rgba(255, 250, 240, 0.14)');
-      spot.addColorStop(0.55, 'rgba(0, 0, 0, 0)');
-      spot.addColorStop(1, 'rgba(10, 9, 8, 0.34)');
-      ctx.fillStyle = spot;
-      ctx.fillRect(0, 0, w, h);
+    if (gobo === 'window' || gobo === 'foliage') {
+      ctx.globalAlpha = 0.88;
     }
-
+    ctx.drawImage(cached, 0, 0, w, h);
     ctx.restore();
+  }
+
+  function drawBackdrop(ctx, w, h, state, images, isExport) {
+    if (isExport) {
+      drawBackdropRaw(ctx, w, h, state, images, true);
+      drawGoboOverlay(ctx, w, h, state.gobo);
+      return;
+    }
+    const bgImg = images.backdrops[state.backdrop];
+    const hasCustom = Boolean(images.customBackdrop?.src);
+    const key = [
+      w, h, state.backdrop, state.customBgColor, state.gobo,
+      state.backdrop === 'palette-gradient' ? (state.palette || []).join(',') : '',
+      bgImg?.naturalWidth || 0,
+      hasCustom && state.backdrop === 'custom-image' ? images.customBackdrop.naturalWidth : 0,
+    ].join('|');
+
+    if (backdropCache.key !== key) {
+      if (!backdropCache.canvas) backdropCache.canvas = document.createElement('canvas');
+      backdropCache.canvas.width = w;
+      backdropCache.canvas.height = h;
+      const bctx = backdropCache.canvas.getContext('2d');
+      bctx.clearRect(0, 0, w, h);
+      drawBackdropRaw(bctx, w, h, state, images, false);
+      drawGoboOverlay(bctx, w, h, state.gobo);
+      backdropCache.key = key;
+    }
+    ctx.drawImage(backdropCache.canvas, 0, 0);
   }
 
   function drawAtmosphere(ctx, w, h, state) {
@@ -291,12 +355,11 @@ window.StageRenderer = (() => {
       ctx.fillRect(0, 0, w, h);
     }
 
-    if (state.grain > 0) {
+    if (state.grain > 0 && !activeDraft) {
       const g = state.grain / 100;
       ctx.save();
-      ctx.globalAlpha = g * 0.18;
-      ctx.globalCompositeOperation = 'overlay';
-      const pattern = ctx.createPattern(getGrainCanvas(), 'repeat');
+      ctx.globalAlpha = g * 0.42;
+      const pattern = getGrainPattern(ctx);
       if (pattern) {
         ctx.fillStyle = pattern;
         ctx.fillRect(0, 0, w, h);
@@ -1981,59 +2044,65 @@ window.StageRenderer = (() => {
       canvas.height = height;
     }
 
-    const ctx = canvas.getContext('2d');
-    ctx.clearRect(0, 0, width, height);
+    const isExport = Boolean(opts.isExport);
+    activeExport = isExport;
+    activeDraft = Boolean(opts.isDraft) && !isExport;
 
-    // 1. Studio Backdrop
-    drawBackdrop(ctx, width, height, state, images, Boolean(opts.isExport));
+    try {
+      const ctx = canvas.getContext('2d');
+      ctx.clearRect(0, 0, width, height);
 
-    // 2. Shadow Gobo (before mockup so light falls behind the object)
-    drawGoboOverlay(ctx, width, height, state.gobo);
+      // 1. Studio Backdrop + Cached Shadow Gobo
+      drawBackdrop(ctx, width, height, state, images, isExport);
 
-    // 3. Mockup Scene centered with scale, tilt & caption clearance
-    const finish = window.StageTemplates.getFinish(state.finish);
-    const shadow = (state.shadow ?? 68) / 100;
-    const scaleFactor = ((state.scale ?? 100) / 100) * (state.showCaption ? 0.88 : 1);
-    const captionShiftY = state.showCaption
-      ? (state.captionStyle === 'corner' ? height * 0.032 : -height * 0.036)
-      : 0;
-    const rad = ((state.angle || 0) * Math.PI) / 180;
+      // 2. Mockup Scene centered with scale, tilt & caption clearance
+      const finish = window.StageTemplates.getFinish(state.finish);
+      const shadow = (state.shadow ?? 68) / 100;
+      const scaleFactor = ((state.scale ?? 100) / 100) * (state.showCaption ? 0.88 : 1);
+      const captionShiftY = state.showCaption
+        ? (state.captionStyle === 'corner' ? height * 0.032 : -height * 0.036)
+        : 0;
+      const rad = ((state.angle || 0) * Math.PI) / 180;
 
-    const renderState = opts.isExport ? { ...state, showGuides: false } : state;
-    ctx.save();
-    ctx.translate(width / 2, height / 2 + captionShiftY);
-    ctx.rotate(rad);
-    ctx.scale(scaleFactor, scaleFactor);
+      const renderState = isExport ? { ...state, showGuides: false } : state;
+      ctx.save();
+      ctx.translate(width / 2, height / 2 + captionShiftY);
+      ctx.rotate(rad);
+      ctx.scale(scaleFactor, scaleFactor);
 
-    switch (renderState.templateId) {
-      case 'macbook':         drawMacBook(ctx, width, height, renderState, images, finish, shadow); break;
-      case 'browser':         drawBrowser(ctx, width, height, renderState, images, finish, shadow); break;
-      case 'iphone':          drawIPhone(ctx, width, height, renderState, images, finish, shadow); break;
-      case 'dual-phone':      drawDualPhone(ctx, width, height, renderState, images, finish, shadow); break;
-      case 'multi-device':    drawMultiDevice(ctx, width, height, renderState, images, finish, shadow); break;
-      case 'cards':           drawCards(ctx, width, height, renderState, images, finish, shadow); break;
-      case 'poster':          drawPoster(ctx, width, height, renderState, images, finish, shadow); break;
-      case 'brand-sheet':     drawBrandSheet(ctx, width, height, renderState, images, finish, shadow); break;
-      case 'magazine':        drawMagazine(ctx, width, height, renderState, images, finish, shadow); break;
-      case 'bento':           drawBento(ctx, width, height, renderState, images, finish, shadow); break;
-      case 'ig-post':         drawIGPost(ctx, width, height, renderState, images, finish, shadow); break;
-      case 'ig-story':        drawIGStory(ctx, width, height, renderState, images, finish, shadow); break;
-      case 'ig-carousel':     drawIGCarousel(ctx, width, height, renderState, images, finish, shadow); break;
-      case 'banner-linkedin': drawBannerLinkedIn(ctx, width, height, renderState, images, finish, shadow); break;
-      case 'banner-social':   drawBannerSocial(ctx, width, height, renderState, images, finish, shadow); break;
-      case 'flyer-flatlay':   drawFlyerFlatlay(ctx, width, height, renderState, images, finish, shadow); break;
-      case 'flyer-stand':     drawFlyerStand(ctx, width, height, renderState, images, finish, shadow); break;
-      case 'invite-card':     drawInviteCard(ctx, width, height, renderState, images, finish, shadow); break;
-      case 'logo-showcase':   drawLogoShowcase(ctx, width, height, renderState, images, finish, shadow); break;
-      default:                drawMacBook(ctx, width, height, renderState, images, finish, shadow);
+      switch (renderState.templateId) {
+        case 'macbook':         drawMacBook(ctx, width, height, renderState, images, finish, shadow); break;
+        case 'browser':         drawBrowser(ctx, width, height, renderState, images, finish, shadow); break;
+        case 'iphone':          drawIPhone(ctx, width, height, renderState, images, finish, shadow); break;
+        case 'dual-phone':      drawDualPhone(ctx, width, height, renderState, images, finish, shadow); break;
+        case 'multi-device':    drawMultiDevice(ctx, width, height, renderState, images, finish, shadow); break;
+        case 'cards':           drawCards(ctx, width, height, renderState, images, finish, shadow); break;
+        case 'poster':          drawPoster(ctx, width, height, renderState, images, finish, shadow); break;
+        case 'brand-sheet':     drawBrandSheet(ctx, width, height, renderState, images, finish, shadow); break;
+        case 'magazine':        drawMagazine(ctx, width, height, renderState, images, finish, shadow); break;
+        case 'bento':           drawBento(ctx, width, height, renderState, images, finish, shadow); break;
+        case 'ig-post':         drawIGPost(ctx, width, height, renderState, images, finish, shadow); break;
+        case 'ig-story':        drawIGStory(ctx, width, height, renderState, images, finish, shadow); break;
+        case 'ig-carousel':     drawIGCarousel(ctx, width, height, renderState, images, finish, shadow); break;
+        case 'banner-linkedin': drawBannerLinkedIn(ctx, width, height, renderState, images, finish, shadow); break;
+        case 'banner-social':   drawBannerSocial(ctx, width, height, renderState, images, finish, shadow); break;
+        case 'flyer-flatlay':   drawFlyerFlatlay(ctx, width, height, renderState, images, finish, shadow); break;
+        case 'flyer-stand':     drawFlyerStand(ctx, width, height, renderState, images, finish, shadow); break;
+        case 'invite-card':     drawInviteCard(ctx, width, height, renderState, images, finish, shadow); break;
+        case 'logo-showcase':   drawLogoShowcase(ctx, width, height, renderState, images, finish, shadow); break;
+        default:                drawMacBook(ctx, width, height, renderState, images, finish, shadow);
+      }
+      ctx.restore();
+
+      // 3. Subtle Vignette & Film/Paper Grain
+      drawAtmosphere(ctx, width, height, state);
+
+      // 4. Optional Editorial Portfolio Caption
+      drawCaptionOverlay(ctx, width, height, state);
+    } finally {
+      activeDraft = false;
+      activeExport = false;
     }
-    ctx.restore();
-
-    // 4. Subtle Vignette & Film/Paper Grain
-    drawAtmosphere(ctx, width, height, state);
-
-    // 5. Optional Editorial Portfolio Caption
-    drawCaptionOverlay(ctx, width, height, state);
   }
 
   return { render };
