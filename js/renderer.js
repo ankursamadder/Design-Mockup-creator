@@ -1,0 +1,1257 @@
+/* ============================================================================
+   STAGE — High-Precision Canvas Mockup & Showcase Renderer
+   ============================================================================ */
+
+window.StageRenderer = (() => {
+  let grainCanvas = null;
+
+  function getGrainCanvas() {
+    if (grainCanvas) return grainCanvas;
+    const size = 256;
+    const c = document.createElement('canvas');
+    c.width = size;
+    c.height = size;
+    const ctx = c.getContext('2d');
+    const imgData = ctx.createImageData(size, size);
+    const d = imgData.data;
+    for (let i = 0; i < d.length; i += 4) {
+      const v = 128 + (Math.random() - 0.5) * 90;
+      d[i] = v;
+      d[i + 1] = v;
+      d[i + 2] = v;
+      d[i + 3] = 255;
+    }
+    ctx.putImageData(imgData, 0, 0);
+    grainCanvas = c;
+    return c;
+  }
+
+  function roundedRect(ctx, x, y, w, h, r) {
+    const rad = Math.max(0, Math.min(r, w / 2, h / 2));
+    ctx.beginPath();
+    ctx.moveTo(x + rad, y);
+    ctx.lineTo(x + w - rad, y);
+    ctx.quadraticCurveTo(x + w, y, x + w, y + rad);
+    ctx.lineTo(x + w, y + h - rad);
+    ctx.quadraticCurveTo(x + w, y + h, x + w - rad, y + h);
+    ctx.lineTo(x + rad, y + h);
+    ctx.quadraticCurveTo(x, y + h, x, y + h - rad);
+    ctx.lineTo(x, y + rad);
+    ctx.quadraticCurveTo(x, y, x + rad, y);
+    ctx.closePath();
+  }
+
+  function applyShadow(ctx, intensity, offsetX, offsetY, blur, alphaScale = 1) {
+    if (intensity <= 0) return;
+    ctx.shadowColor = `rgba(10, 9, 8, ${Math.min(0.65, intensity * 0.42 * alphaScale)})`;
+    ctx.shadowBlur = blur * (0.45 + intensity * 0.75);
+    ctx.shadowOffsetX = offsetX;
+    ctx.shadowOffsetY = offsetY * (0.45 + intensity * 0.65);
+  }
+
+  function clearShadow(ctx) {
+    ctx.shadowColor = 'transparent';
+    ctx.shadowBlur = 0;
+    ctx.shadowOffsetX = 0;
+    ctx.shadowOffsetY = 0;
+  }
+
+  function drawCheckerboard(ctx, w, h) {
+    const tile = Math.max(16, Math.round(Math.min(w, h) / 42));
+    ctx.fillStyle = '#222225';
+    ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = '#2c2c30';
+    for (let y = 0; y < h; y += tile) {
+      for (let x = 0; x < w; x += tile) {
+        if (((x / tile) + (y / tile)) % 2 === 0) {
+          ctx.fillRect(x, y, tile, tile);
+        }
+      }
+    }
+  }
+
+  /**
+   * Draws an image into a rectangular slot with cover/contain, zoom, and pan.
+   */
+  function drawImageInRect(ctx, img, x, y, w, h, media = {}, bgFill = '#1b1b1d') {
+    ctx.fillStyle = bgFill;
+    ctx.fillRect(x, y, w, h);
+
+    if (!img || !img.complete || !img.naturalWidth) {
+      ctx.fillStyle = 'rgba(255,255,255,0.08)';
+      ctx.fillRect(x, y, w, h);
+      return;
+    }
+
+    const fit = media.fit || 'cover';
+    const zoom = (media.zoom || 100) / 100;
+    const panX = (media.panX || 0) / 100;
+    const panY = (media.panY || 0) / 100;
+
+    const iw = img.naturalWidth;
+    const ih = img.naturalHeight;
+    const imgRatio = iw / ih;
+    const boxRatio = w / h;
+
+    let drawW;
+    let drawH;
+    if (fit === 'contain') {
+      if (imgRatio > boxRatio) {
+        drawW = w;
+        drawH = w / imgRatio;
+      } else {
+        drawH = h;
+        drawW = h * imgRatio;
+      }
+    } else {
+      if (imgRatio > boxRatio) {
+        drawH = h;
+        drawW = h * imgRatio;
+      } else {
+        drawW = w;
+        drawH = w / imgRatio;
+      }
+    }
+
+    drawW *= zoom;
+    drawH *= zoom;
+
+    const maxPanX = Math.max(0, (drawW - w) / 2);
+    const maxPanY = Math.max(0, (drawH - h) / 2);
+
+    const dx = x + (w - drawW) / 2 - panX * (fit === 'contain' ? w * 0.25 : maxPanX);
+    const dy = y + (h - drawH) / 2 - panY * (fit === 'contain' ? h * 0.25 : maxPanY);
+
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(img, dx, dy, drawW, drawH);
+  }
+
+  function drawGlassSheen(ctx, x, y, w, h, opacity = 0.085) {
+    ctx.save();
+    const grad = ctx.createLinearGradient(x, y, x + w * 0.85, y + h * 0.65);
+    grad.addColorStop(0, `rgba(255,255,255,${opacity * 1.15})`);
+    grad.addColorStop(0.28, `rgba(255,255,255,${opacity * 0.35})`);
+    grad.addColorStop(0.46, 'rgba(255,255,255,0)');
+    grad.addColorStop(1, 'rgba(0,0,0,0.03)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(x, y, w, h);
+    ctx.restore();
+  }
+
+  function drawWoodTexture(ctx, x, y, w, h, isDark) {
+    ctx.save();
+    ctx.globalAlpha = isDark ? 0.14 : 0.09;
+    ctx.strokeStyle = isDark ? '#1a110b' : '#6c4d2e';
+    const lines = 26;
+    for (let i = 0; i < lines; i++) {
+      const ly = y + (i / lines) * h;
+      ctx.lineWidth = 1 + (i % 3) * 0.6;
+      ctx.beginPath();
+      ctx.moveTo(x, ly);
+      ctx.bezierCurveTo(x + w * 0.3, ly + Math.sin(i * 1.7) * 5, x + w * 0.7, ly - Math.cos(i * 1.2) * 5, x + w, ly);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  function isBackdropLight(state) {
+    if (state.backdrop === 'custom-color') {
+      return window.StagePalette.isLightColor(state.customBgColor);
+    }
+    if (state.backdrop === 'palette-gradient' && state.palette?.length) {
+      const pair = window.StagePalette.buildStudioGradient(state.palette);
+      return window.StagePalette.isLightColor(pair.from);
+    }
+    if (state.backdrop === 'custom-image') {
+      return false;
+    }
+    const preset = window.StageTemplates.getBackdrop(state.backdrop);
+    return preset ? preset.isLight : true;
+  }
+
+  function drawBackdrop(ctx, w, h, state, images, isExport) {
+    if (state.backdrop === 'transparent') {
+      if (!isExport) {
+        drawCheckerboard(ctx, w, h);
+      } else {
+        ctx.clearRect(0, 0, w, h);
+      }
+      return;
+    }
+
+    if (state.backdrop === 'custom-image' && images.customBackdrop) {
+      drawImageInRect(ctx, images.customBackdrop, 0, 0, w, h, { fit: 'cover', zoom: 100 });
+      return;
+    }
+
+    if (state.backdrop === 'custom-color') {
+      const base = state.customBgColor || '#e9e3d8';
+      const light = window.StagePalette.isLightColor(base);
+      const grad = ctx.createLinearGradient(0, 0, w, h);
+      grad.addColorStop(0, window.StagePalette.mixHex(base, '#ffffff', light ? 0.2 : 0.08));
+      grad.addColorStop(1, window.StagePalette.mixHex(base, '#000000', light ? 0.09 : 0.24));
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, w, h);
+      return;
+    }
+
+    if (state.backdrop === 'palette-gradient') {
+      const pair = window.StagePalette.buildStudioGradient(state.palette);
+      const grad = ctx.createLinearGradient(0, 0, w, h);
+      grad.addColorStop(0, pair.from);
+      grad.addColorStop(1, pair.to);
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, w, h);
+      // Soft key-light bloom
+      const glow = ctx.createRadialGradient(w * 0.22, h * 0.14, 0, w * 0.22, h * 0.14, Math.max(w, h) * 0.72);
+      glow.addColorStop(0, 'rgba(255,255,255,0.28)');
+      glow.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.fillStyle = glow;
+      ctx.fillRect(0, 0, w, h);
+      return;
+    }
+
+    const preset = window.StageTemplates.getBackdrop(state.backdrop);
+    if (preset.type === 'image') {
+      const img = images.backdrops[preset.id];
+      if (img && img.complete && img.naturalWidth) {
+        drawImageInRect(ctx, img, 0, 0, w, h, { fit: 'cover', zoom: 100 });
+        return;
+      }
+      ctx.fillStyle = preset.isLight ? '#e8e2d8' : '#202124';
+      ctx.fillRect(0, 0, w, h);
+      return;
+    }
+
+    const grad = ctx.createLinearGradient(0, 0, w, h);
+    grad.addColorStop(0, preset.from);
+    grad.addColorStop(1, preset.to);
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, w, h);
+
+    // Subtle studio key light from upper-left
+    const bloom = ctx.createRadialGradient(w * 0.25, h * 0.15, 0, w * 0.25, h * 0.15, Math.max(w, h) * 0.78);
+    bloom.addColorStop(0, preset.isLight ? 'rgba(255,255,255,0.34)' : 'rgba(255,255,255,0.08)');
+    bloom.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = bloom;
+    ctx.fillRect(0, 0, w, h);
+  }
+
+  function drawGoboOverlay(ctx, w, h, gobo) {
+    if (!gobo || gobo === 'none') return;
+    ctx.save();
+
+    if (gobo === 'window') {
+      ctx.globalCompositeOperation = 'multiply';
+      ctx.translate(w * 0.15, -h * 0.25);
+      ctx.rotate(0.42);
+      ctx.filter = `blur(${Math.round(Math.min(w, h) * 0.018)}px)`;
+      const count = 9;
+      const step = h * 0.16;
+      ctx.fillStyle = 'rgba(22, 20, 18, 0.22)';
+      for (let i = -2; i < count; i++) {
+        ctx.fillRect(-w * 0.6, i * step, w * 2.2, step * 0.42);
+      }
+      ctx.filter = 'none';
+    } else if (gobo === 'foliage') {
+      ctx.globalCompositeOperation = 'multiply';
+      ctx.filter = `blur(${Math.round(Math.min(w, h) * 0.016)}px)`;
+      ctx.fillStyle = 'rgba(26, 24, 18, 0.16)';
+      ctx.translate(w * 0.08, -h * 0.04);
+      ctx.rotate(0.55);
+      for (let i = 0; i < 8; i++) {
+        const y = i * h * 0.075;
+        ctx.beginPath();
+        ctx.ellipse(w * 0.12 + (i % 2) * 18, y, w * 0.26, h * 0.022, (i - 3.5) * 0.14, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.filter = 'none';
+    } else if (gobo === 'spotlight') {
+      const spot = ctx.createRadialGradient(w * 0.5, h * 0.44, Math.min(w, h) * 0.12, w * 0.5, h * 0.48, Math.max(w, h) * 0.72);
+      spot.addColorStop(0, 'rgba(255, 250, 240, 0.14)');
+      spot.addColorStop(0.55, 'rgba(0, 0, 0, 0)');
+      spot.addColorStop(1, 'rgba(10, 9, 8, 0.34)');
+      ctx.fillStyle = spot;
+      ctx.fillRect(0, 0, w, h);
+    }
+
+    ctx.restore();
+  }
+
+  function drawAtmosphere(ctx, w, h, state) {
+    if (state.backdrop === 'transparent') return;
+
+    if (state.vignette > 0) {
+      const v = state.vignette / 100;
+      const grad = ctx.createRadialGradient(w / 2, h / 2, Math.min(w, h) * 0.28, w / 2, h / 2, Math.max(w, h) * 0.78);
+      grad.addColorStop(0, 'rgba(0,0,0,0)');
+      grad.addColorStop(1, `rgba(10, 9, 8, ${v * 0.48})`);
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, w, h);
+    }
+
+    if (state.grain > 0) {
+      const g = state.grain / 100;
+      ctx.save();
+      ctx.globalAlpha = g * 0.18;
+      ctx.globalCompositeOperation = 'overlay';
+      const pattern = ctx.createPattern(getGrainCanvas(), 'repeat');
+      if (pattern) {
+        ctx.fillStyle = pattern;
+        ctx.fillRect(0, 0, w, h);
+      }
+      ctx.restore();
+    }
+  }
+
+  // ==========================================================================
+  // Device & Branding Mockup Renderers
+  // ==========================================================================
+
+  function drawMacBook(ctx, w, h, state, images, finish, shadow) {
+    const scrAspect = 16 / 9.15;
+    const maxW = w * 0.74;
+    const maxH = h * 0.68;
+    let scrW = maxW;
+    let scrH = scrW / scrAspect;
+    if (scrH > maxH) {
+      scrH = maxH;
+      scrW = scrH * scrAspect;
+    }
+
+    const bezel = Math.max(10, scrW * 0.021);
+    const lidW = scrW + bezel * 2;
+    const lidH = scrH + bezel * 2.15;
+    const baseW = lidW * 1.18;
+    const baseH = Math.max(14, lidH * 0.044);
+    const lidX = -lidW / 2;
+    const lidY = -(lidH + baseH) / 2;
+
+    if (finish.id === 'none') {
+      const r = state.radius * (scrW / 800);
+      ctx.save();
+      applyShadow(ctx, shadow, 0, scrH * 0.07, scrH * 0.14);
+      roundedRect(ctx, -scrW / 2, -scrH / 2, scrW, scrH, r);
+      ctx.fillStyle = '#111';
+      ctx.fill();
+      clearShadow(ctx);
+      ctx.clip();
+      drawImageInRect(ctx, images.slots.main, -scrW / 2, -scrH / 2, scrW, scrH, state.slotMedia.main);
+      drawGlassSheen(ctx, -scrW / 2, -scrH / 2, scrW, scrH, 0.06);
+      ctx.restore();
+      return;
+    }
+
+    // Soft contact ground shadow beneath laptop base
+    if (shadow > 0) {
+      ctx.save();
+      const sy = lidY + lidH + baseH * 0.92;
+      const gGrad = ctx.createRadialGradient(0, sy, baseW * 0.08, 0, sy, baseW * 0.56);
+      gGrad.addColorStop(0, `rgba(10,9,8,${shadow * 0.42})`);
+      gGrad.addColorStop(0.65, `rgba(10,9,8,${shadow * 0.14})`);
+      gGrad.addColorStop(1, 'rgba(10,9,8,0)');
+      ctx.fillStyle = gGrad;
+      ctx.beginPath();
+      ctx.ellipse(0, sy, baseW * 0.56, baseH * 2.2, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // Outer metallic lid shell
+    const lidR = Math.max(12, lidW * 0.024);
+    ctx.save();
+    applyShadow(ctx, shadow, 0, lidH * 0.045, lidH * 0.11, 0.85);
+    const bodyGrad = ctx.createLinearGradient(lidX, lidY, lidX + lidW, lidY + lidH);
+    bodyGrad.addColorStop(0, finish.edge);
+    bodyGrad.addColorStop(0.5, finish.body);
+    bodyGrad.addColorStop(1, finish.edge);
+    ctx.fillStyle = bodyGrad;
+    roundedRect(ctx, lidX - 3, lidY - 3, lidW + 6, lidH + 6, lidR + 3);
+    ctx.fill();
+    clearShadow(ctx);
+
+    // Inner dark glass bezel
+    ctx.fillStyle = finish.bezel;
+    roundedRect(ctx, lidX, lidY, lidW, lidH, lidR);
+    ctx.fill();
+
+    // Rim highlight
+    ctx.strokeStyle = 'rgba(255,255,255,0.22)';
+    ctx.lineWidth = 1.5;
+    roundedRect(ctx, lidX - 2, lidY - 2, lidW + 4, lidH + 4, lidR + 2);
+    ctx.stroke();
+
+    // Screen content
+    const sx = lidX + bezel;
+    const sy = lidY + bezel * 0.92;
+    ctx.save();
+    roundedRect(ctx, sx, sy, scrW, scrH, Math.max(6, lidR * 0.45));
+    ctx.clip();
+    drawImageInRect(ctx, images.slots.main, sx, sy, scrW, scrH, state.slotMedia.main, '#0e0e10');
+    drawGlassSheen(ctx, sx, sy, scrW, scrH, 0.075);
+
+    // Subtle MacBook notch
+    const notchW = scrW * 0.13;
+    const notchH = Math.max(8, bezel * 0.92);
+    ctx.fillStyle = finish.bezel;
+    roundedRect(ctx, -notchW / 2, sy - 2, notchW, notchH + 2, notchH * 0.38);
+    ctx.fill();
+    // Camera lens dot
+    ctx.fillStyle = '#252932';
+    ctx.beginPath();
+    ctx.arc(0, sy + notchH * 0.42, Math.max(2, notchH * 0.16), 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    // Laptop bottom metallic deck
+    const baseX = -baseW / 2;
+    const baseY = lidY + lidH - 2;
+    const deckGrad = ctx.createLinearGradient(baseX, baseY, baseX + baseW, baseY);
+    deckGrad.addColorStop(0, finish.edge);
+    deckGrad.addColorStop(0.14, finish.body);
+    deckGrad.addColorStop(0.5, finish.light ? '#eceef1' : '#3a3b41');
+    deckGrad.addColorStop(0.86, finish.body);
+    deckGrad.addColorStop(1, finish.edge);
+    ctx.fillStyle = deckGrad;
+    ctx.beginPath();
+    ctx.moveTo(baseX + 3, baseY);
+    ctx.lineTo(baseX + baseW - 3, baseY);
+    ctx.quadraticCurveTo(baseX + baseW, baseY, baseX + baseW, baseY + baseH * 0.35);
+    ctx.lineTo(baseX + baseW, baseY + baseH * 0.55);
+    ctx.quadraticCurveTo(baseX + baseW, baseY + baseH, baseX + baseW - baseH * 1.4, baseY + baseH);
+    ctx.lineTo(baseX + baseH * 1.4, baseY + baseH);
+    ctx.quadraticCurveTo(baseX, baseY + baseH, baseX, baseY + baseH * 0.55);
+    ctx.lineTo(baseX, baseY + baseH * 0.35);
+    ctx.quadraticCurveTo(baseX, baseY, baseX + 3, baseY);
+    ctx.closePath();
+    ctx.fill();
+
+    // Center thumb-open notch
+    const thumbW = baseW * 0.125;
+    const thumbH = baseH * 0.36;
+    ctx.fillStyle = 'rgba(0,0,0,0.22)';
+    roundedRect(ctx, -thumbW / 2, baseY - 1, thumbW, thumbH + 1, thumbH * 0.55);
+    ctx.fill();
+
+    // Subtle hinge seam line
+    ctx.fillStyle = 'rgba(0,0,0,0.32)';
+    ctx.fillRect(lidX + 4, baseY, lidW - 8, 2);
+
+    ctx.restore();
+  }
+
+  function drawBrowser(ctx, w, h, state, images, finish, shadow) {
+    const contentAspect = 16 / 10;
+    const maxW = w * 0.78;
+    const maxH = h * 0.72;
+    let cw = maxW;
+    let ch = cw / contentAspect;
+    if (ch > maxH) {
+      ch = maxH;
+      cw = ch * contentAspect;
+    }
+
+    const frameless = finish.id === 'none';
+    const barH = frameless ? 0 : Math.max(36, Math.min(54, cw * 0.044));
+    const totalH = ch + barH;
+    const x = -cw / 2;
+    const y = -totalH / 2;
+    const r = Math.max(4, state.radius * (cw / 900));
+
+    ctx.save();
+    applyShadow(ctx, shadow, 0, totalH * 0.06, totalH * 0.15, 1.05);
+    roundedRect(ctx, x, y, cw, totalH, r);
+    ctx.fillStyle = frameless ? '#111' : finish.barBg;
+    ctx.fill();
+    clearShadow(ctx);
+
+    ctx.save();
+    roundedRect(ctx, x, y, cw, totalH, r);
+    ctx.clip();
+
+    if (!frameless) {
+      // Header bar
+      ctx.fillStyle = finish.barBg;
+      ctx.fillRect(x, y, cw, barH);
+
+      // Traffic lights
+      const dotR = barH * 0.125;
+      const dotY = y + barH / 2;
+      const startX = x + barH * 0.52;
+      const colors = ['#ff5f57', '#febc2e', '#28c840'];
+      colors.forEach((col, i) => {
+        ctx.fillStyle = col;
+        ctx.beginPath();
+        ctx.arc(startX + i * dotR * 3.15, dotY, dotR, 0, Math.PI * 2);
+        ctx.fill();
+      });
+
+      // Pill address bar
+      const pillW = cw * 0.36;
+      const pillH = barH * 0.56;
+      const pillX = -pillW / 2;
+      const pillY = y + (barH - pillH) / 2;
+      ctx.fillStyle = finish.light ? 'rgba(0,0,0,0.055)' : 'rgba(255,255,255,0.08)';
+      roundedRect(ctx, pillX, pillY, pillW, pillH, pillH / 2);
+      ctx.fill();
+
+      // URL text
+      const url = (state.browserUrl || 'atelierkova.studio').trim();
+      ctx.fillStyle = finish.barInk;
+      ctx.font = `500 ${Math.round(barH * 0.27)}px "Plus Jakarta Sans", sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(url, 0, dotY + 0.5, pillW - 24);
+
+      // Divider
+      ctx.fillStyle = finish.light ? 'rgba(0,0,0,0.08)' : 'rgba(255,255,255,0.09)';
+      ctx.fillRect(x, y + barH - 1, cw, 1);
+    }
+
+    drawImageInRect(ctx, images.slots.main, x, y + barH, cw, ch, state.slotMedia.main);
+    ctx.restore();
+
+    // Subtle crisp outer rim
+    ctx.strokeStyle = finish.light ? 'rgba(255,255,255,0.55)' : 'rgba(255,255,255,0.16)';
+    ctx.lineWidth = 1.5;
+    roundedRect(ctx, x, y, cw, totalH, r);
+    ctx.stroke();
+
+    ctx.restore();
+  }
+
+  function drawSinglePhone(ctx, cx, cy, phH, img, media, finish, shadow, radiusOverride) {
+    const aspect = 9 / 19.3;
+    const phW = phH * aspect;
+    const r = radiusOverride !== undefined ? radiusOverride : phW * 0.17;
+    const bezel = Math.max(8, phW * 0.036);
+    const frameThick = Math.max(4, phW * 0.017);
+
+    ctx.save();
+    ctx.translate(cx, cy);
+
+    if (finish.id === 'none') {
+      applyShadow(ctx, shadow, 0, phH * 0.055, phH * 0.12);
+      roundedRect(ctx, -phW / 2, -phH / 2, phW, phH, r);
+      ctx.fillStyle = '#111';
+      ctx.fill();
+      clearShadow(ctx);
+      ctx.clip();
+      drawImageInRect(ctx, img, -phW / 2, -phH / 2, phW, phH, media);
+      drawGlassSheen(ctx, -phW / 2, -phH / 2, phW, phH, 0.08);
+      ctx.restore();
+      return;
+    }
+
+    const ox = -phW / 2 - frameThick;
+    const oy = -phH / 2 - frameThick;
+    const ow = phW + frameThick * 2;
+    const oh = phH + frameThick * 2;
+
+    // Side hardware buttons
+    ctx.fillStyle = finish.edge;
+    // Left volume
+    roundedRect(ctx, ox - 3, -phH * 0.25, 4, phH * 0.075, 2);
+    ctx.fill();
+    roundedRect(ctx, ox - 3, -phH * 0.155, 4, phH * 0.075, 2);
+    ctx.fill();
+    // Right power
+    roundedRect(ctx, ox + ow - 1, -phH * 0.2, 4, phH * 0.11, 2);
+    ctx.fill();
+
+    // Titanium outer band + drop shadow
+    applyShadow(ctx, shadow, phW * 0.03, phH * 0.06, phH * 0.125, 1.05);
+    const bandGrad = ctx.createLinearGradient(ox, oy, ox + ow, oy + oh);
+    bandGrad.addColorStop(0, finish.edge);
+    bandGrad.addColorStop(0.28, finish.body);
+    bandGrad.addColorStop(0.55, finish.edge);
+    bandGrad.addColorStop(0.85, finish.body);
+    bandGrad.addColorStop(1, finish.edge);
+    ctx.fillStyle = bandGrad;
+    roundedRect(ctx, ox, oy, ow, oh, r + frameThick);
+    ctx.fill();
+    clearShadow(ctx);
+
+    // Inner glass bezel
+    ctx.fillStyle = finish.bezel;
+    roundedRect(ctx, -phW / 2, -phH / 2, phW, phH, r);
+    ctx.fill();
+
+    // Screen
+    const sx = -phW / 2 + bezel;
+    const sy = -phH / 2 + bezel;
+    const sw = phW - bezel * 2;
+    const sh = phH - bezel * 2;
+    const sr = Math.max(8, r - bezel * 0.72);
+
+    ctx.save();
+    roundedRect(ctx, sx, sy, sw, sh, sr);
+    ctx.clip();
+    drawImageInRect(ctx, img, sx, sy, sw, sh, media, '#0d0d0f');
+    drawGlassSheen(ctx, sx, sy, sw, sh, 0.085);
+
+    // Dynamic Island
+    const diW = sw * 0.305;
+    const diH = Math.max(12, sw * 0.082);
+    ctx.fillStyle = '#09090b';
+    roundedRect(ctx, -diW / 2, sy + sw * 0.028, diW, diH, diH / 2);
+    ctx.fill();
+    ctx.fillStyle = '#1e222b';
+    ctx.beginPath();
+    ctx.arc(diW * 0.28, sy + sw * 0.028 + diH / 2, diH * 0.19, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    // Subtle specular metallic outline
+    ctx.strokeStyle = 'rgba(255,255,255,0.26)';
+    ctx.lineWidth = 1.4;
+    roundedRect(ctx, ox + 1, oy + 1, ow - 2, oh - 2, r + frameThick - 1);
+    ctx.stroke();
+
+    ctx.restore();
+  }
+
+  function drawIPhone(ctx, w, h, state, images, finish, shadow) {
+    const phH = Math.min(h * 0.78, w * 0.88);
+    drawSinglePhone(ctx, 0, 0, phH, images.slots.main, state.slotMedia.main, finish, shadow);
+  }
+
+  function drawDualPhone(ctx, w, h, state, images, finish, shadow) {
+    const phH = Math.min(h * 0.7, w * 0.62);
+    const gap = phH * 0.26;
+
+    // Back left phone
+    ctx.save();
+    ctx.translate(-gap * 0.92, -phH * 0.03);
+    ctx.rotate(-0.08);
+    drawSinglePhone(ctx, 0, 0, phH * 0.93, images.slots.secondary || images.slots.main, state.slotMedia.secondary, finish, shadow * 0.85);
+    ctx.restore();
+
+    // Front right hero phone
+    ctx.save();
+    ctx.translate(gap * 0.88, phH * 0.03);
+    ctx.rotate(0.06);
+    drawSinglePhone(ctx, 0, 0, phH, images.slots.main, state.slotMedia.main, finish, shadow * 1.1);
+    ctx.restore();
+  }
+
+  function drawMultiDevice(ctx, w, h, state, images, finish, shadow) {
+    const baseScale = Math.min(w / 1600, h / 1000);
+
+    // 1. Back-center laptop
+    ctx.save();
+    ctx.translate(0, -h * 0.03);
+    drawMacBook(ctx, w * 0.92, h * 0.92, state, images, finish, shadow * 0.82);
+    ctx.restore();
+
+    // 2. Left overlapping tablet
+    const tabW = 330 * baseScale;
+    const tabH = 440 * baseScale;
+    ctx.save();
+    ctx.translate(-w * 0.295, h * 0.14);
+    ctx.rotate(-0.045);
+    const tr = 24 * baseScale;
+    const tb = 14 * baseScale;
+    applyShadow(ctx, shadow, 12 * baseScale, 26 * baseScale, 52 * baseScale, 1.1);
+    ctx.fillStyle = finish.id === 'none' ? '#111' : finish.body;
+    roundedRect(ctx, -tabW / 2 - 3, -tabH / 2 - 3, tabW + 6, tabH + 6, tr + 3);
+    ctx.fill();
+    clearShadow(ctx);
+
+    if (finish.id !== 'none') {
+      ctx.fillStyle = finish.bezel;
+      roundedRect(ctx, -tabW / 2, -tabH / 2, tabW, tabH, tr);
+      ctx.fill();
+    }
+
+    ctx.save();
+    const pad = finish.id === 'none' ? 0 : tb;
+    roundedRect(ctx, -tabW / 2 + pad, -tabH / 2 + pad, tabW - pad * 2, tabH - pad * 2, Math.max(8, tr - pad * 0.6));
+    ctx.clip();
+    drawImageInRect(ctx, images.slots.tertiary || images.slots.main, -tabW / 2 + pad, -tabH / 2 + pad, tabW - pad * 2, tabH - pad * 2, state.slotMedia.tertiary);
+    drawGlassSheen(ctx, -tabW / 2 + pad, -tabH / 2 + pad, tabW - pad * 2, tabH - pad * 2, 0.08);
+    ctx.restore();
+    ctx.restore();
+
+    // 3. Right overlapping titanium phone
+    const phH = Math.min(h * 0.48, w * 0.34);
+    ctx.save();
+    ctx.translate(w * 0.305, h * 0.165);
+    ctx.rotate(0.055);
+    drawSinglePhone(ctx, 0, 0, phH, images.slots.secondary || images.slots.main, state.slotMedia.secondary, finish, shadow * 1.15);
+    ctx.restore();
+  }
+
+  function drawThickCard(ctx, cx, cy, cw, ch, rot, img, media, shadow, edgeColor) {
+    const r = Math.max(3, cw * 0.012);
+    const layers = 5;
+
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(rot);
+
+    // Cast shadow
+    applyShadow(ctx, shadow, cw * 0.025, ch * 0.11, ch * 0.24, 1.05);
+    roundedRect(ctx, -cw / 2, -ch / 2, cw, ch, r);
+    ctx.fillStyle = edgeColor;
+    ctx.fill();
+    clearShadow(ctx);
+
+    // Multi-ply thick cotton paper edge
+    for (let i = layers; i >= 1; i--) {
+      ctx.fillStyle = i % 2 === 0 ? '#d8d2c6' : edgeColor;
+      roundedRect(ctx, -cw / 2 + i * 1.4, -ch / 2 + i * 1.6, cw, ch, r);
+      ctx.fill();
+    }
+
+    // Face artwork
+    ctx.save();
+    roundedRect(ctx, -cw / 2, -ch / 2, cw, ch, r);
+    ctx.clip();
+    drawImageInRect(ctx, img, -cw / 2, -ch / 2, cw, ch, media, '#f3efe6');
+
+    // Subtle paper directional sheen
+    const sheen = ctx.createLinearGradient(-cw / 2, -ch / 2, cw / 2, ch / 2);
+    sheen.addColorStop(0, 'rgba(255,255,255,0.08)');
+    sheen.addColorStop(0.5, 'rgba(255,255,255,0)');
+    sheen.addColorStop(1, 'rgba(0,0,0,0.08)');
+    ctx.fillStyle = sheen;
+    ctx.fillRect(-cw / 2, -ch / 2, cw, ch);
+    ctx.restore();
+
+    // Fine cut edge bevel highlight
+    ctx.strokeStyle = 'rgba(255,255,255,0.28)';
+    ctx.lineWidth = 1;
+    roundedRect(ctx, -cw / 2 + 0.5, -ch / 2 + 0.5, cw - 1, ch - 1, r);
+    ctx.stroke();
+
+    ctx.restore();
+  }
+
+  function drawCards(ctx, w, h, state, images, finish, shadow) {
+    const cw = Math.min(w * 0.48, h * 0.86);
+    const ch = cw / 1.75; // Standard 3.5×2" business card ratio
+    const edgeColor = finish.light ? '#e9e3d8' : '#2a2b2d';
+
+    // Secondary back card angled behind
+    drawThickCard(
+      ctx,
+      cw * 0.25,
+      -ch * 0.28,
+      cw,
+      ch,
+      0.11,
+      images.slots.secondary || images.slots.main,
+      state.slotMedia.secondary,
+      shadow * 0.88,
+      edgeColor
+    );
+
+    // Primary front card angled forward
+    drawThickCard(
+      ctx,
+      -cw * 0.2,
+      ch * 0.24,
+      cw,
+      ch,
+      -0.075,
+      images.slots.main,
+      state.slotMedia.main,
+      shadow * 1.1,
+      edgeColor
+    );
+  }
+
+  function drawPoster(ctx, w, h, state, images, finish, shadow) {
+    const maxH = h * 0.78;
+    const maxW = w * 0.62;
+    const artAspect = 3 / 4;
+
+    let outerH = maxH;
+    let outerW = outerH * artAspect;
+    if (outerW > maxW) {
+      outerW = maxW;
+      outerH = outerW / artAspect;
+    }
+
+    const x = -outerW / 2;
+    const y = -outerH / 2;
+
+    if (finish.id === 'none') {
+      const r = state.radius * 0.5;
+      ctx.save();
+      applyShadow(ctx, shadow, outerW * 0.035, outerH * 0.045, outerH * 0.095);
+      roundedRect(ctx, x, y, outerW, outerH, r);
+      ctx.fillStyle = '#fff';
+      ctx.fill();
+      clearShadow(ctx);
+      ctx.clip();
+      drawImageInRect(ctx, images.slots.main, x, y, outerW, outerH, state.slotMedia.main, '#f5f2eb');
+      ctx.restore();
+      return;
+    }
+
+    const frameT = Math.max(14, outerW * 0.042);
+    const matT = Math.max(20, outerW * 0.068);
+    const isWood = finish.id === 'oak' || finish.id === 'walnut';
+
+    ctx.save();
+    // Cast wall shadow
+    applyShadow(ctx, shadow, outerW * 0.048, outerH * 0.055, outerH * 0.11, 1.1);
+    ctx.fillStyle = finish.body;
+    ctx.fillRect(x, y, outerW, outerH);
+    clearShadow(ctx);
+
+    // Frame molding gradient
+    const fGrad = ctx.createLinearGradient(x, y, x + outerW, y + outerH);
+    fGrad.addColorStop(0, finish.edge);
+    fGrad.addColorStop(0.5, finish.body);
+    fGrad.addColorStop(1, finish.edge);
+    ctx.fillStyle = fGrad;
+    ctx.fillRect(x, y, outerW, outerH);
+    if (isWood) {
+      drawWoodTexture(ctx, x, y, outerW, outerH, finish.id === 'walnut');
+    }
+
+    // Inner mitered corner lines
+    ctx.strokeStyle = 'rgba(0,0,0,0.18)';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(x, y); ctx.lineTo(x + frameT, y + frameT);
+    ctx.moveTo(x + outerW, y); ctx.lineTo(x + outerW - frameT, y + frameT);
+    ctx.moveTo(x, y + outerH); ctx.lineTo(x + frameT, y + outerH - frameT);
+    ctx.moveTo(x + outerW, y + outerH); ctx.lineTo(x + outerW - frameT, y + outerH - frameT);
+    ctx.stroke();
+
+    // Museum mat board
+    const mx = x + frameT;
+    const my = y + frameT;
+    const mw = outerW - frameT * 2;
+    const mh = outerH - frameT * 2;
+    ctx.fillStyle = '#f6f3ec';
+    ctx.fillRect(mx, my, mw, mh);
+
+    // Inner frame lip shadow cast onto mat
+    const topLip = ctx.createLinearGradient(mx, my, mx, my + 24);
+    topLip.addColorStop(0, 'rgba(0,0,0,0.16)');
+    topLip.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = topLip;
+    ctx.fillRect(mx, my, mw, 24);
+
+    const leftLip = ctx.createLinearGradient(mx, my, mx + 24, my);
+    leftLip.addColorStop(0, 'rgba(0,0,0,0.12)');
+    leftLip.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = leftLip;
+    ctx.fillRect(mx, my, 24, mh);
+
+    // Artwork aperture
+    const ax = mx + matT;
+    const ay = my + matT;
+    const aw = mw - matT * 2;
+    const ah = mh - matT * 2;
+
+    // Mat bevel cut
+    ctx.fillStyle = '#dcd5c7';
+    ctx.fillRect(ax - 2.5, ay - 2.5, aw + 5, ah + 5);
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(ax, ay, aw, ah);
+    ctx.clip();
+    drawImageInRect(ctx, images.slots.main, ax, ay, aw, ah, state.slotMedia.main, '#eee9df');
+    ctx.restore();
+
+    // Gallery glass diagonal reflection
+    drawGlassSheen(ctx, mx, my, mw, mh, 0.085);
+
+    // Subtle crisp outer rim
+    ctx.strokeStyle = 'rgba(255,255,255,0.2)';
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(x + 0.75, y + 0.75, outerW - 1.5, outerH - 1.5);
+    ctx.restore();
+  }
+
+  function drawBrandSheet(ctx, w, h, state, images, finish, shadow) {
+    const bw = Math.min(w * 0.84, h * 1.48);
+    const bh = Math.min(h * 0.78, bw * 0.62);
+    const gap = Math.max(14, bw * 0.018);
+    const x = -bw / 2;
+    const y = -bh / 2;
+    const r = Math.max(6, state.radius * 0.7);
+    const cardRadius = Math.max(4, r * 0.75);
+    const light = finish.light;
+    const palette = state.palette || ['#242423', '#6b655c', '#c8b8a6', '#e7dfd3', '#d47c54'];
+
+    const col1W = bw * 0.67 - gap / 2;
+    const col2W = bw * 0.33 - gap / 2;
+    const col2X = x + col1W + gap;
+    const topH = bh * 0.56 - gap / 2;
+    const botH = bh * 0.44 - gap / 2;
+    const botY = y + topH + gap;
+    const rightTopH = bh * 0.72 - gap / 2;
+
+    function panel(px, py, pw, ph, fill) {
+      ctx.save();
+      applyShadow(ctx, shadow * 0.72, 0, ph * 0.035, ph * 0.08, 0.8);
+      roundedRect(ctx, px, py, pw, ph, cardRadius);
+      ctx.fillStyle = fill;
+      ctx.fill();
+      clearShadow(ctx);
+      ctx.restore();
+    }
+
+    // 1. Hero brand identity card (top-left)
+    panel(x, y, col1W, topH, '#262724');
+    ctx.save();
+    roundedRect(ctx, x, y, col1W, topH, cardRadius);
+    ctx.clip();
+    drawImageInRect(ctx, images.slots.main, x, y, col1W, topH, state.slotMedia.main);
+    ctx.restore();
+
+    // 2. Right tall application poster (3:4 proportioned)
+    panel(col2X, y, col2W, rightTopH, '#eee8dd');
+    ctx.save();
+    roundedRect(ctx, col2X, y, col2W, rightTopH, cardRadius);
+    ctx.clip();
+    drawImageInRect(ctx, images.slots.tertiary || images.slots.main, col2X, y, col2W, rightTopH, state.slotMedia.tertiary);
+    ctx.restore();
+
+    // 3. Bottom-left stationery card
+    const subCardW = col1W * 0.58 - gap / 2;
+    panel(x, botY, subCardW, botH, '#f5f1e9');
+    ctx.save();
+    roundedRect(ctx, x, botY, subCardW, botH, cardRadius);
+    ctx.clip();
+    drawImageInRect(ctx, images.slots.secondary || images.slots.main, x, botY, subCardW, botH, state.slotMedia.secondary);
+    ctx.restore();
+
+    // 4. Typography specimen tile (bottom-middle)
+    const specX = x + subCardW + gap;
+    const specW = col1W - subCardW - gap;
+    const specBg = light ? '#f8f5ef' : '#1b1c1e';
+    const specInk = light ? '#1a1917' : '#f2efe9';
+    const specMuted = light ? '#777168' : '#8f8c86';
+    panel(specX, botY, specW, botH, specBg);
+    ctx.save();
+    roundedRect(ctx, specX, botY, specW, botH, cardRadius);
+    ctx.clip();
+    ctx.fillStyle = specMuted;
+    ctx.font = `600 ${Math.round(bw * 0.0088)}px "JetBrains Mono", monospace`;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'top';
+    ctx.fillText('TYPE / SPECIMEN', specX + 20, botY + 18);
+
+    ctx.fillStyle = specInk;
+    ctx.font = `400 ${Math.round(bw * 0.072)}px "Instrument Serif", Georgia, serif`;
+    ctx.textBaseline = 'middle';
+    ctx.fillText('Aa', specX + 20, botY + botH * 0.52);
+
+    ctx.fillStyle = specMuted;
+    ctx.font = `500 ${Math.round(bw * 0.0108)}px "Plus Jakarta Sans", sans-serif`;
+    ctx.textBaseline = 'bottom';
+    ctx.fillText(state.captionTitle || 'Brand System', specX + 20, botY + botH - 18, specW - 40);
+    ctx.restore();
+
+    // 5. Auto-extracted Color Palette Card (bottom-right)
+    const palY = y + rightTopH + gap;
+    const palH = bh - rightTopH - gap;
+    panel(col2X, palY, col2W, palH, specBg);
+    ctx.save();
+    roundedRect(ctx, col2X, palY, col2W, palH, cardRadius);
+    ctx.clip();
+
+    const pPad = Math.max(10, palH * 0.12);
+    const labelH = Math.max(16, palH * 0.21);
+    ctx.fillStyle = specMuted;
+    ctx.font = `600 ${Math.round(bw * 0.0084)}px "JetBrains Mono", monospace`;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'top';
+    ctx.fillText('COLOR PALETTE', col2X + pPad, palY + pPad * 0.8);
+
+    const swatchGap = 5;
+    const swAreaW = col2W - pPad * 2;
+    const swW = (swAreaW - swatchGap * (palette.length - 1)) / palette.length;
+    const swY = palY + pPad * 0.8 + labelH;
+    const swH = Math.max(18, palH - (swY - palY) - pPad - Math.max(14, bw * 0.013));
+
+    palette.forEach((hex, idx) => {
+      const sx = col2X + pPad + idx * (swW + swatchGap);
+      roundedRect(ctx, sx, swY, swW, swH, 4);
+      ctx.fillStyle = hex;
+      ctx.fill();
+      ctx.fillStyle = specMuted;
+      ctx.font = `400 ${Math.round(bw * 0.0068)}px "JetBrains Mono", monospace`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'top';
+      ctx.fillText(hex.toUpperCase(), sx + swW / 2, swY + swH + 5);
+    });
+
+    ctx.restore();
+  }
+
+  function drawMagazine(ctx, w, h, state, images, finish, shadow) {
+    const spreadW = Math.min(w * 0.78, h * 1.18);
+    const pageW = spreadW / 2;
+    const pageH = pageW * 1.28;
+    const x = -spreadW / 2;
+    const y = -pageH / 2;
+
+    ctx.save();
+    // Cast spread shadow
+    applyShadow(ctx, shadow, 0, pageH * 0.055, pageH * 0.12, 1.15);
+    ctx.fillStyle = '#e7e0d2';
+    roundedRect(ctx, x, y, spreadW, pageH, 4);
+    ctx.fill();
+    clearShadow(ctx);
+
+    // Side stacked page thickness
+    const stack = Math.max(5, pageW * 0.018);
+    ctx.fillStyle = '#dcd4c6';
+    ctx.fillRect(x - stack, y + 3, stack, pageH - 2);
+    ctx.fillRect(x + spreadW, y + 3, stack, pageH - 2);
+    ctx.fillStyle = '#cfc7b8';
+    ctx.fillRect(x - stack * 0.6, y + pageH, spreadW + stack * 1.2, stack * 0.7);
+
+    // Left page
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(x, y, pageW, pageH);
+    ctx.clip();
+    drawImageInRect(ctx, images.slots.main, x, y, pageW, pageH, state.slotMedia.main, '#f3efe6');
+    // Left gutter curl shadow
+    const leftGrad = ctx.createLinearGradient(x + pageW - pageW * 0.22, 0, x + pageW, 0);
+    leftGrad.addColorStop(0, 'rgba(0,0,0,0)');
+    leftGrad.addColorStop(0.68, 'rgba(0,0,0,0.06)');
+    leftGrad.addColorStop(1, 'rgba(0,0,0,0.34)');
+    ctx.fillStyle = leftGrad;
+    ctx.fillRect(x, y, pageW, pageH);
+    ctx.restore();
+
+    // Right page
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(x + pageW, y, pageW, pageH);
+    ctx.clip();
+    drawImageInRect(ctx, images.slots.secondary || images.slots.main, x + pageW, y, pageW, pageH, state.slotMedia.secondary, '#f3efe6');
+    // Right gutter curl shadow + light ridge
+    const rightGrad = ctx.createLinearGradient(x + pageW, 0, x + pageW + pageW * 0.26, 0);
+    rightGrad.addColorStop(0, 'rgba(0,0,0,0.28)');
+    rightGrad.addColorStop(0.14, 'rgba(255,255,255,0.14)');
+    rightGrad.addColorStop(0.45, 'rgba(0,0,0,0)');
+    ctx.fillStyle = rightGrad;
+    ctx.fillRect(x + pageW, y, pageW, pageH);
+    ctx.restore();
+
+    // Spine crease hairline
+    ctx.fillStyle = 'rgba(0,0,0,0.38)';
+    ctx.fillRect(-0.75, y, 1.5, pageH);
+
+    ctx.restore();
+  }
+
+  function drawBento(ctx, w, h, state, images, finish, shadow) {
+    const bw = Math.min(w * 0.84, h * 1.48);
+    const bh = Math.min(h * 0.78, bw * 0.65);
+    const gap = Math.max(12, bw * 0.015);
+    const r = Math.max(8, state.radius * 0.9);
+    const x = -bw / 2;
+    const y = -bh / 2;
+
+    const leftW = bw * 0.66 - gap / 2;
+    const rightW = bw * 0.34 - gap / 2;
+    const topH = bh * 0.58 - gap / 2;
+    const botH = bh * 0.42 - gap / 2;
+    const botLeftW = (leftW - gap) / 2;
+
+    const cells = [
+      { cx: x, cy: y, cw: leftW, ch: topH, slot: 'main' },
+      { cx: x + leftW + gap, cy: y, cw: rightW, ch: bh, slot: 'secondary' },
+      { cx: x, cy: y + topH + gap, cw: botLeftW, ch: botH, slot: 'tertiary' },
+      { cx: x + botLeftW + gap, cy: y + topH + gap, cw: botLeftW, ch: botH, slot: 'quaternary' },
+    ];
+
+    cells.forEach((cell) => {
+      ctx.save();
+      applyShadow(ctx, shadow * 0.85, 0, cell.ch * 0.04, cell.ch * 0.1, 0.9);
+      roundedRect(ctx, cell.cx, cell.cy, cell.cw, cell.ch, r);
+      ctx.fillStyle = '#1d1d20';
+      ctx.fill();
+      clearShadow(ctx);
+
+      ctx.save();
+      roundedRect(ctx, cell.cx, cell.cy, cell.cw, cell.ch, r);
+      ctx.clip();
+      const img = images.slots[cell.slot] || images.slots.main;
+      drawImageInRect(ctx, img, cell.cx, cell.cy, cell.cw, cell.ch, state.slotMedia[cell.slot]);
+      ctx.restore();
+
+      if (finish.id !== 'none') {
+        ctx.strokeStyle = 'rgba(255,255,255,0.14)';
+        ctx.lineWidth = 1.4;
+        roundedRect(ctx, cell.cx + 0.7, cell.cy + 0.7, cell.cw - 1.4, cell.ch - 1.4, r);
+        ctx.stroke();
+      }
+      ctx.restore();
+    });
+  }
+
+  // ==========================================================================
+  // Portfolio Editorial Caption Overlay
+  // ==========================================================================
+
+  function drawCaptionOverlay(ctx, w, h, state) {
+    if (!state.showCaption) return;
+    const lightBg = isBackdropLight(state);
+    const ink = lightBg ? 'rgba(20, 18, 16, 0.94)' : 'rgba(246, 244, 238, 0.96)';
+    const muted = lightBg ? 'rgba(20, 18, 16, 0.72)' : 'rgba(246, 244, 238, 0.74)';
+    const rule = lightBg ? 'rgba(20, 18, 16, 0.18)' : 'rgba(246, 244, 238, 0.22)';
+
+    const padX = Math.round(w * 0.048);
+    const padY = Math.round(h * 0.048);
+    const base = Math.min(w, h);
+    const title = (state.captionTitle || 'Untitled Showcase').trim();
+    const subtitle = (state.captionSubtitle || '').trim();
+    const year = (state.captionYear || '').trim();
+    const chips = state.showPaletteChips && state.palette?.length ? state.palette : [];
+
+    ctx.save();
+
+    if (state.captionStyle === 'corner') {
+      // Top-left catalog stamp
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'top';
+      ctx.fillStyle = ink;
+      ctx.font = `400 ${Math.round(base * 0.04)}px "Instrument Serif", Georgia, serif`;
+      ctx.fillText(title, padX, padY);
+
+      ctx.fillStyle = muted;
+      ctx.font = `500 ${Math.round(base * 0.0155)}px "JetBrains Mono", monospace`;
+      ctx.fillText([subtitle, year].filter(Boolean).join('  ·  ').toUpperCase(), padX, padY + Math.round(base * 0.048));
+
+      if (chips.length) {
+        const dotR = Math.max(5, Math.round(base * 0.008));
+        chips.forEach((hex, idx) => {
+          const cx = w - padX - (chips.length - 1 - idx) * (dotR * 2.8);
+          ctx.fillStyle = hex;
+          ctx.beginPath();
+          ctx.arc(cx, padY + dotR * 1.4, dotR, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = rule;
+          ctx.lineWidth = 1;
+          ctx.stroke();
+        });
+      }
+      ctx.restore();
+      return;
+    }
+
+    // Bottom bar styles (editorial & minimal)
+    const barTop = h - padY - Math.round(base * 0.072);
+    if (state.captionStyle === 'editorial') {
+      ctx.fillStyle = rule;
+      ctx.fillRect(padX, barTop, w - padX * 2, 1.5);
+    }
+
+    const rowY = h - padY;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'bottom';
+    ctx.fillStyle = ink;
+    if (state.captionStyle === 'editorial') {
+      ctx.font = `400 ${Math.round(base * 0.046)}px "Instrument Serif", Georgia, serif`;
+      ctx.fillText(title, padX, rowY + 4);
+    } else {
+      ctx.font = `600 ${Math.round(base * 0.023)}px "Plus Jakarta Sans", sans-serif`;
+      ctx.fillText(title, padX, rowY);
+    }
+
+    // Center/right metadata + palette chips
+    const rightText = [subtitle, year].filter(Boolean).join('  —  ').toUpperCase();
+    ctx.textAlign = 'right';
+    ctx.fillStyle = muted;
+    ctx.font = `500 ${Math.round(base * 0.015)}px "JetBrains Mono", monospace`;
+
+    let textRight = w - padX;
+    if (chips.length) {
+      const chipSize = Math.max(11, Math.round(base * 0.0145));
+      const chipGap = 5;
+      const groupW = chips.length * chipSize + (chips.length - 1) * chipGap;
+      chips.forEach((hex, idx) => {
+        const cx = w - padX - groupW + idx * (chipSize + chipGap);
+        roundedRect(ctx, cx, rowY - chipSize - 1, chipSize, chipSize, 3);
+        ctx.fillStyle = hex;
+        ctx.fill();
+        ctx.strokeStyle = rule;
+        ctx.lineWidth = 1;
+        ctx.stroke();
+      });
+      textRight = w - padX - groupW - 18;
+    }
+    ctx.fillStyle = muted;
+    ctx.fillText(rightText, textRight, rowY - 1);
+
+    ctx.restore();
+  }
+
+  // ==========================================================================
+  // Main Render Entry
+  // ==========================================================================
+
+  function render(canvas, state, images, opts = {}) {
+    const ratioSpec = window.StageTemplates.RATIOS[state.ratio] || window.StageTemplates.RATIOS['16:9'];
+    const scale = opts.scale || 1;
+    const width = opts.width || Math.round(ratioSpec.width * scale);
+    const height = opts.height || Math.round(ratioSpec.height * scale);
+
+    if (canvas.width !== width || canvas.height !== height) {
+      canvas.width = width;
+      canvas.height = height;
+    }
+
+    const ctx = canvas.getContext('2d');
+    ctx.clearRect(0, 0, width, height);
+
+    // 1. Studio Backdrop
+    drawBackdrop(ctx, width, height, state, images, Boolean(opts.isExport));
+
+    // 2. Shadow Gobo (before mockup so light falls behind the object)
+    drawGoboOverlay(ctx, width, height, state.gobo);
+
+    // 3. Mockup Scene centered with scale, tilt & caption clearance
+    const finish = window.StageTemplates.getFinish(state.finish);
+    const shadow = (state.shadow ?? 68) / 100;
+    const scaleFactor = ((state.scale ?? 100) / 100) * (state.showCaption ? 0.88 : 1);
+    const captionShiftY = state.showCaption
+      ? (state.captionStyle === 'corner' ? height * 0.032 : -height * 0.036)
+      : 0;
+    const rad = ((state.angle || 0) * Math.PI) / 180;
+
+    ctx.save();
+    ctx.translate(width / 2, height / 2 + captionShiftY);
+    ctx.rotate(rad);
+    ctx.scale(scaleFactor, scaleFactor);
+
+    switch (state.templateId) {
+      case 'macbook':      drawMacBook(ctx, width, height, state, images, finish, shadow); break;
+      case 'browser':      drawBrowser(ctx, width, height, state, images, finish, shadow); break;
+      case 'iphone':       drawIPhone(ctx, width, height, state, images, finish, shadow); break;
+      case 'dual-phone':   drawDualPhone(ctx, width, height, state, images, finish, shadow); break;
+      case 'multi-device': drawMultiDevice(ctx, width, height, state, images, finish, shadow); break;
+      case 'cards':        drawCards(ctx, width, height, state, images, finish, shadow); break;
+      case 'poster':       drawPoster(ctx, width, height, state, images, finish, shadow); break;
+      case 'brand-sheet':  drawBrandSheet(ctx, width, height, state, images, finish, shadow); break;
+      case 'magazine':     drawMagazine(ctx, width, height, state, images, finish, shadow); break;
+      case 'bento':        drawBento(ctx, width, height, state, images, finish, shadow); break;
+      default:             drawMacBook(ctx, width, height, state, images, finish, shadow);
+    }
+    ctx.restore();
+
+    // 4. Subtle Vignette & Film/Paper Grain
+    drawAtmosphere(ctx, width, height, state);
+
+    // 5. Optional Editorial Portfolio Caption
+    drawCaptionOverlay(ctx, width, height, state);
+  }
+
+  return { render };
+})();

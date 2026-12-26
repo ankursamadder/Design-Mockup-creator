@@ -1,0 +1,395 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>STAGE — Design Mockup & Portfolio Showcase Studio</title>
+  <meta name="description" content="Turn your UI screens, posters, and brand identity designs into portfolio-ready mockups and editorial showcases in seconds." />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23141416' stroke-width='2'%3E%3Crect x='2' y='4' width='14' height='10' rx='2' fill='%23f3f2ee'/%3E%3Crect x='9' y='9' width='13' height='11' rx='2' fill='%23d47c54'/%3E%3C/svg%3E" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=JetBrains+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app-shell" id="app-shell">
+    <!-- Top Studio Toolbar -->
+    <header class="topbar" id="topbar">
+      <div class="topbar-left">
+        <div class="brand-mark" aria-label="STAGE Mockup Studio">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <rect x="2.5" y="4.5" width="14" height="10" rx="2" stroke="currentColor" stroke-width="1.8"/>
+            <rect x="9.5" y="9.5" width="12" height="10" rx="2" fill="currentColor" fill-opacity="0.16" stroke="currentColor" stroke-width="1.8"/>
+          </svg>
+          <span class="brand-name">STAGE</span>
+          <span class="brand-divider">/</span>
+        </div>
+        <input
+          type="text"
+          id="project-title-input"
+          class="project-title-input"
+          value="Brand Showcase 01"
+          aria-label="Project title"
+          spellcheck="false"
+        />
+      </div>
+
+      <nav class="topbar-center" aria-label="Export aspect ratio">
+        <div class="segmented ratio-switcher" id="ratio-switcher" role="group" aria-label="Aspect Ratio">
+          <button type="button" class="seg-btn active" data-ratio="16:9" title="Presentation / Case Study (1920×1080)">16:9</button>
+          <button type="button" class="seg-btn" data-ratio="4:3" title="Dribbble / Portfolio Shot (1600×1200)">4:3</button>
+          <button type="button" class="seg-btn" data-ratio="1:1" title="Square Post (1400×1400)">1:1</button>
+          <button type="button" class="seg-btn" data-ratio="4:5" title="Instagram Portrait (1200×1500)">4:5</button>
+          <button type="button" class="seg-btn" data-ratio="9:16" title="Story / Reel Cover (1080×1920)">9:16</button>
+        </div>
+      </nav>
+
+      <div class="topbar-right">
+        <button type="button" class="icon-btn" id="theme-toggle-btn" title="Toggle light/dark workspace" aria-label="Toggle workspace theme">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="4"/>
+            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>
+          </svg>
+        </button>
+        <button type="button" class="ghost-btn" id="reset-btn" title="Reset scene adjustments">Reset</button>
+        <button type="button" class="secondary-btn" id="copy-btn" title="Copy rendered PNG to clipboard">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="9" y="9" width="13" height="13" rx="2"/>
+            <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>
+          </svg>
+          <span>Copy</span>
+        </button>
+        <button type="button" class="secondary-btn" id="export-pack-btn" title="Download a coordinated 3-slide portfolio showcase pack">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="3" width="7" height="7" rx="1"/>
+            <rect x="14" y="3" width="7" height="7" rx="1"/>
+            <rect x="3" y="14" width="7" height="7" rx="1"/>
+            <rect x="14" y="14" width="7" height="7" rx="1"/>
+          </svg>
+          <span>Pack</span>
+        </button>
+        <div class="export-group">
+          <button type="button" class="primary-btn" id="export-btn">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+              <polyline points="7 10 12 15 17 10"/>
+              <line x1="12" y1="15" x2="12" y2="3"/>
+            </svg>
+            <span>Export</span>
+          </button>
+          <button type="button" class="primary-btn export-caret" id="export-menu-btn" aria-haspopup="menu" aria-expanded="false" aria-label="Export options">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="6 9 12 15 18 9"/>
+            </svg>
+          </button>
+          <div class="export-menu" id="export-menu" role="menu" hidden>
+            <div class="menu-label">Format &amp; Scale</div>
+            <button type="button" class="menu-item" role="menuitem" data-format="png" data-scale="2">PNG · 2× Retina <span class="menu-meta" id="meta-png-2x">—</span></button>
+            <button type="button" class="menu-item" role="menuitem" data-format="png" data-scale="3">PNG · 3× Print Ultra <span class="menu-meta" id="meta-png-3x">—</span></button>
+            <button type="button" class="menu-item" role="menuitem" data-format="jpeg" data-scale="2">JPG · 2× Web Ready <span class="menu-meta" id="meta-jpg-2x">—</span></button>
+            <button type="button" class="menu-item" role="menuitem" data-format="webp" data-scale="2">WebP · 2× Compact <span class="menu-meta" id="meta-webp-2x">—</span></button>
+            <div class="menu-sep"></div>
+            <button type="button" class="menu-item" role="menuitem" id="menu-export-pack">Export 4-Slide Brand Deck</button>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <!-- Main 3-Pane Studio Workspace -->
+    <main class="workspace">
+      <!-- Left Rail: Designs & Mockup Templates -->
+      <aside class="rail rail-left" aria-label="Designs and Mockup Templates">
+        <section class="panel-section">
+          <div class="section-header">
+            <h2 class="section-title">Your Designs</h2>
+            <button type="button" class="text-btn" id="upload-trigger-btn">+ Add</button>
+          </div>
+
+          <div class="dropzone" id="dropzone" role="button" tabindex="0" aria-label="Upload design files">
+            <input type="file" id="file-input" accept="image/*" multiple hidden />
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+              <polyline points="17 8 12 3 7 8"/>
+              <line x1="12" y1="3" x2="12" y2="15"/>
+            </svg>
+            <span class="dropzone-label">Drop designs or click</span>
+            <span class="dropzone-hint">PNG, JPG, SVG, WebP</span>
+          </div>
+
+          <div class="asset-grid" id="asset-grid" aria-label="Uploaded and sample designs"></div>
+        </section>
+
+        <section class="panel-section templates-section">
+          <div class="section-header">
+            <h2 class="section-title">Showcase Scenes</h2>
+            <span class="count-badge" id="template-count">10</span>
+          </div>
+
+          <div class="filter-tabs" id="category-tabs" role="tablist" aria-label="Scene categories">
+            <button type="button" class="filter-tab active" role="tab" aria-selected="true" data-cat="all">All</button>
+            <button type="button" class="filter-tab" role="tab" aria-selected="false" data-cat="devices">Devices</button>
+            <button type="button" class="filter-tab" role="tab" aria-selected="false" data-cat="branding">Branding</button>
+            <button type="button" class="filter-tab" role="tab" aria-selected="false" data-cat="editorial">Editorial</button>
+          </div>
+
+          <div class="template-list" id="template-list" aria-label="Available mockup templates"></div>
+        </section>
+      </aside>
+
+      <!-- Center Live Preview Stage -->
+      <section class="stage" id="stage" aria-label="Mockup preview stage">
+        <div class="stage-viewport" id="stage-viewport">
+          <div class="canvas-frame" id="canvas-frame">
+            <canvas id="preview-canvas"></canvas>
+            <div class="stage-drop-overlay" id="stage-drop-overlay" hidden>
+              <div class="stage-drop-pill">Drop to place in <strong id="drop-slot-name">active slot</strong></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Bottom Floating Slot & Metadata Dock -->
+        <div class="stage-dock">
+          <div class="slot-strip" id="slot-strip" aria-label="Active mockup slots"></div>
+          <div class="stage-meta">
+            <span class="mono-meta" id="canvas-dim-badge">1920 × 1080</span>
+            <span class="meta-dot">·</span>
+            <button type="button" class="text-btn subtle-btn" id="auto-brand-btn" title="Auto-match backdrop and caption palette to your design">
+              Auto-Style
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Right Rail: Studio Inspector -->
+      <aside class="rail rail-right" aria-label="Mockup inspector controls">
+        <div class="inspector-scroll">
+          <!-- Frame & Composition -->
+          <section class="panel-section">
+            <div class="section-header">
+              <h2 class="section-title">Frame &amp; Stage</h2>
+              <span class="mono-hint" id="active-template-badge">MacBook Pro</span>
+            </div>
+
+            <div class="control-block">
+              <label class="control-label">Finish</label>
+              <div class="finish-swatches" id="finish-swatches" role="radiogroup" aria-label="Frame finish"></div>
+            </div>
+
+            <div class="control-block" id="browser-url-block" hidden>
+              <label class="control-label" for="browser-url-input">Address Bar</label>
+              <input type="text" id="browser-url-input" class="studio-input" value="atelierkova.studio" spellcheck="false" />
+            </div>
+
+            <div class="control-block">
+              <div class="control-row">
+                <label class="control-label" for="slider-scale">Scale</label>
+                <span class="control-val" id="val-scale">100%</span>
+              </div>
+              <input type="range" id="slider-scale" class="studio-slider" min="60" max="130" value="100" />
+            </div>
+
+            <div class="control-block">
+              <div class="control-row">
+                <label class="control-label" for="slider-angle">Angle / Tilt</label>
+                <span class="control-val" id="val-angle">0°</span>
+              </div>
+              <input type="range" id="slider-angle" class="studio-slider" min="-22" max="22" value="0" />
+            </div>
+
+            <div class="control-block">
+              <div class="control-row">
+                <label class="control-label" for="slider-shadow">Shadow Depth</label>
+                <span class="control-val" id="val-shadow">68%</span>
+              </div>
+              <input type="range" id="slider-shadow" class="studio-slider" min="0" max="100" value="68" />
+            </div>
+
+            <div class="control-block">
+              <div class="control-row">
+                <label class="control-label" for="slider-radius">Corner Softness</label>
+                <span class="control-val" id="val-radius">16px</span>
+              </div>
+              <input type="range" id="slider-radius" class="studio-slider" min="0" max="36" value="16" />
+            </div>
+          </section>
+
+          <!-- Active Slot Media Adjustment -->
+          <section class="panel-section">
+            <div class="section-header">
+              <h2 class="section-title">Slot Media</h2>
+              <span class="mono-hint" id="active-slot-label">Screen</span>
+            </div>
+
+            <div class="control-block">
+              <div class="segmented" id="fit-switcher" role="group" aria-label="Image fit mode">
+                <button type="button" class="seg-btn active" data-fit="cover">Fill</button>
+                <button type="button" class="seg-btn" data-fit="contain">Fit</button>
+              </div>
+            </div>
+
+            <div class="control-block">
+              <div class="control-row">
+                <label class="control-label" for="slider-media-zoom">Image Zoom</label>
+                <span class="control-val" id="val-media-zoom">100%</span>
+              </div>
+              <input type="range" id="slider-media-zoom" class="studio-slider" min="100" max="200" value="100" />
+            </div>
+
+            <div class="control-grid-2">
+              <div class="control-block">
+                <div class="control-row">
+                  <label class="control-label" for="slider-pan-x">Pan X</label>
+                  <span class="control-val" id="val-pan-x">0</span>
+                </div>
+                <input type="range" id="slider-pan-x" class="studio-slider" min="-100" max="100" value="0" />
+              </div>
+              <div class="control-block">
+                <div class="control-row">
+                  <label class="control-label" for="slider-pan-y">Pan Y</label>
+                  <span class="control-val" id="val-pan-y">0</span>
+                </div>
+                <input type="range" id="slider-pan-y" class="studio-slider" min="-100" max="100" value="0" />
+              </div>
+            </div>
+          </section>
+
+          <!-- Backdrop & Lighting -->
+          <section class="panel-section">
+            <div class="section-header">
+              <h2 class="section-title">Backdrop &amp; Light</h2>
+              <button type="button" class="text-btn" id="bg-upload-btn">Image</button>
+              <input type="file" id="bg-file-input" accept="image/*" hidden />
+            </div>
+
+            <div class="backdrop-grid" id="backdrop-grid" role="radiogroup" aria-label="Backdrop presets"></div>
+
+            <div class="control-block">
+              <div class="control-row">
+                <label class="control-label">Extracted Brand Palette</label>
+                <button type="button" class="text-btn subtle-btn" id="use-palette-bg-btn">Apply</button>
+              </div>
+              <div class="palette-strip" id="palette-strip" aria-label="Auto-extracted colors from active design"></div>
+            </div>
+
+            <div class="control-block color-custom-row">
+              <label class="control-label" for="custom-bg-color">Custom Tone</label>
+              <div class="color-picker-wrap">
+                <input type="color" id="custom-bg-color" value="#e9e3d8" />
+                <span class="mono-val" id="custom-bg-hex">#E9E3D8</span>
+              </div>
+            </div>
+
+            <div class="control-block">
+              <label class="control-label">Shadow Overlay</label>
+              <div class="segmented seg-wrap" id="gobo-switcher" role="group" aria-label="Lighting shadow overlay">
+                <button type="button" class="seg-btn active" data-gobo="none">Clean</button>
+                <button type="button" class="seg-btn" data-gobo="window">Window</button>
+                <button type="button" class="seg-btn" data-gobo="foliage">Leaf</button>
+                <button type="button" class="seg-btn" data-gobo="spotlight">Spot</button>
+              </div>
+            </div>
+
+            <div class="control-grid-2">
+              <div class="control-block">
+                <div class="control-row">
+                  <label class="control-label" for="slider-grain">Grain</label>
+                  <span class="control-val" id="val-grain">12%</span>
+                </div>
+                <input type="range" id="slider-grain" class="studio-slider" min="0" max="60" value="12" />
+              </div>
+              <div class="control-block">
+                <div class="control-row">
+                  <label class="control-label" for="slider-vignette">Vignette</label>
+                  <span class="control-val" id="val-vignette">18%</span>
+                </div>
+                <input type="range" id="slider-vignette" class="studio-slider" min="0" max="80" value="18" />
+              </div>
+            </div>
+          </section>
+
+          <!-- Portfolio Presentation Overlay -->
+          <section class="panel-section">
+            <div class="section-header">
+              <h2 class="section-title">Portfolio Caption</h2>
+              <label class="toggle-switch" aria-label="Show portfolio caption overlay">
+                <input type="checkbox" id="toggle-caption" />
+                <span class="toggle-track"></span>
+              </label>
+            </div>
+
+            <div class="caption-controls" id="caption-controls">
+              <div class="control-block">
+                <label class="control-label">Style</label>
+                <div class="segmented" id="caption-style-switcher" role="group" aria-label="Caption layout style">
+                  <button type="button" class="seg-btn active" data-capstyle="editorial">Editorial</button>
+                  <button type="button" class="seg-btn" data-capstyle="minimal">Minimal</button>
+                  <button type="button" class="seg-btn" data-capstyle="corner">Index</button>
+                </div>
+              </div>
+
+              <div class="control-block">
+                <label class="control-label" for="caption-title">Title</label>
+                <input type="text" id="caption-title" class="studio-input" value="Atelier Kova" />
+              </div>
+
+              <div class="control-block">
+                <label class="control-label" for="caption-subtitle">Discipline / Role</label>
+                <input type="text" id="caption-subtitle" class="studio-input" value="Web Design &amp; Digital Identity" />
+              </div>
+
+              <div class="control-grid-2">
+                <div class="control-block">
+                  <label class="control-label" for="caption-year">Year</label>
+                  <input type="text" id="caption-year" class="studio-input" value="2026" />
+                </div>
+                <div class="control-block toggle-inline">
+                  <label class="control-label" for="toggle-palette-chips">Color Chips</label>
+                  <label class="toggle-switch" aria-label="Include palette color chips">
+                    <input type="checkbox" id="toggle-palette-chips" checked />
+                    <span class="toggle-track"></span>
+                  </label>
+                </div>
+              </div>
+            </div>
+          </section>
+        </div>
+      </aside>
+    </main>
+
+    <!-- Toast notification -->
+    <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+  </div>
+
+  <!-- Export Pack Modal -->
+  <div class="modal-backdrop" id="pack-modal" hidden>
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="pack-modal-title">
+      <div class="modal-header">
+        <div>
+          <h3 id="pack-modal-title">Export Portfolio Showcase Pack</h3>
+          <p class="modal-desc">Generate a coordinated multi-slide case study sequence using your active designs and brand palette.</p>
+        </div>
+        <button type="button" class="icon-btn" id="pack-close-btn" aria-label="Close modal">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="18" y1="6" x2="6" y2="18"/>
+            <line x1="6" y1="6" x2="18" y2="18"/>
+          </svg>
+        </button>
+      </div>
+      <div class="pack-preview-grid" id="pack-preview-grid"></div>
+      <div class="modal-footer">
+        <span class="mono-meta" id="pack-status">4 coordinated slides · 1920 × 1080 PNG</span>
+        <div class="modal-actions">
+          <button type="button" class="ghost-btn" id="pack-cancel-btn">Cancel</button>
+          <button type="button" class="primary-btn" id="pack-download-btn">Download All Slides</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="js/palette.js"></script>
+  <script src="js/samples.js"></script>
+  <script src="js/templates.js"></script>
+  <script src="js/renderer.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
