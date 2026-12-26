@@ -19,15 +19,15 @@ window.StageRenderer = (() => {
     const ctx = c.getContext('2d');
     const imgData = ctx.createImageData(size, size);
     const d = imgData.data;
-    // Translucent monochrome speckles so source-over avoids slow overlay blending
+    // Fine subtle film grain so white UI surfaces stay clean and smooth
     for (let i = 0; i < d.length; i += 4) {
       const n = Math.random();
-      if (n > 0.52) {
+      if (n > 0.5) {
         d[i] = 255; d[i + 1] = 255; d[i + 2] = 255;
-        d[i + 3] = Math.round((n - 0.52) * 140);
+        d[i + 3] = Math.round((n - 0.5) * 44);
       } else {
-        d[i] = 16; d[i + 1] = 14; d[i + 2] = 12;
-        d[i + 3] = Math.round((0.52 - n) * 130);
+        d[i] = 24; d[i + 1] = 22; d[i + 2] = 20;
+        d[i + 3] = Math.round((0.5 - n) * 40);
       }
     }
     ctx.putImageData(imgData, 0, 0);
@@ -1585,71 +1585,277 @@ window.StageRenderer = (() => {
   }
 
   function drawIGCarousel(ctx, w, h, state, images, finish, shadow) {
-    const gap = Math.max(14, w * 0.018);
+    const gap = Math.max(18, w * 0.022);
     const maxW = w * 0.88;
-    const maxH = h * 0.72;
+    const maxH = h * 0.78;
+    const headRatio = 0.145;
+    const imgRatio = 1.0; // Authentic 1:1 Instagram square post media
+    const footRatio = 0.275;
+    const cardRatio = headRatio + imgRatio + footRatio;
+
     let cw = (maxW - gap * 2) / 3;
-    let ch = cw * 1.25; // 4:5 Instagram portrait cards
+    let ch = cw * cardRatio;
     if (ch > maxH) {
       ch = maxH;
-      cw = ch / 1.25;
+      cw = ch / cardRatio;
     }
 
+    const headH = Math.round(cw * headRatio);
+    const imgH = Math.round(cw * imgRatio);
+    const footH = ch - headH - imgH;
     const totalW = cw * 3 + gap * 2;
     const startX = -totalW / 2;
-    const y = -ch / 2;
-    const r = Math.max(8, state.radius * 0.85);
+    const baseY = -ch / 2;
+    const r = Math.max(10, Math.min(20, state.radius * 0.95));
+    const dark = !finish.light;
+    const bg = dark ? '#141416' : '#ffffff';
+    const ink = dark ? '#f5f5f2' : '#141416';
+    const muted = dark ? '#9a9a9e' : '#737373';
+    const divider = dark ? 'rgba(255,255,255,0.09)' : 'rgba(0,0,0,0.07)';
+    const accent = state.palette?.[0] || '#d47c54';
+    const handle = toHandle(state.captionTitle).replace('@', '');
     const slotKeys = ['main', 'secondary', 'tertiary'];
+    const likes = ['1,482 likes', '2,418 likes', '1,904 likes'];
+    const captions = [
+      `${handle}  ${state.captionTitle || 'New drop'} — swipe to see more`,
+      `${handle}  ${state.captionSubtitle || 'Featured highlight'}`,
+      `${handle}  Tap save & follow for updates`,
+    ];
 
     slotKeys.forEach((slotKey, i) => {
       const cx = startX + i * (cw + gap);
-      const lift = i === 1 ? -ch * 0.032 : ch * 0.018;
-      const cy = y + lift;
+      const lift = i === 1 ? -ch * 0.028 : ch * 0.018;
+      const cy = baseY + lift;
 
       ctx.save();
-      applyShadow(ctx, shadow * (i === 1 ? 1.1 : 0.85), 0, ch * 0.055, ch * 0.12, 1);
+      applyShadow(ctx, shadow * (i === 1 ? 1.08 : 0.82), 0, ch * 0.045, ch * 0.1, 1);
       roundedRect(ctx, cx, cy, cw, ch, r);
-      ctx.fillStyle = '#1d1d20';
+      ctx.fillStyle = bg;
       ctx.fill();
       clearShadow(ctx);
 
       ctx.save();
       roundedRect(ctx, cx, cy, cw, ch, r);
       ctx.clip();
-      const img = images.slots[slotKey] || images.slots.main;
-      drawImageInRect(ctx, img, cx, cy, cw, ch, state.slotMedia[slotKey], '#f2efe9');
 
-      // Slide counter badge top-right
-      const badgeW = Math.max(36, cw * 0.16);
-      const badgeH = Math.max(20, cw * 0.078);
-      roundedRect(ctx, cx + cw - badgeW - 12, cy + 12, badgeW, badgeH, badgeH / 2);
-      ctx.fillStyle = 'rgba(14,14,16,0.68)';
+      // --- Instagram Header Bar ---
+      const pad = cw * 0.045;
+      const ringR = headH * 0.31;
+      const avX = cx + pad + ringR;
+      const avY = cy + headH / 2;
+
+      // Gradient Instagram story ring
+      const ringGrad = ctx.createLinearGradient(avX - ringR, avY + ringR, avX + ringR, avY - ringR);
+      ringGrad.addColorStop(0, '#feda75');
+      ringGrad.addColorStop(0.35, '#fa7e1e');
+      ringGrad.addColorStop(0.7, '#d62976');
+      ringGrad.addColorStop(1, '#962fbf');
+      ctx.fillStyle = ringGrad;
+      ctx.beginPath();
+      ctx.arc(avX, avY, ringR, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Inner background ring gap
+      ctx.fillStyle = bg;
+      ctx.beginPath();
+      ctx.arc(avX, avY, ringR * 0.86, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Avatar circle
+      ctx.fillStyle = accent;
+      ctx.beginPath();
+      ctx.arc(avX, avY, ringR * 0.76, 0, Math.PI * 2);
       ctx.fill();
       ctx.fillStyle = '#fff';
-      ctx.font = `600 ${Math.round(badgeH * 0.48)}px "JetBrains Mono", monospace`;
+      ctx.font = `700 ${Math.max(8, Math.round(ringR * 0.72))}px "Plus Jakarta Sans", sans-serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(`${i + 1}/3`, cx + cw - badgeW / 2 - 12, cy + 12 + badgeH / 2 + 0.5);
-      ctx.restore();
+      ctx.fillText((state.captionTitle || 'S').charAt(0).toUpperCase(), avX, avY + 0.5);
 
-      if (finish.id !== 'none') {
-        ctx.strokeStyle = 'rgba(255,255,255,0.22)';
-        ctx.lineWidth = 1.4;
-        roundedRect(ctx, cx, cy, cw, ch, r);
+      // Handle + verified dot
+      const textX = avX + ringR + cw * 0.032;
+      const nameSize = Math.max(9, Math.round(headH * 0.255));
+      ctx.fillStyle = ink;
+      ctx.font = `600 ${nameSize}px "Plus Jakarta Sans", sans-serif`;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(handle, textX, avY - headH * 0.1, cw * 0.5);
+
+      const handleW = Math.min(cw * 0.5, ctx.measureText(handle).width);
+      const badgeR = Math.max(4, nameSize * 0.42);
+      const badgeX = textX + handleW + badgeR + 4;
+      const badgeY = avY - headH * 0.1;
+      ctx.fillStyle = '#0095f6';
+      ctx.beginPath();
+      ctx.arc(badgeX, badgeY, badgeR, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#fff';
+      ctx.lineWidth = Math.max(1, badgeR * 0.26);
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      ctx.moveTo(badgeX - badgeR * 0.42, badgeY + badgeR * 0.02);
+      ctx.lineTo(badgeX - badgeR * 0.1, badgeY + badgeR * 0.34);
+      ctx.lineTo(badgeX + badgeR * 0.45, badgeY - badgeR * 0.3);
+      ctx.stroke();
+
+      // Subtitle / location line
+      ctx.fillStyle = muted;
+      ctx.font = `400 ${Math.max(7.5, Math.round(headH * 0.185))}px "Plus Jakarta Sans", sans-serif`;
+      ctx.fillText(state.captionSubtitle || 'Featured Post', textX, avY + headH * 0.18, cw * 0.58);
+
+      // Right menu dots (•••)
+      const menuX = cx + cw - pad - cw * 0.02;
+      ctx.fillStyle = ink;
+      for (let d = -1; d <= 1; d++) {
+        ctx.beginPath();
+        ctx.arc(menuX + d * headH * 0.1, avY, Math.max(1.2, headH * 0.03), 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Header hairline
+      ctx.fillStyle = divider;
+      ctx.fillRect(cx, cy + headH - 1, cw, 1);
+
+      // --- Strictly Clipped 1:1 Media Area ---
+      const iy = cy + headH;
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(cx, iy, cw, imgH);
+      ctx.clip();
+      const img = images.slots[slotKey] || images.slots.main;
+      drawImageInRect(ctx, img, cx, iy, cw, imgH, state.slotMedia[slotKey], dark ? '#1b1b1e' : '#f4f4f4');
+
+      // Subtle 1/3, 2/3, 3/3 translucent IG counter pill
+      const pillW = Math.max(30, cw * 0.135);
+      const pillH = Math.max(17, cw * 0.068);
+      roundedRect(ctx, cx + cw - pillW - 10, iy + 10, pillW, pillH, pillH / 2);
+      ctx.fillStyle = 'rgba(18, 18, 20, 0.72)';
+      ctx.fill();
+      ctx.fillStyle = '#fff';
+      ctx.font = `600 ${Math.max(8, Math.round(pillH * 0.5))}px "Plus Jakarta Sans", sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(`${i + 1}/3`, cx + cw - pillW / 2 - 10, iy + 10 + pillH / 2 + 0.5);
+
+      // Floating Instagram carousel next/prev chevron
+      const chevR = Math.max(9, cw * 0.038);
+      if (i < 2) {
+        const chx = cx + cw - chevR - 9;
+        const chy = iy + imgH / 2;
+        ctx.fillStyle = 'rgba(255,255,255,0.88)';
+        ctx.beginPath();
+        ctx.arc(chx, chy, chevR, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#262626';
+        ctx.lineWidth = Math.max(1.4, chevR * 0.18);
+        ctx.beginPath();
+        ctx.moveTo(chx - chevR * 0.18, chy - chevR * 0.34);
+        ctx.lineTo(chx + chevR * 0.24, chy);
+        ctx.lineTo(chx - chevR * 0.18, chy + chevR * 0.34);
+        ctx.stroke();
+      }
+      if (i > 0) {
+        const chx = cx + chevR + 9;
+        const chy = iy + imgH / 2;
+        ctx.fillStyle = 'rgba(255,255,255,0.88)';
+        ctx.beginPath();
+        ctx.arc(chx, chy, chevR, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#262626';
+        ctx.lineWidth = Math.max(1.4, chevR * 0.18);
+        ctx.beginPath();
+        ctx.moveTo(chx + chevR * 0.18, chy - chevR * 0.34);
+        ctx.lineTo(chx - chevR * 0.24, chy);
+        ctx.lineTo(chx + chevR * 0.18, chy + chevR * 0.34);
         ctx.stroke();
       }
       ctx.restore();
-    });
 
-    // Bottom carousel pagination dots
-    const dotY = y + ch + Math.max(22, ch * 0.07);
-    const dotR = Math.max(3.5, ch * 0.011);
-    for (let i = 0; i < 3; i++) {
-      ctx.fillStyle = i === 1 ? (isBackdropLight(state) ? '#1c1b19' : '#f3f2ee') : 'rgba(128,128,128,0.45)';
+      // --- Solid Instagram Footer Bar ---
+      const fy = iy + imgH;
+      ctx.fillStyle = bg;
+      ctx.fillRect(cx, fy, cw, footH);
+      ctx.fillStyle = divider;
+      ctx.fillRect(cx, fy, cw, 1);
+
+      const iconY = fy + footH * 0.26;
+      const iconS = footH * 0.17;
+      ctx.lineWidth = Math.max(1.4, cw * 0.0048);
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+
+      // Heart (filled red on active center slide like a liked post!)
+      const hx = cx + pad + iconS * 0.55;
       ctx.beginPath();
-      ctx.arc((i - 1) * dotR * 3.8, dotY, i === 1 ? dotR * 1.15 : dotR, 0, Math.PI * 2);
-      ctx.fill();
-    }
+      ctx.moveTo(hx, iconY + iconS * 0.48);
+      ctx.bezierCurveTo(hx - iconS * 0.72, iconY - iconS * 0.14, hx - iconS * 0.38, iconY - iconS * 0.66, hx, iconY - iconS * 0.18);
+      ctx.bezierCurveTo(hx + iconS * 0.38, iconY - iconS * 0.66, hx + iconS * 0.72, iconY - iconS * 0.14, hx, iconY + iconS * 0.48);
+      if (i === 1) {
+        ctx.fillStyle = '#ed4956';
+        ctx.fill();
+      } else {
+        ctx.strokeStyle = ink;
+        ctx.stroke();
+      }
+
+      // Comment bubble
+      ctx.strokeStyle = ink;
+      ctx.beginPath();
+      ctx.arc(hx + iconS * 2.05, iconY - iconS * 0.02, iconS * 0.46, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Paper-plane share
+      const sx = hx + iconS * 3.95;
+      ctx.beginPath();
+      ctx.moveTo(sx - iconS * 0.44, iconY - iconS * 0.22);
+      ctx.lineTo(sx + iconS * 0.46, iconY - iconS * 0.44);
+      ctx.lineTo(sx + iconS * 0.06, iconY + iconS * 0.44);
+      ctx.lineTo(sx - iconS * 0.08, iconY + iconS * 0.02);
+      ctx.closePath();
+      ctx.stroke();
+
+      // Centered Instagram carousel dots (active dot in IG blue #0095f6)
+      const dotR = Math.max(2.2, footH * 0.032);
+      for (let d = 0; d < 3; d++) {
+        ctx.fillStyle = d === i ? '#0095f6' : (dark ? 'rgba(255,255,255,0.28)' : 'rgba(0,0,0,0.2)');
+        ctx.beginPath();
+        ctx.arc(cx + cw / 2 + (d - 1) * dotR * 3.2, iconY, d === i ? dotR * 1.15 : dotR, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Bookmark ribbon right
+      const bx = cx + cw - pad - iconS * 0.45;
+      ctx.strokeStyle = ink;
+      ctx.beginPath();
+      ctx.moveTo(bx - iconS * 0.36, iconY - iconS * 0.46);
+      ctx.lineTo(bx + iconS * 0.36, iconY - iconS * 0.46);
+      ctx.lineTo(bx + iconS * 0.36, iconY + iconS * 0.46);
+      ctx.lineTo(bx, iconY + iconS * 0.18);
+      ctx.lineTo(bx - iconS * 0.36, iconY + iconS * 0.46);
+      ctx.closePath();
+      ctx.stroke();
+
+      // Likes & caption
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'top';
+      ctx.fillStyle = ink;
+      ctx.font = `600 ${Math.max(8, Math.round(footH * 0.118))}px "Plus Jakarta Sans", sans-serif`;
+      ctx.fillText(likes[i], cx + pad, fy + footH * 0.5);
+
+      ctx.fillStyle = dark ? '#d4d4d8' : '#262626';
+      ctx.font = `400 ${Math.max(7.5, Math.round(footH * 0.102))}px "Plus Jakarta Sans", sans-serif`;
+      ctx.fillText(captions[i], cx + pad, fy + footH * 0.71, cw - pad * 2);
+
+      ctx.restore();
+
+      // Crisp subtle border around IG card
+      ctx.strokeStyle = dark ? 'rgba(255,255,255,0.12)' : 'rgba(0,0,0,0.08)';
+      ctx.lineWidth = 1.2;
+      roundedRect(ctx, cx, cy, cw, ch, r);
+      ctx.stroke();
+      ctx.restore();
+    });
   }
 
   function drawBannerLinkedIn(ctx, w, h, state, images, finish, shadow) {
