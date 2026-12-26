@@ -1194,6 +1194,779 @@ window.StageRenderer = (() => {
   }
 
   // ==========================================================================
+  // Social, Banner, Flyer, Invite & Logo Showcase Renderers
+  // ==========================================================================
+
+  function toHandle(title) {
+    return '@' + (title || 'yourstudio')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '')
+      .slice(0, 18) || '@yourstudio';
+  }
+
+  function drawIGPost(ctx, w, h, state, images, finish, shadow) {
+    const maxH = h * 0.82;
+    const maxW = w * 0.68;
+    const cardAspect = 0.74;
+    let cw = maxH * cardAspect;
+    let ch = maxH;
+    if (cw > maxW) {
+      cw = maxW;
+      ch = cw / cardAspect;
+    }
+
+    const r = Math.max(10, Math.min(26, cw * 0.036));
+    const headH = Math.round(cw * 0.125);
+    const footH = Math.round(cw * 0.245);
+    const imgH = ch - headH - footH;
+    const x = -cw / 2;
+    const y = -ch / 2;
+    const dark = !finish.light;
+    const bg = dark ? '#161618' : '#ffffff';
+    const ink = dark ? '#f3f2ee' : '#141416';
+    const muted = dark ? '#8e8d88' : '#6e6d69';
+    const accent = state.palette?.[0] || '#d47c54';
+    const handle = toHandle(state.captionTitle);
+
+    ctx.save();
+    applyShadow(ctx, shadow, 0, ch * 0.055, ch * 0.13, 1.05);
+    roundedRect(ctx, x, y, cw, ch, r);
+    ctx.fillStyle = bg;
+    ctx.fill();
+    clearShadow(ctx);
+
+    ctx.save();
+    roundedRect(ctx, x, y, cw, ch, r);
+    ctx.clip();
+
+    // Header
+    const avR = headH * 0.28;
+    const avX = x + cw * 0.05 + avR;
+    const avY = y + headH / 2;
+    ctx.fillStyle = accent;
+    ctx.beginPath();
+    ctx.arc(avX, avY, avR, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#fff';
+    ctx.font = `700 ${Math.round(avR * 0.9)}px "Plus Jakarta Sans", sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText((state.captionTitle || 'S').charAt(0).toUpperCase(), avX, avY + 0.5);
+
+    ctx.fillStyle = ink;
+    ctx.font = `600 ${Math.round(headH * 0.26)}px "Plus Jakarta Sans", sans-serif`;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(handle.replace('@', ''), avX + avR + cw * 0.03, avY - headH * 0.08);
+
+    ctx.fillStyle = muted;
+    ctx.font = `400 ${Math.round(headH * 0.19)}px "Plus Jakarta Sans", sans-serif`;
+    ctx.fillText(state.captionSubtitle || 'Brand Showcase', avX + avR + cw * 0.03, avY + headH * 0.17, cw * 0.56);
+
+    // Menu dots
+    const dotX = x + cw - cw * 0.06;
+    ctx.fillStyle = muted;
+    for (let i = -1; i <= 1; i++) {
+      ctx.beginPath();
+      ctx.arc(dotX + i * headH * 0.11, avY, headH * 0.032, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Main post image (strictly clipped to aperture so footer stays clean)
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(x, y + headH, cw, imgH);
+    ctx.clip();
+    drawImageInRect(ctx, images.slots.main, x, y + headH, cw, imgH, state.slotMedia.main, dark ? '#1f1f22' : '#f2efe9');
+    ctx.restore();
+
+    // Solid footer bar
+    const fy = y + headH + imgH;
+    ctx.fillStyle = bg;
+    ctx.fillRect(x, fy, cw, footH);
+    ctx.fillStyle = dark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.06)';
+    ctx.fillRect(x, fy, cw, 1);
+
+    // Footer icons & caption
+    const iconY = fy + footH * 0.24;
+    const pad = cw * 0.05;
+    const iconS = footH * 0.145;
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = Math.max(1.5, cw * 0.0042);
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+
+    // Heart
+    const hx = x + pad + iconS * 0.5;
+    ctx.beginPath();
+    ctx.moveTo(hx, iconY + iconS * 0.45);
+    ctx.bezierCurveTo(hx - iconS * 0.7, iconY - iconS * 0.15, hx - iconS * 0.35, iconY - iconS * 0.65, hx, iconY - iconS * 0.2);
+    ctx.bezierCurveTo(hx + iconS * 0.35, iconY - iconS * 0.65, hx + iconS * 0.7, iconY - iconS * 0.15, hx, iconY + iconS * 0.45);
+    ctx.stroke();
+
+    // Comment bubble
+    ctx.beginPath();
+    ctx.arc(hx + iconS * 2.1, iconY - iconS * 0.02, iconS * 0.46, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Send plane
+    const sx = hx + iconS * 4.1;
+    ctx.beginPath();
+    ctx.moveTo(sx - iconS * 0.45, iconY - iconS * 0.22);
+    ctx.lineTo(sx + iconS * 0.48, iconY - iconS * 0.45);
+    ctx.lineTo(sx + iconS * 0.05, iconY + iconS * 0.45);
+    ctx.lineTo(sx - iconS * 0.08, iconY + iconS * 0.02);
+    ctx.closePath();
+    ctx.stroke();
+
+    // Bookmark right
+    const bx = x + cw - pad - iconS * 0.45;
+    ctx.beginPath();
+    ctx.moveTo(bx - iconS * 0.36, iconY - iconS * 0.46);
+    ctx.lineTo(bx + iconS * 0.36, iconY - iconS * 0.46);
+    ctx.lineTo(bx + iconS * 0.36, iconY + iconS * 0.46);
+    ctx.lineTo(bx, iconY + iconS * 0.18);
+    ctx.lineTo(bx - iconS * 0.36, iconY + iconS * 0.46);
+    ctx.closePath();
+    ctx.stroke();
+
+    // Likes & caption text
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'top';
+    ctx.fillStyle = ink;
+    ctx.font = `600 ${Math.round(footH * 0.115)}px "Plus Jakarta Sans", sans-serif`;
+    ctx.fillText('1,284 likes', x + pad, fy + footH * 0.47);
+
+    const cap = `${handle.replace('@', '')}  ${state.captionTitle || 'New showcase'} — ${state.captionSubtitle || 'Designed for impact.'}`;
+    ctx.fillStyle = ink;
+    ctx.font = `400 ${Math.round(footH * 0.105)}px "Plus Jakarta Sans", sans-serif`;
+    ctx.fillText(cap, x + pad, fy + footH * 0.67, cw - pad * 2);
+
+    ctx.restore();
+
+    ctx.strokeStyle = dark ? 'rgba(255,255,255,0.12)' : 'rgba(0,0,0,0.08)';
+    ctx.lineWidth = 1.4;
+    roundedRect(ctx, x, y, cw, ch, r);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawIGStory(ctx, w, h, state, images, finish, shadow) {
+    const maxH = h * 0.84;
+    const maxW = w * 0.72;
+    const aspect = 9 / 16;
+    let sh = maxH;
+    let sw = sh * aspect;
+    if (sw > maxW) {
+      sw = maxW;
+      sh = sw / aspect;
+    }
+
+    const r = Math.max(12, sw * 0.055);
+    const x = -sw / 2;
+    const y = -sh / 2;
+    const bezel = finish.id === 'none' ? 0 : Math.max(8, sw * 0.028);
+
+    ctx.save();
+    applyShadow(ctx, shadow, 0, sh * 0.055, sh * 0.12, 1.05);
+    roundedRect(ctx, x - bezel, y - bezel, sw + bezel * 2, sh + bezel * 2, r + bezel * 0.6);
+    ctx.fillStyle = finish.id === 'none' ? '#111' : finish.body;
+    ctx.fill();
+    clearShadow(ctx);
+
+    ctx.save();
+    roundedRect(ctx, x, y, sw, sh, r);
+    ctx.clip();
+
+    drawImageInRect(ctx, images.slots.main, x, y, sw, sh, state.slotMedia.main, '#161618');
+
+    // Subtle top/bottom UI readability scrims
+    const topScrim = ctx.createLinearGradient(0, y, 0, y + sh * 0.16);
+    topScrim.addColorStop(0, 'rgba(0,0,0,0.48)');
+    topScrim.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = topScrim;
+    ctx.fillRect(x, y, sw, sh * 0.16);
+
+    const botScrim = ctx.createLinearGradient(0, y + sh * 0.82, 0, y + sh);
+    botScrim.addColorStop(0, 'rgba(0,0,0,0)');
+    botScrim.addColorStop(1, 'rgba(0,0,0,0.5)');
+    ctx.fillStyle = botScrim;
+    ctx.fillRect(x, y + sh * 0.82, sw, sh * 0.18);
+
+    // Progress bars
+    const pPad = sw * 0.05;
+    const barGap = sw * 0.015;
+    const segW = (sw - pPad * 2 - barGap * 2) / 3;
+    const barY = y + sh * 0.028;
+    for (let i = 0; i < 3; i++) {
+      ctx.fillStyle = i === 0 ? 'rgba(255,255,255,0.92)' : 'rgba(255,255,255,0.34)';
+      roundedRect(ctx, x + pPad + i * (segW + barGap), barY, segW, Math.max(2.5, sh * 0.004), 2);
+      ctx.fill();
+    }
+
+    // Story header handle
+    const avR = sw * 0.044;
+    const avX = x + pPad + avR;
+    const avY = barY + sh * 0.042;
+    ctx.fillStyle = state.palette?.[0] || '#d47c54';
+    ctx.beginPath();
+    ctx.arc(avX, avY, avR, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#fff';
+    ctx.font = `700 ${Math.round(avR * 0.9)}px "Plus Jakarta Sans", sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText((state.captionTitle || 'S').charAt(0).toUpperCase(), avX, avY + 0.5);
+
+    ctx.textAlign = 'left';
+    ctx.font = `600 ${Math.round(sw * 0.036)}px "Plus Jakarta Sans", sans-serif`;
+    ctx.fillText(toHandle(state.captionTitle).replace('@', ''), avX + avR + sw * 0.028, avY);
+    ctx.fillStyle = 'rgba(255,255,255,0.72)';
+    ctx.font = `400 ${Math.round(sw * 0.032)}px "Plus Jakarta Sans", sans-serif`;
+    ctx.fillText('2h', x + sw - pPad - sw * 0.06, avY);
+
+    // Reply pill
+    const pillH = sh * 0.056;
+    const pillY = y + sh - sh * 0.088;
+    const pillW = sw - pPad * 2 - sw * 0.14;
+    ctx.strokeStyle = 'rgba(255,255,255,0.68)';
+    ctx.lineWidth = Math.max(1.2, sw * 0.004);
+    roundedRect(ctx, x + pPad, pillY, pillW, pillH, pillH / 2);
+    ctx.stroke();
+
+    ctx.fillStyle = 'rgba(255,255,255,0.85)';
+    ctx.font = `400 ${Math.round(sw * 0.034)}px "Plus Jakarta Sans", sans-serif`;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('Send message', x + pPad + pillH * 0.45, pillY + pillH / 2);
+
+    // Right heart icon
+    const rcx = x + sw - pPad - sw * 0.055;
+    const rcy = pillY + pillH / 2;
+    const hs = sw * 0.034;
+    ctx.strokeStyle = '#fff';
+    ctx.beginPath();
+    ctx.moveTo(rcx, rcy + hs * 0.5);
+    ctx.bezierCurveTo(rcx - hs * 0.78, rcy - hs * 0.12, rcx - hs * 0.4, rcy - hs * 0.68, rcx, rcy - hs * 0.18);
+    ctx.bezierCurveTo(rcx + hs * 0.4, rcy - hs * 0.68, rcx + hs * 0.78, rcy - hs * 0.12, rcx, rcy + hs * 0.5);
+    ctx.stroke();
+
+    // Optional UI safe-zone guides
+    if (state.showGuides) {
+      ctx.strokeStyle = 'rgba(212, 124, 84, 0.9)';
+      ctx.fillStyle = 'rgba(212, 124, 84, 0.14)';
+      ctx.lineWidth = 2;
+      ctx.setLineDash([8, 6]);
+      const topZone = sh * 0.13;
+      const botZone = sh * 0.16;
+      ctx.fillRect(x, y, sw, topZone);
+      ctx.fillRect(x, y + sh - botZone, sw, botZone);
+      ctx.strokeRect(x + 2, y + topZone, sw - 4, sh - topZone - botZone);
+      ctx.setLineDash([]);
+      const pillLabelW = Math.round(sw * 0.44);
+      const pillLabelH = Math.round(sw * 0.068);
+      roundedRect(ctx, -pillLabelW / 2, y + topZone + 10, pillLabelW, pillLabelH, pillLabelH / 2);
+      ctx.fillStyle = 'rgba(18, 16, 14, 0.84)';
+      ctx.fill();
+      ctx.fillStyle = '#ff9c6e';
+      ctx.font = `600 ${Math.round(sw * 0.028)}px "JetBrains Mono", monospace`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('SAFE STORY AREA', 0, y + topZone + 10 + pillLabelH / 2 + 0.5);
+    }
+
+    ctx.restore();
+    ctx.restore();
+  }
+
+  function drawIGCarousel(ctx, w, h, state, images, finish, shadow) {
+    const gap = Math.max(14, w * 0.018);
+    const maxW = w * 0.88;
+    const maxH = h * 0.72;
+    let cw = (maxW - gap * 2) / 3;
+    let ch = cw * 1.25; // 4:5 Instagram portrait cards
+    if (ch > maxH) {
+      ch = maxH;
+      cw = ch / 1.25;
+    }
+
+    const totalW = cw * 3 + gap * 2;
+    const startX = -totalW / 2;
+    const y = -ch / 2;
+    const r = Math.max(8, state.radius * 0.85);
+    const slotKeys = ['main', 'secondary', 'tertiary'];
+
+    slotKeys.forEach((slotKey, i) => {
+      const cx = startX + i * (cw + gap);
+      const lift = i === 1 ? -ch * 0.032 : ch * 0.018;
+      const cy = y + lift;
+
+      ctx.save();
+      applyShadow(ctx, shadow * (i === 1 ? 1.1 : 0.85), 0, ch * 0.055, ch * 0.12, 1);
+      roundedRect(ctx, cx, cy, cw, ch, r);
+      ctx.fillStyle = '#1d1d20';
+      ctx.fill();
+      clearShadow(ctx);
+
+      ctx.save();
+      roundedRect(ctx, cx, cy, cw, ch, r);
+      ctx.clip();
+      const img = images.slots[slotKey] || images.slots.main;
+      drawImageInRect(ctx, img, cx, cy, cw, ch, state.slotMedia[slotKey], '#f2efe9');
+
+      // Slide counter badge top-right
+      const badgeW = Math.max(36, cw * 0.16);
+      const badgeH = Math.max(20, cw * 0.078);
+      roundedRect(ctx, cx + cw - badgeW - 12, cy + 12, badgeW, badgeH, badgeH / 2);
+      ctx.fillStyle = 'rgba(14,14,16,0.68)';
+      ctx.fill();
+      ctx.fillStyle = '#fff';
+      ctx.font = `600 ${Math.round(badgeH * 0.48)}px "JetBrains Mono", monospace`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(`${i + 1}/3`, cx + cw - badgeW / 2 - 12, cy + 12 + badgeH / 2 + 0.5);
+      ctx.restore();
+
+      if (finish.id !== 'none') {
+        ctx.strokeStyle = 'rgba(255,255,255,0.22)';
+        ctx.lineWidth = 1.4;
+        roundedRect(ctx, cx, cy, cw, ch, r);
+        ctx.stroke();
+      }
+      ctx.restore();
+    });
+
+    // Bottom carousel pagination dots
+    const dotY = y + ch + Math.max(22, ch * 0.07);
+    const dotR = Math.max(3.5, ch * 0.011);
+    for (let i = 0; i < 3; i++) {
+      ctx.fillStyle = i === 1 ? (isBackdropLight(state) ? '#1c1b19' : '#f3f2ee') : 'rgba(128,128,128,0.45)';
+      ctx.beginPath();
+      ctx.arc((i - 1) * dotR * 3.8, dotY, i === 1 ? dotR * 1.15 : dotR, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  function drawBannerLinkedIn(ctx, w, h, state, images, finish, shadow) {
+    const cw = Math.min(w * 0.84, h * 1.92);
+    const bannerH = cw / 4; // Exact LinkedIn 1584×396 (4:1)
+    const bodyH = bannerH * 1.24;
+    const ch = bannerH + bodyH;
+    const x = -cw / 2;
+    const y = -ch / 2;
+    const r = Math.max(8, cw * 0.016);
+    const dark = !finish.light;
+    const bg = dark ? '#1a1b1f' : '#ffffff';
+    const ink = dark ? '#f3f2ee' : '#18181a';
+    const muted = dark ? '#9a9994' : '#666560';
+    const accent = state.palette?.[0] || '#0a66c2';
+
+    ctx.save();
+    applyShadow(ctx, shadow, 0, ch * 0.06, ch * 0.14, 1.05);
+    roundedRect(ctx, x, y, cw, ch, r);
+    ctx.fillStyle = bg;
+    ctx.fill();
+    clearShadow(ctx);
+
+    ctx.save();
+    roundedRect(ctx, x, y, cw, ch, r);
+    ctx.clip();
+
+    // Banner 4:1 graphic
+    drawImageInRect(ctx, images.slots.main, x, y, cw, bannerH, state.slotMedia.main, dark ? '#24252a' : '#dbe3ea');
+
+    // Optional avatar cover safe zone
+    if (state.showGuides) {
+      ctx.strokeStyle = 'rgba(212, 124, 84, 0.95)';
+      ctx.lineWidth = 2;
+      ctx.setLineDash([7, 5]);
+      ctx.strokeRect(x + cw * 0.22, y + 6, cw * 0.74, bannerH - 12);
+      ctx.setLineDash([]);
+      ctx.fillStyle = '#ff9c6e';
+      ctx.font = `600 ${Math.round(bannerH * 0.085)}px "JetBrains Mono", monospace`;
+      ctx.textAlign = 'right';
+      ctx.textBaseline = 'top';
+      ctx.fillText('SAFE BANNER ZONE', x + cw - cw * 0.05, y + 12);
+    }
+
+    // Profile body
+    ctx.fillStyle = bg;
+    ctx.fillRect(x, y + bannerH, cw, bodyH);
+
+    // Overlapping avatar circle
+    const avR = bannerH * 0.36;
+    const avX = x + cw * 0.048 + avR;
+    const avY = y + bannerH;
+    ctx.fillStyle = bg;
+    ctx.beginPath();
+    ctx.arc(avX, avY, avR + Math.max(4, cw * 0.006), 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = accent;
+    ctx.beginPath();
+    ctx.arc(avX, avY, avR, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#fff';
+    ctx.font = `400 ${Math.round(avR * 0.95)}px "Instrument Serif", Georgia, serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText((state.captionTitle || 'A').charAt(0).toUpperCase(), avX, avY + 1);
+
+    // Profile name & headline
+    const tx = x + cw * 0.048;
+    const ty = y + bannerH + avR + bodyH * 0.07;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'top';
+    ctx.fillStyle = ink;
+    ctx.font = `700 ${Math.round(bodyH * 0.125)}px "Plus Jakarta Sans", sans-serif`;
+    ctx.fillText(state.captionTitle || 'Your Name / Studio', tx, ty);
+
+    ctx.fillStyle = muted;
+    ctx.font = `400 ${Math.round(bodyH * 0.088)}px "Plus Jakarta Sans", sans-serif`;
+    ctx.fillText(state.captionSubtitle || 'Brand Designer · Visual Identity & Digital Product', tx, ty + bodyH * 0.16);
+
+    // Subtle button pills
+    const btnY = ty + bodyH * 0.31;
+    const btnH = Math.max(22, bodyH * 0.145);
+    roundedRect(ctx, tx, btnY, cw * 0.125, btnH, btnH / 2);
+    ctx.fillStyle = '#0a66c2';
+    ctx.fill();
+    ctx.fillStyle = '#fff';
+    ctx.font = `600 ${Math.round(btnH * 0.42)}px "Plus Jakarta Sans", sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('Follow', tx + cw * 0.0625, btnY + btnH / 2 + 0.5);
+
+    roundedRect(ctx, tx + cw * 0.14, btnY, cw * 0.135, btnH, btnH / 2);
+    ctx.strokeStyle = dark ? 'rgba(255,255,255,0.28)' : 'rgba(0,0,0,0.25)';
+    ctx.lineWidth = 1.4;
+    ctx.stroke();
+    ctx.fillStyle = ink;
+    ctx.fillText('Message', tx + cw * 0.2075, btnY + btnH / 2 + 0.5);
+
+    ctx.restore();
+    ctx.strokeStyle = dark ? 'rgba(255,255,255,0.12)' : 'rgba(0,0,0,0.1)';
+    ctx.lineWidth = 1.4;
+    roundedRect(ctx, x, y, cw, ch, r);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawBannerSocial(ctx, w, h, state, images, finish, shadow) {
+    const aspect = 3 / 1;
+    let bw = w * 0.86;
+    let bh = bw / aspect;
+    if (bh > h * 0.62) {
+      bh = h * 0.62;
+      bw = bh * aspect;
+    }
+
+    const r = Math.max(6, state.radius * 0.7);
+    const x = -bw / 2;
+    const y = -bh / 2;
+
+    ctx.save();
+    applyShadow(ctx, shadow, 0, bh * 0.09, bh * 0.2, 1.05);
+    roundedRect(ctx, x, y, bw, bh, r);
+    ctx.fillStyle = '#141416';
+    ctx.fill();
+    clearShadow(ctx);
+
+    ctx.save();
+    roundedRect(ctx, x, y, bw, bh, r);
+    ctx.clip();
+    drawImageInRect(ctx, images.slots.main, x, y, bw, bh, state.slotMedia.main, '#1c1c1e');
+
+    if (state.showGuides) {
+      const safeW = bw * 0.6;
+      const safeH = bh * 0.64;
+      ctx.fillStyle = 'rgba(0,0,0,0.22)';
+      ctx.fillRect(x, y, (bw - safeW) / 2, bh);
+      ctx.fillRect(x + bw - (bw - safeW) / 2, y, (bw - safeW) / 2, bh);
+      ctx.strokeStyle = 'rgba(212, 124, 84, 0.95)';
+      ctx.lineWidth = 2;
+      ctx.setLineDash([8, 6]);
+      ctx.strokeRect(-safeW / 2, -safeH / 2, safeW, safeH);
+      ctx.setLineDash([]);
+      ctx.fillStyle = '#ff9c6e';
+      ctx.font = `600 ${Math.round(bh * 0.065)}px "JetBrains Mono", monospace`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'top';
+      ctx.fillText('ALL-DEVICE SAFE AREA', 0, -safeH / 2 + 10);
+    }
+
+    ctx.restore();
+    if (finish.id !== 'none') {
+      ctx.strokeStyle = 'rgba(255,255,255,0.2)';
+      ctx.lineWidth = 1.6;
+      roundedRect(ctx, x, y, bw, bh, r);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  function drawFlyerFlatlay(ctx, w, h, state, images, finish, shadow) {
+    const aspect = 210 / 297; // True ISO A4 ratio
+    let fh = h * 0.78;
+    let fw = fh * aspect;
+    if (fw > w * 0.62) {
+      fw = w * 0.62;
+      fh = fw / aspect;
+    }
+
+    // Back stacked sheets
+    for (let i = 2; i >= 1; i--) {
+      ctx.save();
+      ctx.translate(i * fw * 0.055, i * fh * 0.016);
+      ctx.rotate(i * 0.058);
+      applyShadow(ctx, shadow * 0.65, 4, 16, 30, 0.8);
+      ctx.fillStyle = i === 2 ? '#e2dcd0' : '#eee9df';
+      ctx.fillRect(-fw / 2, -fh / 2, fw, fh);
+      clearShadow(ctx);
+      ctx.restore();
+    }
+
+    // Main flyer sheet
+    ctx.save();
+    applyShadow(ctx, shadow, fw * 0.03, fh * 0.055, fh * 0.11, 1.1);
+    ctx.fillStyle = '#faf7f1';
+    ctx.fillRect(-fw / 2, -fh / 2, fw, fh);
+    clearShadow(ctx);
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(-fw / 2, -fh / 2, fw, fh);
+    ctx.clip();
+    drawImageInRect(ctx, images.slots.main, -fw / 2, -fh / 2, fw, fh, state.slotMedia.main, '#f5f1e9');
+
+    // Subtle paper directional light curl
+    const curl = ctx.createLinearGradient(-fw / 2, -fh / 2, fw / 2, fh / 2);
+    curl.addColorStop(0, 'rgba(255,255,255,0.1)');
+    curl.addColorStop(0.55, 'rgba(255,255,255,0)');
+    curl.addColorStop(1, 'rgba(0,0,0,0.08)');
+    ctx.fillStyle = curl;
+    ctx.fillRect(-fw / 2, -fh / 2, fw, fh);
+
+    if (state.showGuides) {
+      const bleed = Math.round(fw * 0.045);
+      ctx.strokeStyle = 'rgba(212, 124, 84, 0.9)';
+      ctx.lineWidth = 2;
+      ctx.setLineDash([7, 5]);
+      ctx.strokeRect(-fw / 2 + bleed, -fh / 2 + bleed, fw - bleed * 2, fh - bleed * 2);
+      ctx.setLineDash([]);
+      ctx.fillStyle = '#d47c54';
+      ctx.font = `600 ${Math.round(fw * 0.03)}px "JetBrains Mono", monospace`;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'top';
+      ctx.fillText('A4 SAFE MARGIN (3MM BLEED)', -fw / 2 + bleed + 8, -fh / 2 + bleed + 8);
+    }
+
+    ctx.restore();
+    ctx.restore();
+  }
+
+  function drawFlyerStand(ctx, w, h, state, images, finish, shadow) {
+    const aspect = 210 / 297;
+    let fh = h * 0.72;
+    let fw = fh * aspect;
+    if (fw > w * 0.56) {
+      fw = w * 0.56;
+      fh = fw / aspect;
+    }
+
+    const baseW = fw * 1.12;
+    const baseH = Math.max(24, fh * 0.085);
+    const fy = -(fh + baseH * 0.65) / 2;
+
+    // Ground shadow
+    if (shadow > 0) {
+      ctx.save();
+      const gy = fy + fh + baseH * 0.72;
+      const sg = ctx.createRadialGradient(0, gy, baseW * 0.1, 0, gy, baseW * 0.65);
+      sg.addColorStop(0, `rgba(10,9,8,${shadow * 0.44})`);
+      sg.addColorStop(1, 'rgba(10,9,8,0)');
+      ctx.fillStyle = sg;
+      ctx.beginPath();
+      ctx.ellipse(0, gy, baseW * 0.66, baseH * 1.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // Flyer sheet inside stand
+    ctx.save();
+    applyShadow(ctx, shadow * 0.8, 0, fh * 0.03, fh * 0.08, 0.9);
+    ctx.fillStyle = '#faf7f1';
+    roundedRect(ctx, -fw / 2, fy, fw, fh, 3);
+    ctx.fill();
+    clearShadow(ctx);
+
+    ctx.save();
+    roundedRect(ctx, -fw / 2, fy, fw, fh, 3);
+    ctx.clip();
+    drawImageInRect(ctx, images.slots.main, -fw / 2, fy, fw, fh, state.slotMedia.main, '#f5f1e9');
+    drawGlassSheen(ctx, -fw / 2, fy, fw, fh, 0.09);
+    ctx.restore();
+
+    // Stand block base (oak/walnut/obsidian/brass)
+    const bx = -baseW / 2;
+    const by = fy + fh - baseH * 0.3;
+    const bGrad = ctx.createLinearGradient(bx, by, bx + baseW, by + baseH);
+    bGrad.addColorStop(0, finish.id === 'none' ? '#c4a47c' : finish.edge);
+    bGrad.addColorStop(0.5, finish.id === 'none' ? '#be9a70' : finish.body);
+    bGrad.addColorStop(1, finish.id === 'none' ? '#91714d' : finish.edge);
+    ctx.fillStyle = bGrad;
+    roundedRect(ctx, bx, by, baseW, baseH, 6);
+    ctx.fill();
+
+    if (finish.id === 'oak' || finish.id === 'walnut') {
+      drawWoodTexture(ctx, bx, by, baseW, baseH, finish.id === 'walnut');
+    }
+
+    // Top groove lip highlight
+    ctx.fillStyle = 'rgba(255,255,255,0.22)';
+    ctx.fillRect(bx + 6, by + 2, baseW - 12, 2);
+    ctx.restore();
+  }
+
+  function drawInviteCard(ctx, w, h, state, images, finish, shadow) {
+    const envW = Math.min(w * 0.56, h * 0.64);
+    const envH = envW * 0.62;
+    const cardW = envW * 0.78;
+    const cardH = cardW * 1.24;
+    const totalH = envH + cardH * 0.56;
+    const ex = -envW / 2;
+    const ey = totalH / 2 - envH;
+    const liner = state.palette?.[0] || '#3a4638';
+    const envColor = finish.light ? '#ece5d8' : '#2d312d';
+    const envEdge = finish.light ? '#d5ccbb' : '#1f221f';
+
+    ctx.save();
+    // Envelope back flap standing up
+    applyShadow(ctx, shadow, 0, envH * 0.08, envH * 0.22, 1.05);
+    ctx.fillStyle = envColor;
+    ctx.beginPath();
+    ctx.moveTo(ex, ey);
+    ctx.lineTo(0, ey - envH * 0.48);
+    ctx.lineTo(ex + envW, ey);
+    ctx.lineTo(ex + envW, ey + envH);
+    ctx.lineTo(ex, ey + envH);
+    ctx.closePath();
+    ctx.fill();
+    clearShadow(ctx);
+
+    // Contrasting inner liner triangle
+    ctx.fillStyle = liner;
+    ctx.beginPath();
+    ctx.moveTo(ex + 10, ey + 2);
+    ctx.lineTo(0, ey - envH * 0.44);
+    ctx.lineTo(ex + envW - 10, ey + 2);
+    ctx.closePath();
+    ctx.fill();
+
+    // Invitation card rising out
+    const cx = -cardW / 2;
+    const cy = ey - cardH * 0.56;
+    ctx.save();
+    applyShadow(ctx, shadow * 0.75, 0, 10, 26, 0.95);
+    roundedRect(ctx, cx, cy, cardW, cardH, 4);
+    ctx.fillStyle = '#faf7f1';
+    ctx.fill();
+    clearShadow(ctx);
+
+    ctx.save();
+    roundedRect(ctx, cx, cy, cardW, cardH, 4);
+    ctx.clip();
+    drawImageInRect(ctx, images.slots.main, cx, cy, cardW, cardH, state.slotMedia.main, '#f5f1e9');
+    ctx.restore();
+    ctx.restore();
+
+    // Envelope front pocket
+    ctx.fillStyle = envEdge;
+    ctx.beginPath();
+    ctx.moveTo(ex, ey + 6);
+    ctx.lineTo(0, ey + envH * 0.42);
+    ctx.lineTo(ex + envW, ey + 6);
+    ctx.lineTo(ex + envW, ey + envH);
+    ctx.lineTo(ex, ey + envH);
+    ctx.closePath();
+    ctx.fill();
+
+    // Bottom envelope triangle fold
+    const pocketGrad = ctx.createLinearGradient(0, ey + envH * 0.35, 0, ey + envH);
+    pocketGrad.addColorStop(0, envColor);
+    pocketGrad.addColorStop(1, envEdge);
+    ctx.fillStyle = pocketGrad;
+    ctx.beginPath();
+    ctx.moveTo(ex, ey + envH);
+    ctx.lineTo(0, ey + envH * 0.32);
+    ctx.lineTo(ex + envW, ey + envH);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.strokeStyle = 'rgba(255,255,255,0.22)';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(ex, ey + envH);
+    ctx.lineTo(0, ey + envH * 0.32);
+    ctx.lineTo(ex + envW, ey + envH);
+    ctx.stroke();
+
+    ctx.restore();
+  }
+
+  function drawLogoShowcase(ctx, w, h, state, images, finish, shadow) {
+    const bw = Math.min(w * 0.84, h * 1.48);
+    const bh = Math.min(h * 0.74, bw * 0.58);
+    const gap = Math.max(14, bw * 0.018);
+    const r = Math.max(8, state.radius * 0.85);
+    const x = -bw / 2;
+    const y = -bh / 2;
+
+    const leftW = bw * 0.62 - gap / 2;
+    const rightW = bw * 0.38 - gap / 2;
+    const rightX = x + leftW + gap;
+    const rightH = (bh - gap) / 2;
+
+    const palette = state.palette || ['#242423', '#6b655c', '#c8b8a6', '#e7dfd3', '#d47c54'];
+    const accent = palette[Math.floor(palette.length * 0.45)] || '#3b442e';
+    const media = { ...(state.slotMedia.main || {}), fit: state.slotMedia.main?.fit === 'cover' ? 'contain' : (state.slotMedia.main?.fit || 'contain') };
+
+    function tile(tx, ty, tw, th, bg, label, labelColor) {
+      ctx.save();
+      applyShadow(ctx, shadow * 0.78, 0, th * 0.04, th * 0.1, 0.9);
+      roundedRect(ctx, tx, ty, tw, th, r);
+      ctx.fillStyle = bg;
+      ctx.fill();
+      clearShadow(ctx);
+
+      ctx.save();
+      roundedRect(ctx, tx, ty, tw, th, r);
+      ctx.clip();
+
+      // Generous clearspace padding for logos
+      const pad = Math.min(tw, th) * 0.16;
+      drawImageInRect(ctx, images.slots.main, tx + pad, ty + pad, tw - pad * 2, th - pad * 2, media, bg);
+
+      ctx.fillStyle = labelColor;
+      ctx.font = `500 ${Math.max(10, Math.round(bw * 0.009))}px "JetBrains Mono", monospace`;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'bottom';
+      ctx.fillText(label, tx + 18, ty + th - 14);
+      ctx.restore();
+
+      ctx.strokeStyle = 'rgba(128,128,128,0.18)';
+      ctx.lineWidth = 1.2;
+      roundedRect(ctx, tx, ty, tw, th, r);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    tile(x, y, leftW, bh, '#f7f4ed', `PRIMARY / LIGHT · #F7F4ED`, 'rgba(20,18,16,0.52)');
+    tile(rightX, y, rightW, rightH, '#161618', `DARK · #161618`, 'rgba(244,242,236,0.54)');
+    tile(rightX, y + rightH + gap, rightW, rightH, accent, `ACCENT · ${accent.toUpperCase()}`, window.StagePalette.isLightColor(accent) ? 'rgba(20,18,16,0.6)' : 'rgba(255,255,255,0.65)');
+  }
+
+  // ==========================================================================
   // Main Render Entry
   // ==========================================================================
 
@@ -1226,23 +1999,33 @@ window.StageRenderer = (() => {
       : 0;
     const rad = ((state.angle || 0) * Math.PI) / 180;
 
+    const renderState = opts.isExport ? { ...state, showGuides: false } : state;
     ctx.save();
     ctx.translate(width / 2, height / 2 + captionShiftY);
     ctx.rotate(rad);
     ctx.scale(scaleFactor, scaleFactor);
 
-    switch (state.templateId) {
-      case 'macbook':      drawMacBook(ctx, width, height, state, images, finish, shadow); break;
-      case 'browser':      drawBrowser(ctx, width, height, state, images, finish, shadow); break;
-      case 'iphone':       drawIPhone(ctx, width, height, state, images, finish, shadow); break;
-      case 'dual-phone':   drawDualPhone(ctx, width, height, state, images, finish, shadow); break;
-      case 'multi-device': drawMultiDevice(ctx, width, height, state, images, finish, shadow); break;
-      case 'cards':        drawCards(ctx, width, height, state, images, finish, shadow); break;
-      case 'poster':       drawPoster(ctx, width, height, state, images, finish, shadow); break;
-      case 'brand-sheet':  drawBrandSheet(ctx, width, height, state, images, finish, shadow); break;
-      case 'magazine':     drawMagazine(ctx, width, height, state, images, finish, shadow); break;
-      case 'bento':        drawBento(ctx, width, height, state, images, finish, shadow); break;
-      default:             drawMacBook(ctx, width, height, state, images, finish, shadow);
+    switch (renderState.templateId) {
+      case 'macbook':         drawMacBook(ctx, width, height, renderState, images, finish, shadow); break;
+      case 'browser':         drawBrowser(ctx, width, height, renderState, images, finish, shadow); break;
+      case 'iphone':          drawIPhone(ctx, width, height, renderState, images, finish, shadow); break;
+      case 'dual-phone':      drawDualPhone(ctx, width, height, renderState, images, finish, shadow); break;
+      case 'multi-device':    drawMultiDevice(ctx, width, height, renderState, images, finish, shadow); break;
+      case 'cards':           drawCards(ctx, width, height, renderState, images, finish, shadow); break;
+      case 'poster':          drawPoster(ctx, width, height, renderState, images, finish, shadow); break;
+      case 'brand-sheet':     drawBrandSheet(ctx, width, height, renderState, images, finish, shadow); break;
+      case 'magazine':        drawMagazine(ctx, width, height, renderState, images, finish, shadow); break;
+      case 'bento':           drawBento(ctx, width, height, renderState, images, finish, shadow); break;
+      case 'ig-post':         drawIGPost(ctx, width, height, renderState, images, finish, shadow); break;
+      case 'ig-story':        drawIGStory(ctx, width, height, renderState, images, finish, shadow); break;
+      case 'ig-carousel':     drawIGCarousel(ctx, width, height, renderState, images, finish, shadow); break;
+      case 'banner-linkedin': drawBannerLinkedIn(ctx, width, height, renderState, images, finish, shadow); break;
+      case 'banner-social':   drawBannerSocial(ctx, width, height, renderState, images, finish, shadow); break;
+      case 'flyer-flatlay':   drawFlyerFlatlay(ctx, width, height, renderState, images, finish, shadow); break;
+      case 'flyer-stand':     drawFlyerStand(ctx, width, height, renderState, images, finish, shadow); break;
+      case 'invite-card':     drawInviteCard(ctx, width, height, renderState, images, finish, shadow); break;
+      case 'logo-showcase':   drawLogoShowcase(ctx, width, height, renderState, images, finish, shadow); break;
+      default:                drawMacBook(ctx, width, height, renderState, images, finish, shadow);
     }
     ctx.restore();
 

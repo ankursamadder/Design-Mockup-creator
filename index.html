@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>STAGE — Design Mockup & Portfolio Showcase Studio</title>
-  <meta name="description" content="Turn your UI screens, posters, and brand identity designs into portfolio-ready mockups and editorial showcases in seconds." />
+  <title>STAGE — Design Mockup &amp; Portfolio Showcase Studio</title>
+  <meta name="description" content="Analyze your designs and create portfolio-ready mockups for Instagram posts, stories, banners, flyers, cards, and brand systems — all in the browser." />
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23141416' stroke-width='2'%3E%3Crect x='2' y='4' width='14' height='10' rx='2' fill='%23f3f2ee'/%3E%3Crect x='9' y='9' width='13' height='11' rx='2' fill='%23d47c54'/%3E%3C/svg%3E" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -35,12 +35,33 @@
       </div>
 
       <nav class="topbar-center" aria-label="Export aspect ratio">
-        <div class="segmented ratio-switcher" id="ratio-switcher" role="group" aria-label="Aspect Ratio">
-          <button type="button" class="seg-btn active" data-ratio="16:9" title="Presentation / Case Study (1920×1080)">16:9</button>
-          <button type="button" class="seg-btn" data-ratio="4:3" title="Dribbble / Portfolio Shot (1600×1200)">4:3</button>
-          <button type="button" class="seg-btn" data-ratio="1:1" title="Square Post (1400×1400)">1:1</button>
-          <button type="button" class="seg-btn" data-ratio="4:5" title="Instagram Portrait (1200×1500)">4:5</button>
-          <button type="button" class="seg-btn" data-ratio="9:16" title="Story / Reel Cover (1080×1920)">9:16</button>
+        <div class="ratio-bar">
+          <div class="segmented ratio-switcher" id="ratio-switcher" role="group" aria-label="Aspect Ratio">
+            <button type="button" class="seg-btn active" data-ratio="16:9" title="Presentation / Case Study (1920×1080)">16:9</button>
+            <button type="button" class="seg-btn" data-ratio="4:3" title="Dribbble / Portfolio Shot (1600×1200)">4:3</button>
+            <button type="button" class="seg-btn" data-ratio="1:1" title="Instagram Square Post (1080×1080)">1:1</button>
+            <button type="button" class="seg-btn" data-ratio="4:5" title="Instagram Portrait Post (1080×1350)">4:5</button>
+            <button type="button" class="seg-btn" data-ratio="9:16" title="Instagram Story / Reel (1080×1920)">9:16</button>
+          </div>
+          <div class="extra-ratio-wrap">
+            <button type="button" class="more-ratio-btn" id="more-ratio-btn" aria-haspopup="menu" aria-expanded="false" title="Social banners, flyers &amp; print card sizes">
+              <span id="more-ratio-label">Sizes</span>
+              <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="6 9 12 15 18 9"/>
+              </svg>
+            </button>
+            <div class="export-menu ratio-menu" id="more-ratio-menu" role="menu" hidden>
+              <div class="menu-label">Banners</div>
+              <button type="button" class="menu-item" role="menuitem" data-ratio="linkedin">LinkedIn Banner <span class="menu-meta">1584×396</span></button>
+              <button type="button" class="menu-item" role="menuitem" data-ratio="youtube">YouTube Art <span class="menu-meta">2560×1440</span></button>
+              <button type="button" class="menu-item" role="menuitem" data-ratio="twitter">X / Header Banner <span class="menu-meta">1500×500</span></button>
+              <div class="menu-sep"></div>
+              <div class="menu-label">Print &amp; Cards</div>
+              <button type="button" class="menu-item" role="menuitem" data-ratio="a4">A4 Flyer <span class="menu-meta">1240×1754</span></button>
+              <button type="button" class="menu-item" role="menuitem" data-ratio="letter">US Letter Flyer <span class="menu-meta">1275×1650</span></button>
+              <button type="button" class="menu-item" role="menuitem" data-ratio="card">Business Card <span class="menu-meta">1050×600</span></button>
+            </div>
+          </div>
         </div>
       </nav>
 
@@ -59,7 +80,7 @@
           </svg>
           <span>Copy</span>
         </button>
-        <button type="button" class="secondary-btn" id="export-pack-btn" title="Download a coordinated 3-slide portfolio showcase pack">
+        <button type="button" class="secondary-btn" id="export-pack-btn" title="Export coordinated portfolio deck or multi-size campaign pack">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
             <rect x="3" y="3" width="7" height="7" rx="1"/>
             <rect x="14" y="3" width="7" height="7" rx="1"/>
@@ -89,7 +110,7 @@
             <button type="button" class="menu-item" role="menuitem" data-format="jpeg" data-scale="2">JPG · 2× Web Ready <span class="menu-meta" id="meta-jpg-2x">—</span></button>
             <button type="button" class="menu-item" role="menuitem" data-format="webp" data-scale="2">WebP · 2× Compact <span class="menu-meta" id="meta-webp-2x">—</span></button>
             <div class="menu-sep"></div>
-            <button type="button" class="menu-item" role="menuitem" id="menu-export-pack">Export 4-Slide Brand Deck</button>
+            <button type="button" class="menu-item" role="menuitem" id="menu-export-pack">All-Sizes Campaign Pack…</button>
           </div>
         </div>
       </div>
@@ -97,7 +118,7 @@
 
     <!-- Main 3-Pane Studio Workspace -->
     <main class="workspace">
-      <!-- Left Rail: Designs & Mockup Templates -->
+      <!-- Left Rail: Designs, Smart Analysis & Mockup Templates -->
       <aside class="rail rail-left" aria-label="Designs and Mockup Templates">
         <section class="panel-section">
           <div class="section-header">
@@ -119,17 +140,56 @@
           <div class="asset-grid" id="asset-grid" aria-label="Uploaded and sample designs"></div>
         </section>
 
+        <!-- Non-AI Smart Design Analyzer -->
+        <section class="panel-section analyzer-section" id="analyzer-card" aria-label="Smart design analysis">
+          <div class="section-header">
+            <h2 class="section-title">Smart Analysis</h2>
+            <span class="quality-pill good" id="analysis-quality">—</span>
+          </div>
+
+          <div class="analysis-grid">
+            <div class="analysis-stat">
+              <span class="analysis-key">Detected</span>
+              <span class="analysis-val" id="analysis-type">—</span>
+            </div>
+            <div class="analysis-stat">
+              <span class="analysis-key">Size</span>
+              <span class="analysis-val mono-val" id="analysis-dims">—</span>
+            </div>
+            <div class="analysis-stat">
+              <span class="analysis-key">Mood</span>
+              <span class="analysis-val" id="analysis-mood">—</span>
+            </div>
+            <div class="analysis-stat">
+              <span class="analysis-key">Alpha</span>
+              <span class="analysis-val" id="analysis-alpha">—</span>
+            </div>
+          </div>
+
+          <div class="crop-warning" id="crop-warning" hidden>
+            <span id="crop-warning-text">Crops ~35% of design</span>
+            <button type="button" class="text-btn subtle-btn" id="crop-fix-btn">Use Fit</button>
+          </div>
+
+          <div class="rec-block">
+            <span class="analysis-key">Best Fit Scenes</span>
+            <div class="rec-chips" id="analysis-recs"></div>
+          </div>
+        </section>
+
         <section class="panel-section templates-section">
           <div class="section-header">
             <h2 class="section-title">Showcase Scenes</h2>
-            <span class="count-badge" id="template-count">10</span>
+            <span class="count-badge" id="template-count">19</span>
           </div>
 
           <div class="filter-tabs" id="category-tabs" role="tablist" aria-label="Scene categories">
             <button type="button" class="filter-tab active" role="tab" aria-selected="true" data-cat="all">All</button>
             <button type="button" class="filter-tab" role="tab" aria-selected="false" data-cat="devices">Devices</button>
-            <button type="button" class="filter-tab" role="tab" aria-selected="false" data-cat="branding">Branding</button>
-            <button type="button" class="filter-tab" role="tab" aria-selected="false" data-cat="editorial">Editorial</button>
+            <button type="button" class="filter-tab" role="tab" aria-selected="false" data-cat="social">Social</button>
+            <button type="button" class="filter-tab" role="tab" aria-selected="false" data-cat="banners">Banners</button>
+            <button type="button" class="filter-tab" role="tab" aria-selected="false" data-cat="print">Print</button>
+            <button type="button" class="filter-tab" role="tab" aria-selected="false" data-cat="cards">Cards</button>
           </div>
 
           <div class="template-list" id="template-list" aria-label="Available mockup templates"></div>
@@ -152,6 +212,10 @@
           <div class="slot-strip" id="slot-strip" aria-label="Active mockup slots"></div>
           <div class="stage-meta">
             <span class="mono-meta" id="canvas-dim-badge">1920 × 1080</span>
+            <span class="meta-dot">·</span>
+            <button type="button" class="text-btn subtle-btn" id="smart-match-btn" title="Match scene and ratio to the active design automatically">
+              Smart Match
+            </button>
             <span class="meta-dot">·</span>
             <button type="button" class="text-btn subtle-btn" id="auto-brand-btn" title="Auto-match backdrop and caption palette to your design">
               Auto-Style
@@ -224,6 +288,16 @@
               <div class="segmented" id="fit-switcher" role="group" aria-label="Image fit mode">
                 <button type="button" class="seg-btn active" data-fit="cover">Fill</button>
                 <button type="button" class="seg-btn" data-fit="contain">Fit</button>
+              </div>
+            </div>
+
+            <div class="control-block" id="guides-toggle-row">
+              <div class="control-row">
+                <label class="control-label" for="toggle-guides">Safe-Zone Guides</label>
+                <label class="toggle-switch" aria-label="Show safe-zone and bleed guides in preview">
+                  <input type="checkbox" id="toggle-guides" />
+                  <span class="toggle-track"></span>
+                </label>
               </div>
             </div>
 
@@ -334,7 +408,7 @@
 
               <div class="control-block">
                 <label class="control-label" for="caption-subtitle">Discipline / Role</label>
-                <input type="text" id="caption-subtitle" class="studio-input" value="Web Design &amp; Digital Identity" />
+                <input type="text" id="caption-subtitle" class="studio-input" value="Architecture Studio Website" />
               </div>
 
               <div class="control-grid-2">
@@ -365,8 +439,8 @@
     <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="pack-modal-title">
       <div class="modal-header">
         <div>
-          <h3 id="pack-modal-title">Export Portfolio Showcase Pack</h3>
-          <p class="modal-desc">Generate a coordinated multi-slide case study sequence using your active designs and brand palette.</p>
+          <h3 id="pack-modal-title">Export Showcase Pack</h3>
+          <p class="modal-desc">Download a coordinated portfolio deck or a full multi-size social, banner, flyer, and card campaign.</p>
         </div>
         <button type="button" class="icon-btn" id="pack-close-btn" aria-label="Close modal">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -375,18 +449,25 @@
           </svg>
         </button>
       </div>
+      <div class="pack-mode-bar">
+        <div class="segmented" id="pack-mode-switcher" role="group" aria-label="Export pack mode">
+          <button type="button" class="seg-btn active" data-pack="portfolio">Portfolio Deck (4)</button>
+          <button type="button" class="seg-btn" data-pack="campaign">All-Sizes Campaign (6)</button>
+        </div>
+      </div>
       <div class="pack-preview-grid" id="pack-preview-grid"></div>
       <div class="modal-footer">
         <span class="mono-meta" id="pack-status">4 coordinated slides · 1920 × 1080 PNG</span>
         <div class="modal-actions">
           <button type="button" class="ghost-btn" id="pack-cancel-btn">Cancel</button>
-          <button type="button" class="primary-btn" id="pack-download-btn">Download All Slides</button>
+          <button type="button" class="primary-btn" id="pack-download-btn">Download All Assets</button>
         </div>
       </div>
     </div>
   </div>
 
   <script src="js/palette.js"></script>
+  <script src="js/analyzer.js"></script>
   <script src="js/samples.js"></script>
   <script src="js/templates.js"></script>
   <script src="js/renderer.js"></script>

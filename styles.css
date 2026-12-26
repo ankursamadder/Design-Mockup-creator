@@ -1263,6 +1263,226 @@ input:focus-visible,
 }
 
 /* ============================================================================
+   Extra Ratio Dropdown, Smart Analyzer & Campaign Pack Additions
+   ============================================================================ */
+.ratio-bar {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.extra-ratio-wrap {
+  position: relative;
+}
+
+.more-ratio-btn {
+  height: 28px;
+  padding: 0 9px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--bg-input);
+  color: var(--ink-secondary);
+  font-size: 11px;
+  font-weight: 500;
+  transition: background var(--transition), border-color var(--transition), color var(--transition);
+}
+
+.more-ratio-btn:hover,
+.more-ratio-btn.active {
+  background: var(--bg-elevated);
+  border-color: var(--border-strong);
+  color: var(--ink);
+}
+
+.ratio-menu {
+  width: 218px;
+  left: 0;
+  right: auto;
+}
+
+/* Wrapped scene category pills */
+.filter-tabs {
+  flex-wrap: wrap;
+}
+
+/* Smart Analysis Card */
+.analyzer-section {
+  background: color-mix(in srgb, var(--bg-input) 55%, var(--bg-panel));
+}
+
+.quality-pill {
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 500;
+  padding: 2px 6px;
+  border-radius: 99px;
+  border: 1px solid var(--border);
+  color: var(--ink-secondary);
+  background: var(--bg-elevated);
+}
+
+.quality-pill.good {
+  color: #79b88a;
+  border-color: rgba(121, 184, 138, 0.28);
+  background: rgba(121, 184, 138, 0.1);
+}
+
+.quality-pill.ok {
+  color: #c8b683;
+  border-color: rgba(200, 182, 131, 0.3);
+  background: rgba(200, 182, 131, 0.1);
+}
+
+.quality-pill.warn {
+  color: #e08d6c;
+  border-color: rgba(224, 141, 108, 0.34);
+  background: rgba(224, 141, 108, 0.12);
+}
+
+[data-theme="light"] .quality-pill.good {
+  color: #2f6f42;
+  background: rgba(47, 111, 66, 0.09);
+  border-color: rgba(47, 111, 66, 0.25);
+}
+
+[data-theme="light"] .quality-pill.ok {
+  color: #7a601d;
+  background: rgba(122, 96, 29, 0.09);
+  border-color: rgba(122, 96, 29, 0.25);
+}
+
+[data-theme="light"] .quality-pill.warn {
+  color: #a64322;
+  background: rgba(166, 67, 34, 0.09);
+  border-color: rgba(166, 67, 34, 0.25);
+}
+
+.analysis-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  margin-bottom: 9px;
+}
+
+.analysis-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 5px 7px;
+  border-radius: var(--radius-xs);
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  min-width: 0;
+}
+
+.analysis-key {
+  font-size: 9.5px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+  color: var(--ink-muted);
+}
+
+.analysis-val {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.crop-warning {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 8px;
+  margin-bottom: 9px;
+  border-radius: var(--radius-xs);
+  border: 1px solid rgba(212, 124, 84, 0.34);
+  background: rgba(212, 124, 84, 0.1);
+  font-size: 10.5px;
+  color: var(--ink-secondary);
+}
+
+.crop-warning .text-btn {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.rec-block {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.rec-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.rec-chip {
+  padding: 3px 7px;
+  border-radius: 99px;
+  border: 1px solid var(--border);
+  background: var(--bg-elevated);
+  font-size: 10.5px;
+  font-weight: 500;
+  color: var(--ink-secondary);
+  transition: background var(--transition), border-color var(--transition), color var(--transition);
+}
+
+.rec-chip:hover {
+  border-color: var(--ink);
+  color: var(--ink);
+}
+
+.rec-chip.active {
+  background: var(--ink);
+  color: var(--accent-ink);
+  border-color: var(--ink);
+}
+
+/* Pack Modal Mode Bar & Grid Scroll */
+.pack-mode-bar {
+  padding: 12px 20px 0;
+  display: flex;
+  justify-content: flex-start;
+}
+
+.pack-preview-grid {
+  max-height: 60vh;
+  overflow-y: auto;
+}
+
+.pack-preview-grid.campaign-grid {
+  grid-template-columns: repeat(3, 1fr);
+}
+
+.pack-slide-canvas-wrap {
+  aspect-ratio: 16 / 10;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 8px;
+  background: var(--stage-bg);
+}
+
+.pack-slide-canvas-wrap canvas {
+  max-width: 100%;
+  max-height: 100%;
+  width: auto !important;
+  height: auto !important;
+  border-radius: 3px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
+}
+
+/* ============================================================================
    Responsive Adjustments
    ============================================================================ */
 @media (max-width: 1120px) {

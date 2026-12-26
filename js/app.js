@@ -1,10 +1,11 @@
 /* ============================================================================
-   STAGE — Studio State Controller & UI Wiring
+   STAGE — Studio State Controller, Smart Analyzer & Campaign Pack Manager
    ============================================================================ */
 
 (() => {
   const { RATIOS, FINISHES, BACKDROPS, LIST: TEMPLATES, getById: getTemplate } = window.StageTemplates;
   const Palette = window.StagePalette;
+  const Analyzer = window.StageAnalyzer;
   const Renderer = window.StageRenderer;
 
   const DEFAULT_SLOT_MEDIA = () => ({
@@ -32,6 +33,7 @@
     gobo: 'none',
     grain: 12,
     vignette: 18,
+    showGuides: false,
     showCaption: false,
     captionStyle: 'editorial',
     captionTitle: 'Atelier Kova',
@@ -39,6 +41,7 @@
     captionYear: '2026',
     showPaletteChips: true,
     palette: ['#242423', '#6b655c', '#a99e8d', '#dad3c7', '#f3f0e8'],
+    packMode: 'portfolio',
     slots: {
       main: 'sample-web',
       secondary: 'sample-mobile',
@@ -53,9 +56,10 @@
     },
   };
 
-  // In-memory assets & decoded HTMLImageElement cache
+  // In-memory assets, decoded HTMLImageElement cache & analysis cache
   const assets = [...window.StageSamples.designs];
   const imageCache = new Map();
+  const analysisCache = new Map();
   const backdropImages = {};
   let customBackdropImg = null;
   let userCaptionEdited = false;
@@ -82,13 +86,16 @@
     toast: $('#toast'),
     exportMenu: $('#export-menu'),
     exportMenuBtn: $('#export-menu-btn'),
+    moreRatioBtn: $('#more-ratio-btn'),
+    moreRatioLabel: $('#more-ratio-label'),
+    moreRatioMenu: $('#more-ratio-menu'),
     packModal: $('#pack-modal'),
     packPreviewGrid: $('#pack-preview-grid'),
     packStatus: $('#pack-status'),
   };
 
   // ==========================================================================
-  // Image Loading & Helpers
+  // Image Loading & Analysis Helpers
   // ==========================================================================
 
   function loadImage(src) {
@@ -126,6 +133,16 @@
     };
   }
 
+  function getAnalysisForAsset(asset) {
+    if (!asset) return null;
+    if (analysisCache.has(asset.id)) return analysisCache.get(asset.id);
+    const img = imageCache.get(asset.src);
+    if (!img || !img.complete) return null;
+    const result = Analyzer.analyze(img, asset);
+    if (result) analysisCache.set(asset.id, result);
+    return result;
+  }
+
   function refreshPaletteFromActiveSlot() {
     const asset = getAssetById(state.slots[state.activeSlot] || state.slots.main);
     if (!asset) return;
@@ -134,9 +151,10 @@
       state.palette = Palette.extract(img, 5);
       renderPaletteStrip();
     }
+    renderAnalysisCard();
   }
 
-  function showToast(msg, duration = 2200) {
+  function showToast(msg, duration = 2400) {
     els.toast.textContent = msg;
     els.toast.hidden = false;
     clearTimeout(toastTimer);
@@ -174,7 +192,6 @@
     rafId = requestAnimationFrame(() => {
       rafId = null;
       const ratio = RATIOS[state.ratio] || RATIOS['16:9'];
-      // Preview at crisp logical cap (1440px max side) for silky 60fps sliders
       const dpr = Math.min(2, window.devicePixelRatio || 1);
       const maxDim = Math.max(ratio.width, ratio.height);
       const previewScale = Math.min(1, (1440 * (dpr > 1 ? 1.15 : 0.85)) / maxDim);
@@ -185,6 +202,21 @@
     });
   }
 
+  function syncRatioUI() {
+    const core = ['16:9', '4:3', '1:1', '4:5', '9:16'];
+    const isCore = core.includes(state.ratio);
+    $$('#ratio-switcher .seg-btn').forEach((b) => {
+      b.classList.toggle('active', b.dataset.ratio === state.ratio);
+    });
+    els.moreRatioBtn.classList.toggle('active', !isCore);
+    if (!isCore) {
+      els.moreRatioLabel.textContent = (RATIOS[state.ratio]?.label || state.ratio).split(' ')[0];
+    } else {
+      els.moreRatioLabel.textContent = 'Sizes';
+    }
+    updateExportDimensions();
+  }
+
   function updateExportDimensions() {
     const r = RATIOS[state.ratio] || RATIOS['16:9'];
     $('#canvas-dim-badge').textContent = `${r.width} × ${r.height}`;
@@ -192,7 +224,6 @@
     $('#meta-png-3x').textContent = `${r.width * 3}×${r.height * 3}`;
     $('#meta-jpg-2x').textContent = `${r.width * 2}×${r.height * 2}`;
     $('#meta-webp-2x').textContent = `${r.width * 2}×${r.height * 2}`;
-    els.packStatus.textContent = `4 coordinated slides · ${r.width} × ${r.height} PNG`;
   }
 
   // ==========================================================================
@@ -244,6 +275,62 @@
       });
 
       els.assetGrid.appendChild(btn);
+    });
+  }
+
+  function renderAnalysisCard() {
+    const asset = getAssetById(state.slots[state.activeSlot] || state.slots.main);
+    const analysis = getAnalysisForAsset(asset);
+    if (!analysis) {
+      $('#analysis-type').textContent = 'Analyzing…';
+      $('#analysis-dims').textContent = '—';
+      $('#analysis-mood').textContent = '—';
+      $('#analysis-alpha').textContent = '—';
+      $('#analysis-recs').innerHTML = '';
+      $('#crop-warning').hidden = true;
+      return;
+    }
+
+    const qPill = $('#analysis-quality');
+    qPill.textContent = analysis.quality.label;
+    qPill.className = `quality-pill ${analysis.quality.level}`;
+    qPill.title = analysis.quality.detail;
+
+    $('#analysis-type').textContent = analysis.typeLabel;
+    $('#analysis-type').title = `${analysis.orientation} (${analysis.ratioLabel})`;
+    $('#analysis-dims').textContent = `${analysis.width}×${analysis.height}`;
+    $('#analysis-mood').textContent = `${analysis.tone} · ${analysis.vibrancy}`;
+    $('#analysis-alpha').textContent = analysis.isCutoutLogo
+      ? 'Logo Cutout'
+      : analysis.hasTransparency
+        ? 'Transparent'
+        : 'Opaque';
+
+    // Crop risk warning for current active slot
+    const media = state.slotMedia[state.activeSlot] || DEFAULT_SLOT_MEDIA();
+    const crop = Analyzer.getCropRisk(analysis, state.templateId, state.activeSlot, media.fit);
+    const warnEl = $('#crop-warning');
+    if (crop.risk !== 'none') {
+      warnEl.hidden = false;
+      $('#crop-warning-text').textContent = crop.message;
+    } else {
+      warnEl.hidden = true;
+    }
+
+    // Best fit scene shortcut chips
+    const recsEl = $('#analysis-recs');
+    recsEl.innerHTML = '';
+    analysis.recommendedTemplates.slice(0, 3).forEach((tplId) => {
+      const tpl = getTemplate(tplId);
+      const chip = document.createElement('button');
+      chip.type = 'button';
+      chip.className = `rec-chip${tpl.id === state.templateId ? ' active' : ''}`;
+      chip.textContent = tpl.name;
+      chip.title = `Switch to ${tpl.name} (recommended for ${analysis.typeLabel})`;
+      chip.addEventListener('click', () => {
+        applyTemplate(tpl.id, { preserveCurrentSlot: true });
+      });
+      recsEl.appendChild(chip);
     });
   }
 
@@ -304,6 +391,7 @@
     $('#drop-slot-name').textContent = currentSlotObj.label;
     $('#active-template-badge').textContent = tpl.name;
     $('#browser-url-block').hidden = tpl.id !== 'browser';
+    $('#guides-toggle-row').hidden = !tpl.supportsGuides;
   }
 
   function renderFinishes() {
@@ -379,6 +467,7 @@
     $$('#fit-switcher .seg-btn').forEach((b) => {
       b.classList.toggle('active', b.dataset.fit === media.fit);
     });
+    $('#toggle-guides').checked = state.showGuides;
     $('#slider-media-zoom').value = media.zoom;
     $('#val-media-zoom').textContent = `${media.zoom}%`;
     $('#slider-pan-x').value = media.panX;
@@ -425,7 +514,8 @@
   // State Mutations
   // ==========================================================================
 
-  function applyTemplate(templateId) {
+  function applyTemplate(templateId, opts = {}) {
+    const prevAssetId = state.slots[state.activeSlot];
     const tpl = getTemplate(templateId);
     state.templateId = tpl.id;
     state.finish = tpl.defaultFinish;
@@ -434,20 +524,35 @@
     state.scale = tpl.defaultScale;
     state.activeSlot = tpl.slots[0].id;
 
-    // Preserve user uploads when possible, fill missing slots with curated defaults
-    const userAssets = assets.filter((a) => !a.isSample);
-    tpl.slots.forEach((slot, idx) => {
-      if (userAssets[idx]) {
-        state.slots[slot.id] = userAssets[idx].id;
-      } else {
-        state.slots[slot.id] = slot.defaultAsset;
-      }
-    });
+    if (opts.preserveCurrentSlot && prevAssetId) {
+      state.slots[tpl.slots[0].id] = prevAssetId;
+      tpl.slots.slice(1).forEach((slot) => {
+        if (!assets.some((a) => a.id === state.slots[slot.id])) {
+          state.slots[slot.id] = slot.defaultAsset;
+        }
+      });
+    } else {
+      const userAssets = assets.filter((a) => !a.isSample);
+      tpl.slots.forEach((slot, idx) => {
+        if (userAssets[idx]) {
+          state.slots[slot.id] = userAssets[idx].id;
+        } else {
+          state.slots[slot.id] = slot.defaultAsset;
+        }
+      });
+    }
 
     if (!userCaptionEdited) {
       const heroAsset = getAssetById(state.slots.main);
       if (heroAsset?.suggestedTitle) state.captionTitle = heroAsset.suggestedTitle;
       if (heroAsset?.suggestedSubtitle) state.captionSubtitle = heroAsset.suggestedSubtitle;
+    }
+
+    const forceRatioTemplates = ['ig-story', 'banner-linkedin', 'banner-social'];
+    if (tpl.defaultRatio && (opts.syncRatio || forceRatioTemplates.includes(tpl.id))) {
+      state.ratio = tpl.defaultRatio;
+      syncRatioUI();
+      fitCanvasFrame();
     }
 
     renderTemplates();
@@ -466,16 +571,18 @@
     state.slots[slotId] = asset.id;
     state.slotMedia[slotId] = DEFAULT_SLOT_MEDIA();
 
-    if (asset.suggestedTitle) {
-      state.captionTitle = asset.suggestedTitle;
-      $('#caption-title').value = asset.suggestedTitle;
-    }
-    if (asset.suggestedSubtitle) {
-      state.captionSubtitle = asset.suggestedSubtitle;
-      $('#caption-subtitle').value = asset.suggestedSubtitle;
+    if (!userCaptionEdited) {
+      if (asset.suggestedTitle) state.captionTitle = asset.suggestedTitle;
+      if (asset.suggestedSubtitle) state.captionSubtitle = asset.suggestedSubtitle;
+      $('#caption-title').value = state.captionTitle;
+      $('#caption-subtitle').value = state.captionSubtitle;
     }
 
     loadImage(asset.src).then(() => {
+      const analysis = getAnalysisForAsset(asset);
+      if (analysis?.isCutoutLogo) {
+        state.slotMedia[slotId].fit = 'contain';
+      }
       refreshPaletteFromActiveSlot();
       renderAssets();
       renderSlots();
@@ -488,6 +595,7 @@
     const idx = assets.findIndex((a) => a.id === assetId);
     if (idx === -1) return;
     assets.splice(idx, 1);
+    analysisCache.delete(assetId);
 
     Object.keys(state.slots).forEach((s) => {
       if (state.slots[s] === assetId) {
@@ -516,7 +624,7 @@
         const id = `upload-${Date.now()}-${i}`;
         const asset = {
           id,
-          name: cleanName.slice(0, 26),
+          name: cleanName.slice(0, 14),
           subtitle: 'Uploaded Design',
           src,
           isSample: false,
@@ -531,13 +639,16 @@
     }));
 
     Promise.all(promises).then((loaded) => {
-      // Auto-assign uploaded images across available slots
       loaded.forEach((asset, idx) => {
         const slotId = idx === 0 && targetSlot
           ? targetSlot
           : (tpl.slots[idx]?.id || state.activeSlot);
         state.slots[slotId] = asset.id;
-        state.slotMedia[slotId] = DEFAULT_SLOT_MEDIA();
+        const analysis = getAnalysisForAsset(asset);
+        state.slotMedia[slotId] = {
+          ...DEFAULT_SLOT_MEDIA(),
+          fit: analysis?.recommendedFit || 'cover',
+        };
       });
 
       const first = loaded[0];
@@ -553,8 +664,33 @@
       renderSlots();
       syncMediaControls();
       scheduleRender();
-      showToast(loaded.length === 1 ? `Placed "${loaded[0].name}"` : `Added ${loaded.length} designs to showcase`);
+
+      const primaryAnalysis = first ? getAnalysisForAsset(first) : null;
+      if (primaryAnalysis) {
+        showToast(`Detected ${primaryAnalysis.typeLabel} (${primaryAnalysis.width}×${primaryAnalysis.height}) — click Smart Match to auto-frame`);
+      } else {
+        showToast(`Added ${loaded.length} design${loaded.length > 1 ? 's' : ''} to showcase`);
+      }
     });
+  }
+
+  function smartMatchActiveDesign() {
+    const asset = getAssetById(state.slots[state.activeSlot] || state.slots.main);
+    const analysis = getAnalysisForAsset(asset);
+    if (!analysis) return;
+
+    const bestTpl = analysis.recommendedTemplates[0] || 'macbook';
+    applyTemplate(bestTpl, { preserveCurrentSlot: true, syncRatio: true });
+    state.backdrop = analysis.idealBackdrop;
+    state.slotMedia[state.activeSlot] = {
+      ...DEFAULT_SLOT_MEDIA(),
+      fit: analysis.recommendedFit || 'cover',
+    };
+    renderBackdrops();
+    syncMediaControls();
+    renderAnalysisCard();
+    scheduleRender();
+    showToast(`Matched ${getTemplate(bestTpl).name} · ${analysis.ratioLabel}`);
   }
 
   function autoStyleFromBrand() {
@@ -572,7 +708,7 @@
   }
 
   // ==========================================================================
-  // Export Engine (Single, Clipboard, & 4-Slide Showcase Pack)
+  // Export Engine (Single, Clipboard, Portfolio Deck & Multi-Size Campaign)
   // ==========================================================================
 
   function sanitizeFilename(name) {
@@ -600,7 +736,7 @@
     const mime = format === 'jpeg' ? 'image/jpeg' : format === 'webp' ? 'image/webp' : 'image/png';
     const ext = format === 'jpeg' ? 'jpg' : format;
     const quality = format === 'png' ? undefined : 0.94;
-    const fname = `${sanitizeFilename(state.projectTitle)}-${state.templateId}-${scale}x.${ext}`;
+    const fname = `${sanitizeFilename(state.projectTitle)}-${state.templateId}-${state.ratio}-${scale}x.${ext}`;
 
     await new Promise((resolve) => {
       off.toBlob((blob) => {
@@ -630,27 +766,21 @@
     }
   }
 
-  function buildPackSlides() {
+  function buildPortfolioPack() {
     const userAssets = assets.filter((a) => !a.isSample);
     const packSlots = userAssets.length > 0
       ? { ...state.slots }
-      : {
-          main: 'sample-web',
-          secondary: 'sample-mobile',
-          tertiary: 'sample-poster',
-          quaternary: 'sample-brand',
-        };
-    const base = { ...state, showCaption: true, showPaletteChips: true, slots: packSlots };
+      : { main: 'sample-web', secondary: 'sample-mobile', tertiary: 'sample-poster', quaternary: 'sample-brand' };
+    const base = { ...state, ratio: state.ratio, showCaption: true, showPaletteChips: true, showGuides: false, slots: packSlots };
     return [
-      { label: '01 · Hero Presentation', overrides: { ...base, templateId: 'macbook', finish: 'obsidian', backdrop: 'plaster', angle: 0, scale: 98, captionStyle: 'editorial' } },
-      { label: '02 · Responsive Suite',  overrides: { ...base, templateId: 'multi-device', finish: 'titanium', backdrop: 'stone', angle: 0, scale: 98, captionStyle: 'minimal' } },
+      { label: '01 · Hero Presentation', slug: 'hero', overrides: { ...base, templateId: 'macbook', finish: 'obsidian', backdrop: 'plaster', angle: 0, scale: 98, captionStyle: 'editorial' } },
+      { label: '02 · Responsive Suite',  slug: 'responsive', overrides: { ...base, templateId: 'multi-device', finish: 'titanium', backdrop: 'stone', angle: 0, scale: 98, captionStyle: 'minimal' } },
       {
         label: '03 · Brand Identity',
+        slug: 'brand-board',
         overrides: {
           ...base,
-          slots: userAssets.length > 0
-            ? { ...state.slots }
-            : { main: 'sample-brand', secondary: 'sample-brand-back', tertiary: 'sample-poster', quaternary: 'sample-web' },
+          slots: userAssets.length > 0 ? { ...state.slots } : { main: 'sample-brand', secondary: 'sample-brand-back', tertiary: 'sample-poster', quaternary: 'sample-web' },
           templateId: 'brand-sheet',
           finish: 'ivory',
           backdrop: 'palette-gradient',
@@ -659,44 +789,166 @@
           captionStyle: 'corner',
         },
       },
-      { label: '04 · Portfolio Grid',    overrides: { ...base, templateId: 'bento', finish: 'obsidian', backdrop: 'graphite', angle: 0, scale: 96, captionStyle: 'minimal' } },
+      { label: '04 · Portfolio Grid', slug: 'bento', overrides: { ...base, templateId: 'bento', finish: 'obsidian', backdrop: 'graphite', angle: 0, scale: 96, captionStyle: 'minimal' } },
     ];
   }
 
-  function openPackModal() {
-    const slides = buildPackSlides();
-    els.packPreviewGrid.innerHTML = '';
+  function buildCampaignPack() {
+    const activeAsset = getAssetById(state.slots[state.activeSlot] || state.slots.main);
+    const userAssets = assets.filter((a) => !a.isSample);
+    const heroId = userAssets.length > 0 ? activeAsset.id : null;
+    const base = { ...state, showCaption: false, showGuides: false, angle: 0 };
+
+    return [
+      {
+        label: 'IG Square · 1:1',
+        slug: 'ig-square-1080x1080',
+        overrides: {
+          ...base,
+          ratio: '1:1',
+          templateId: 'ig-post',
+          finish: 'ivory',
+          backdrop: 'linen',
+          scale: 95,
+          slots: { ...state.slots, main: heroId || 'sample-poster' },
+          slotMedia: { ...state.slotMedia, main: { ...DEFAULT_SLOT_MEDIA(), fit: userAssets.length ? 'contain' : 'cover' } },
+        },
+      },
+      {
+        label: 'IG Portrait · 4:5',
+        slug: 'ig-portrait-1080x1350',
+        overrides: {
+          ...base,
+          ratio: '4:5',
+          templateId: 'ig-post',
+          finish: 'obsidian',
+          backdrop: 'palette-gradient',
+          scale: 96,
+          slots: { ...state.slots, main: heroId || 'sample-poster' },
+          slotMedia: { ...state.slotMedia, main: { ...DEFAULT_SLOT_MEDIA(), fit: userAssets.length ? 'contain' : 'cover' } },
+        },
+      },
+      {
+        label: 'IG Story · 9:16',
+        slug: 'ig-story-1080x1920',
+        overrides: {
+          ...base,
+          ratio: '9:16',
+          templateId: 'ig-story',
+          finish: 'obsidian',
+          backdrop: 'graphite',
+          scale: 96,
+          slots: { ...state.slots, main: heroId || 'sample-mobile' },
+          slotMedia: { ...state.slotMedia, main: { ...DEFAULT_SLOT_MEDIA(), fit: userAssets.length ? 'contain' : 'cover' } },
+        },
+      },
+      {
+        label: 'LinkedIn Banner',
+        slug: 'linkedin-banner-1584x396',
+        overrides: {
+          ...base,
+          ratio: 'linkedin',
+          templateId: 'banner-social',
+          finish: 'none',
+          backdrop: 'slate-blue',
+          scale: 112,
+          slots: { ...state.slots, main: heroId || 'sample-web' },
+          slotMedia: { ...state.slotMedia, main: { ...DEFAULT_SLOT_MEDIA(), fit: 'cover' } },
+        },
+      },
+      {
+        label: 'A4 Flyer · Print',
+        slug: 'a4-flyer-1240x1754',
+        overrides: {
+          ...base,
+          ratio: 'a4',
+          templateId: 'flyer-flatlay',
+          finish: 'ivory',
+          backdrop: 'plaster',
+          angle: -3,
+          scale: 95,
+          slots: { ...state.slots, main: heroId || 'sample-poster' },
+          slotMedia: { ...state.slotMedia, main: { ...DEFAULT_SLOT_MEDIA(), fit: userAssets.length ? 'contain' : 'cover' } },
+        },
+      },
+      {
+        label: 'Business Card',
+        slug: 'business-card-1050x600',
+        overrides: {
+          ...base,
+          ratio: 'card',
+          templateId: 'cards',
+          finish: 'ivory',
+          backdrop: 'plaster',
+          angle: -4,
+          scale: 96,
+          slots: userAssets.length ? { ...state.slots, main: heroId, secondary: heroId } : { ...state.slots, main: 'sample-brand', secondary: 'sample-brand-back' },
+          slotMedia: { ...state.slotMedia, main: { ...DEFAULT_SLOT_MEDIA(), fit: 'cover' } },
+        },
+      },
+    ];
+  }
+
+  function getActivePackSlides() {
+    return state.packMode === 'campaign' ? buildCampaignPack() : buildPortfolioPack();
+  }
+
+  function renderPackPreviews() {
+    const slides = getActivePackSlides();
     const imgs = getResolvedImages();
+    els.packPreviewGrid.innerHTML = '';
+    els.packPreviewGrid.classList.toggle('campaign-grid', state.packMode === 'campaign');
 
     slides.forEach((slide) => {
       const card = document.createElement('div');
       card.className = 'pack-slide-card';
+      const wrap = document.createElement('div');
+      wrap.className = 'pack-slide-canvas-wrap';
+
       const c = document.createElement('canvas');
-      const r = RATIOS[state.ratio] || RATIOS['16:9'];
-      const thumbW = 640;
-      const thumbH = Math.round(thumbW * (r.height / r.width));
-      // Resolve slide-specific slot images so every pack slide stays aspect-matched
+      const r = RATIOS[slide.overrides.ratio] || RATIOS['16:9'];
+      const maxThumb = 480;
+      const thumbScale = Math.min(1, maxThumb / Math.max(r.width, r.height));
+      const thumbW = Math.round(r.width * thumbScale);
+      const thumbH = Math.round(r.height * thumbScale);
+
       const slideSlots = {};
       ['main', 'secondary', 'tertiary', 'quaternary'].forEach((sid) => {
         const asset = getAssetById(slide.overrides.slots[sid]);
         slideSlots[sid] = asset ? imageCache.get(asset.src) || null : null;
       });
+
       Renderer.render(c, slide.overrides, { ...imgs, slots: slideSlots }, { width: thumbW, height: thumbH, isExport: true });
-      card.appendChild(c);
+      wrap.appendChild(c);
+      card.appendChild(wrap);
 
       const tplName = getTemplate(slide.overrides.templateId).name;
       const label = document.createElement('div');
       label.className = 'pack-slide-label';
-      label.innerHTML = `<span>${slide.label}</span><span class="mono-meta">${tplName}</span>`;
+      label.innerHTML = `<span>${slide.label}</span><span class="mono-meta">${state.packMode === 'campaign' ? `${r.width}×${r.height}` : tplName}</span>`;
       card.appendChild(label);
       els.packPreviewGrid.appendChild(card);
     });
 
+    if (state.packMode === 'campaign') {
+      els.packStatus.textContent = '6 native-size PNG assets (IG, Story, LinkedIn, A4 Flyer, Card)';
+    } else {
+      const r = RATIOS[state.ratio] || RATIOS['16:9'];
+      els.packStatus.textContent = `4 coordinated slides · ${r.width} × ${r.height} PNG`;
+    }
+  }
+
+  function openPackModal(defaultMode = null) {
+    if (defaultMode) state.packMode = defaultMode;
+    $$('#pack-mode-switcher .seg-btn').forEach((b) => {
+      b.classList.toggle('active', b.dataset.pack === state.packMode);
+    });
+    renderPackPreviews();
     els.packModal.hidden = false;
   }
 
   async function downloadPackSlides() {
-    const slides = buildPackSlides();
+    const slides = getActivePackSlides();
     const imgs = getResolvedImages();
     const baseName = sanitizeFilename(state.projectTitle);
 
@@ -712,14 +964,14 @@
       await new Promise((resolve) => {
         off.toBlob((blob) => {
           if (blob) {
-            triggerDownload(blob, `${baseName}-slide-0${i + 1}-${s.overrides.templateId}.png`);
+            triggerDownload(blob, `${baseName}-${s.slug}.png`);
           }
           setTimeout(resolve, 260);
         }, 'image/png');
       });
     }
     els.packModal.hidden = true;
-    showToast('Downloaded all 4 showcase slides');
+    showToast(`Downloaded ${slides.length} showcase assets`);
   }
 
   // ==========================================================================
@@ -727,24 +979,20 @@
   // ==========================================================================
 
   function bindEvents() {
-    // Resize listener
     window.addEventListener('resize', () => {
       fitCanvasFrame();
       scheduleRender();
     });
 
-    // Project Title
     $('#project-title-input').addEventListener('input', (e) => {
       state.projectTitle = e.target.value;
     });
 
-    // Theme toggle
     $('#theme-toggle-btn').addEventListener('click', () => {
       state.theme = state.theme === 'dark' ? 'light' : 'dark';
       document.documentElement.setAttribute('data-theme', state.theme);
     });
 
-    // Reset
     $('#reset-btn').addEventListener('click', () => {
       const tpl = getTemplate(state.templateId);
       state.scale = tpl.defaultScale;
@@ -754,20 +1002,42 @@
       state.grain = 12;
       state.vignette = 18;
       state.gobo = 'none';
+      state.showGuides = false;
       state.slotMedia[state.activeSlot] = DEFAULT_SLOT_MEDIA();
       syncInspectorControls();
+      renderAnalysisCard();
       scheduleRender();
       showToast('Scene reset to studio defaults');
     });
 
-    // Ratio switcher
+    // Core ratios
     $$('#ratio-switcher .seg-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
         state.ratio = btn.dataset.ratio;
-        $$('#ratio-switcher .seg-btn').forEach((b) => b.classList.toggle('active', b === btn));
-        updateExportDimensions();
+        syncRatioUI();
         fitCanvasFrame();
         scheduleRender();
+      });
+    });
+
+    // Extra banner/print/card ratio dropdown
+    els.moreRatioBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const willOpen = els.moreRatioMenu.hidden;
+      els.moreRatioMenu.hidden = !willOpen;
+      els.exportMenu.hidden = true;
+      els.moreRatioBtn.setAttribute('aria-expanded', String(willOpen));
+    });
+
+    $$('#more-ratio-menu .menu-item[data-ratio]').forEach((item) => {
+      item.addEventListener('click', () => {
+        state.ratio = item.dataset.ratio;
+        els.moreRatioMenu.hidden = true;
+        els.moreRatioBtn.setAttribute('aria-expanded', 'false');
+        syncRatioUI();
+        fitCanvasFrame();
+        scheduleRender();
+        showToast(`Canvas set to ${RATIOS[state.ratio].label}`);
       });
     });
 
@@ -814,7 +1084,7 @@
     });
     dropzone.addEventListener('drop', (e) => handleUploadedFiles(e.dataTransfer.files));
 
-    // Direct drag-and-drop onto preview stage
+    // Direct drop onto stage
     const stage = $('#stage');
     let dragCounter = 0;
     stage.addEventListener('dragenter', (e) => {
@@ -834,6 +1104,19 @@
       handleUploadedFiles(e.dataTransfer.files, state.activeSlot);
     });
 
+    // Smart Analyzer quick actions
+    $('#crop-fix-btn').addEventListener('click', () => {
+      const media = state.slotMedia[state.activeSlot] || DEFAULT_SLOT_MEDIA();
+      media.fit = 'contain';
+      state.slotMedia[state.activeSlot] = media;
+      syncMediaControls();
+      renderAnalysisCard();
+      scheduleRender();
+      showToast('Switched to Fit — full design visible');
+    });
+
+    $('#smart-match-btn').addEventListener('click', smartMatchActiveDesign);
+
     // Frame sliders
     const bindRange = (id, key, valId, fmt) => {
       const input = $(id);
@@ -850,19 +1133,25 @@
     bindRange('#slider-grain', 'grain', '#val-grain', (v) => `${v}%`);
     bindRange('#slider-vignette', 'vignette', '#val-vignette', (v) => `${v}%`);
 
-    // Browser URL
     $('#browser-url-input').addEventListener('input', (e) => {
       state.browserUrl = e.target.value;
       scheduleRender();
     });
 
-    // Slot media fit/zoom/pan
+    // Safe-zone guides toggle
+    $('#toggle-guides').addEventListener('change', (e) => {
+      state.showGuides = e.target.checked;
+      scheduleRender();
+    });
+
+    // Slot media controls
     $$('#fit-switcher .seg-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
         const media = state.slotMedia[state.activeSlot] || DEFAULT_SLOT_MEDIA();
         media.fit = btn.dataset.fit;
         state.slotMedia[state.activeSlot] = media;
         $$('#fit-switcher .seg-btn').forEach((b) => b.classList.toggle('active', b === btn));
+        renderAnalysisCard();
         scheduleRender();
       });
     });
@@ -881,7 +1170,7 @@
     bindMediaRange('#slider-pan-x', 'panX', '#val-pan-x', (v) => String(v));
     bindMediaRange('#slider-pan-y', 'panY', '#val-pan-y', (v) => String(v));
 
-    // Backdrop custom color & custom image
+    // Backdrop & Auto-Style
     $('#custom-bg-color').addEventListener('input', (e) => {
       state.customBgColor = e.target.value;
       state.backdrop = 'custom-color';
@@ -916,7 +1205,6 @@
       bgFileInput.value = '';
     });
 
-    // Gobo switcher
     $$('#gobo-switcher .seg-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
         state.gobo = btn.dataset.gobo;
@@ -925,7 +1213,7 @@
       });
     });
 
-    // Portfolio caption overlay
+    // Portfolio caption
     $('#toggle-caption').addEventListener('change', (e) => {
       state.showCaption = e.target.checked;
       $('#caption-controls').classList.toggle('disabled', !state.showCaption);
@@ -957,19 +1245,20 @@
       scheduleRender();
     });
 
-    // Export actions
+    // Exports
     $('#copy-btn').addEventListener('click', copyToClipboard);
     $('#export-btn').addEventListener('click', () => exportRender('png', 2));
-    $('#export-pack-btn').addEventListener('click', openPackModal);
+    $('#export-pack-btn').addEventListener('click', () => openPackModal('portfolio'));
     $('#menu-export-pack').addEventListener('click', () => {
       els.exportMenu.hidden = true;
-      openPackModal();
+      openPackModal('campaign');
     });
 
     els.exportMenuBtn.addEventListener('click', (e) => {
       e.stopPropagation();
       const willOpen = els.exportMenu.hidden;
       els.exportMenu.hidden = !willOpen;
+      els.moreRatioMenu.hidden = true;
       els.exportMenuBtn.setAttribute('aria-expanded', String(willOpen));
     });
 
@@ -983,10 +1272,20 @@
 
     document.addEventListener('click', () => {
       els.exportMenu.hidden = true;
+      els.moreRatioMenu.hidden = true;
       els.exportMenuBtn.setAttribute('aria-expanded', 'false');
+      els.moreRatioBtn.setAttribute('aria-expanded', 'false');
     });
 
     // Pack modal
+    $$('#pack-mode-switcher .seg-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.packMode = btn.dataset.pack;
+        $$('#pack-mode-switcher .seg-btn').forEach((b) => b.classList.toggle('active', b === btn));
+        renderPackPreviews();
+      });
+    });
+
     const closePack = () => { els.packModal.hidden = true; };
     $('#pack-close-btn').addEventListener('click', closePack);
     $('#pack-cancel-btn').addEventListener('click', closePack);
@@ -995,10 +1294,10 @@
       if (e.target === els.packModal) closePack();
     });
 
-    // Keyboard shortcuts
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') {
         els.exportMenu.hidden = true;
+        els.moreRatioMenu.hidden = true;
         els.packModal.hidden = true;
       }
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
@@ -1020,11 +1319,10 @@
     renderBackdrops();
     renderPaletteStrip();
     syncInspectorControls();
-    updateExportDimensions();
+    syncRatioUI();
     bindEvents();
     fitCanvasFrame();
 
-    // Load all built-in sample designs & photographic backdrop textures
     const sampleLoads = assets.map((a) => loadImage(a.src));
     const bgLoads = BACKDROPS.filter((b) => b.type === 'image').map(async (b) => {
       const img = await loadImage(b.src);
