@@ -256,9 +256,15 @@ window.StageRenderer = (() => {
     if (state.backdrop === 'custom-color') {
       const base = state.customBgColor || '#e9e3d8';
       const light = window.StagePalette.isLightColor(base);
+      const end = state.customBgGradient && state.customBgColor2
+        ? state.customBgColor2
+        : window.StagePalette.mixHex(base, '#000000', light ? 0.09 : 0.24);
+      const start = state.customBgGradient && state.customBgColor2
+        ? base
+        : window.StagePalette.mixHex(base, '#ffffff', light ? 0.2 : 0.08);
       const grad = ctx.createLinearGradient(0, 0, w, h);
-      grad.addColorStop(0, window.StagePalette.mixHex(base, '#ffffff', light ? 0.2 : 0.08));
-      grad.addColorStop(1, window.StagePalette.mixHex(base, '#000000', light ? 0.09 : 0.24));
+      grad.addColorStop(0, start);
+      grad.addColorStop(1, end);
       ctx.fillStyle = grad;
       ctx.fillRect(0, 0, w, h);
       return;
@@ -304,6 +310,39 @@ window.StageRenderer = (() => {
     ctx.fillRect(0, 0, w, h);
   }
 
+  function drawBgPattern(ctx, w, h, state) {
+    const pattern = state.bgPattern || 'none';
+    if (pattern === 'none' || state.backdrop === 'transparent') return;
+    const light = isBackdropLight(state);
+    const step = Math.max(24, Math.round(Math.min(w, h) / 26));
+    ctx.save();
+    if (pattern === 'dots') {
+      ctx.fillStyle = light ? 'rgba(20, 18, 16, 0.12)' : 'rgba(255, 255, 255, 0.11)';
+      const r = Math.max(1.2, step * 0.055);
+      for (let y = step / 2; y < h; y += step) {
+        for (let x = step / 2; x < w; x += step) {
+          ctx.beginPath();
+          ctx.arc(x, y, r, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+    } else if (pattern === 'grid') {
+      ctx.strokeStyle = light ? 'rgba(20, 18, 16, 0.07)' : 'rgba(255, 255, 255, 0.065)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      for (let x = 0; x <= w; x += step * 1.6) {
+        ctx.moveTo(x + 0.5, 0);
+        ctx.lineTo(x + 0.5, h);
+      }
+      for (let y = 0; y <= h; y += step * 1.6) {
+        ctx.moveTo(0, y + 0.5);
+        ctx.lineTo(w, y + 0.5);
+      }
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
   function drawGoboOverlay(ctx, w, h, gobo) {
     if (!gobo || gobo === 'none') return;
     const cached = getCachedGobo(gobo);
@@ -318,13 +357,15 @@ window.StageRenderer = (() => {
   function drawBackdrop(ctx, w, h, state, images, isExport) {
     if (isExport) {
       drawBackdropRaw(ctx, w, h, state, images, true);
+      drawBgPattern(ctx, w, h, state);
       drawGoboOverlay(ctx, w, h, state.gobo);
       return;
     }
     const bgImg = images.backdrops[state.backdrop];
     const hasCustom = Boolean(images.customBackdrop?.src);
     const key = [
-      w, h, state.backdrop, state.customBgColor, state.gobo,
+      w, h, state.backdrop, state.customBgColor, state.customBgGradient ? state.customBgColor2 : '',
+      state.bgPattern || 'none', state.gobo,
       state.backdrop === 'palette-gradient' ? (state.palette || []).join(',') : '',
       bgImg?.naturalWidth || 0,
       hasCustom && state.backdrop === 'custom-image' ? images.customBackdrop.naturalWidth : 0,
@@ -337,6 +378,7 @@ window.StageRenderer = (() => {
       const bctx = backdropCache.canvas.getContext('2d');
       bctx.clearRect(0, 0, w, h);
       drawBackdropRaw(bctx, w, h, state, images, false);
+      drawBgPattern(bctx, w, h, state);
       drawGoboOverlay(bctx, w, h, state.gobo);
       backdropCache.key = key;
     }
@@ -2030,6 +2072,302 @@ window.StageRenderer = (() => {
   }
 
   // ==========================================================================
+  // Multi-Element Grid & Free Collage Board Renderers
+  // ==========================================================================
+
+  function drawFramedElementContent(ctx, frameType, x, y, w, h, img, media, finish, radius, state, handleOverride) {
+    const r = Math.max(0, Math.min(radius, Math.min(w, h) / 2));
+    const dark = !finish.light;
+
+    if (frameType === 'ig-post') {
+      const bg = dark ? '#161618' : '#ffffff';
+      const ink = dark ? '#f3f2ee' : '#18181a';
+      const headH = Math.max(22, Math.round(h * 0.11));
+      const footH = Math.max(20, Math.round(h * 0.12));
+      const imgH = Math.max(20, h - headH - footH);
+      const handleText = (handleOverride || state.captionTitle || 'studio');
+      roundedRect(ctx, x, y, w, h, r);
+      ctx.fillStyle = bg;
+      ctx.fill();
+      ctx.save();
+      roundedRect(ctx, x, y, w, h, r);
+      ctx.clip();
+      // Header dot & per-cell handle
+      const avR = headH * 0.28;
+      ctx.fillStyle = state.palette?.[0] || '#d47c54';
+      ctx.beginPath();
+      ctx.arc(x + headH * 0.52, y + headH / 2, avR, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = ink;
+      ctx.font = `600 ${Math.max(8, Math.round(headH * 0.34))}px "Plus Jakarta Sans", sans-serif`;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(toHandle(handleText).replace('@', ''), x + headH * 0.95, y + headH / 2 + 0.5, w - headH * 1.9);
+      // Clipped artwork
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(x, y + headH, w, imgH);
+      ctx.clip();
+      drawImageInRect(ctx, img, x, y + headH, w, imgH, media, dark ? '#1d1d20' : '#f1ede5');
+      ctx.restore();
+      // Footer line & mini hearts
+      const fy = y + headH + imgH;
+      ctx.fillStyle = bg;
+      ctx.fillRect(x, fy, w, footH);
+      ctx.fillStyle = dark ? 'rgba(255,255,255,0.45)' : 'rgba(20,20,22,0.5)';
+      ctx.font = `600 ${Math.max(8, Math.round(footH * 0.36))}px "Plus Jakarta Sans", sans-serif`;
+      ctx.fillText('♡  ○  ↗', x + headH * 0.36, fy + footH / 2 + 0.5);
+      ctx.restore();
+      return;
+    }
+
+    if (frameType === 'browser') {
+      const barH = Math.max(18, Math.round(h * 0.095));
+      roundedRect(ctx, x, y, w, h, r);
+      ctx.fillStyle = finish.barBg || '#f4f4f5';
+      ctx.fill();
+      ctx.save();
+      roundedRect(ctx, x, y, w, h, r);
+      ctx.clip();
+      const dr = Math.max(2.5, barH * 0.16);
+      ['#ff5f57', '#febc2e', '#28c840'].forEach((col, i) => {
+        ctx.fillStyle = col;
+        ctx.beginPath();
+        ctx.arc(x + barH * 0.52 + i * dr * 3.1, y + barH / 2, dr, 0, Math.PI * 2);
+        ctx.fill();
+      });
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(x, y + barH, w, Math.max(10, h - barH));
+      ctx.clip();
+      drawImageInRect(ctx, img, x, y + barH, w, Math.max(10, h - barH), media, '#1c1c1e');
+      ctx.restore();
+      ctx.restore();
+      return;
+    }
+
+    if (frameType === 'poster') {
+      const frameT = Math.max(6, Math.min(18, Math.min(w, h) * 0.045));
+      const matT = Math.max(6, Math.min(20, Math.min(w, h) * 0.06));
+      ctx.fillStyle = finish.id === 'none' ? '#1c1c1e' : finish.body;
+      ctx.fillRect(x, y, w, h);
+      ctx.fillStyle = '#f6f3ec';
+      ctx.fillRect(x + frameT, y + frameT, w - frameT * 2, h - frameT * 2);
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(x + frameT + matT, y + frameT + matT, Math.max(8, w - (frameT + matT) * 2), Math.max(8, h - (frameT + matT) * 2));
+      ctx.clip();
+      drawImageInRect(ctx, img, x + frameT + matT, y + frameT + matT, Math.max(8, w - (frameT + matT) * 2), Math.max(8, h - (frameT + matT) * 2), media, '#efeae1');
+      ctx.restore();
+      return;
+    }
+
+    // Default plain card
+    ctx.save();
+    roundedRect(ctx, x, y, w, h, r);
+    ctx.clip();
+    drawImageInRect(ctx, img, x, y, w, h, media, dark ? '#1b1b1d' : '#f4f1ea');
+    ctx.restore();
+  }
+
+  function drawMultiGrid(ctx, w, h, state, images, finish, shadow) {
+    const tpl = window.StageTemplates.getById(state.templateId);
+    const cols = tpl.gridCols || 2;
+    const rows = tpl.gridRows || 2;
+    const padPct = (state.gridPadding ?? 8) / 100;
+    const gapPx = Math.max(4, Math.round((state.gridGap ?? 22) * (Math.min(w, h) / 1080)));
+    const areaW = w * (1 - padPct * 2);
+    const areaH = h * (1 - padPct * 2);
+    const cellW = (areaW - gapPx * (cols - 1)) / cols;
+    const cellH = (areaH - gapPx * (rows - 1)) / rows;
+    const startX = -areaW / 2;
+    const startY = -areaH / 2;
+    const r = Math.max(0, state.radius * (Math.min(w, h) / 1100));
+    const frameStyle = state.gridFrame || 'card';
+    const bWidth = state.borderWidth || 0;
+    const bColor = state.borderColor || 'rgba(255,255,255,0.2)';
+
+    tpl.slots.forEach((slot, idx) => {
+      const col = idx % cols;
+      const row = Math.floor(idx / cols);
+      const cx = startX + col * (cellW + gapPx);
+      const cy = startY + row * (cellH + gapPx);
+      const img = images.slots[slot.id] || images.slots.main;
+      const media = state.slotMedia[slot.id] || { fit: 'cover', zoom: 100, panX: 0, panY: 0 };
+      const handleLabel = images.slotLabels?.[slot.id] || state.captionTitle;
+
+      ctx.save();
+      applyShadow(ctx, shadow * 0.78, 0, Math.min(20, cellH * 0.04), Math.min(44, cellH * 0.095), 0.92);
+      roundedRect(ctx, cx, cy, cellW, cellH, frameStyle === 'poster' ? 2 : r);
+      ctx.fillStyle = finish.light ? '#ffffff' : '#18181b';
+      ctx.fill();
+      clearShadow(ctx);
+
+      drawFramedElementContent(ctx, frameStyle, cx, cy, cellW, cellH, img, media, finish, r, state, handleLabel);
+
+      // Optional item numbering badge placed cleanly away from avatars & poster headings
+      if (state.showGridNumbers) {
+        const badgeSize = Math.max(18, Math.min(30, Math.min(cellW, cellH) * 0.1));
+        const bw = badgeSize * 1.18;
+        const bh = badgeSize * 0.8;
+        const bx = cx + cellW - bw - 10;
+        const by = frameStyle === 'ig-post'
+          ? cy + Math.max(4, (Math.max(22, cellH * 0.11) - bh) / 2)
+          : cy + cellH - bh - 10;
+        roundedRect(ctx, bx, by, bw, bh, 99);
+        ctx.fillStyle = 'rgba(14, 14, 16, 0.78)';
+        ctx.fill();
+        ctx.fillStyle = '#fff';
+        ctx.font = `600 ${Math.max(9, Math.round(badgeSize * 0.42))}px "JetBrains Mono", monospace`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(String(idx + 1).padStart(2, '0'), bx + bw / 2, by + bh / 2 + 0.5);
+      }
+
+      // Optional crisp border outline
+      if (bWidth > 0) {
+        ctx.strokeStyle = bColor;
+        ctx.lineWidth = bWidth;
+        roundedRect(ctx, cx, cy, cellW, cellH, frameStyle === 'poster' ? 2 : r);
+        ctx.stroke();
+      }
+      ctx.restore();
+    });
+  }
+
+  function getElementBounds(el, w, h) {
+    const ew = (el.w || 0.28) * w;
+    const eh = (el.h || 0.34) * h;
+    const cx = ((el.x ?? 0.5) - 0.5) * w;
+    const cy = ((el.y ?? 0.5) - 0.5) * h;
+    return { cx, cy, ew, eh };
+  }
+
+  function drawBoardElement(ctx, el, w, h, state, images, finish, shadow, isSelected, isExport) {
+    const { cx, cy, ew, eh } = getElementBounds(el, w, h);
+    const rad = ((el.rotation || 0) * Math.PI) / 180;
+    const r = Math.max(0, (el.radius ?? 14) * (Math.min(w, h) / 1080));
+    const elShadow = shadow * ((el.shadow ?? 70) / 100);
+
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(rad);
+    ctx.globalAlpha = Math.max(0.1, Math.min(1, (el.opacity ?? 100) / 100));
+
+    if (el.type === 'text') {
+      const fontMap = {
+        serif: '"Instrument Serif", Georgia, serif',
+        sans: '"Plus Jakarta Sans", sans-serif',
+        mono: '"JetBrains Mono", monospace',
+      };
+      const family = fontMap[el.font || 'serif'];
+      const fSize = Math.max(14, Math.round((el.fontSize || 42) * (Math.min(w, h) / 900)));
+      const align = el.align || 'center';
+      ctx.font = `${el.font === 'serif' ? 400 : 700} ${fSize}px ${family}`;
+      ctx.textAlign = align;
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = el.color || (isBackdropLight(state) ? '#181715' : '#f3f2ee');
+
+      const lines = String(el.text || 'Your Headline').split('\n');
+      const lh = fSize * 1.15;
+      const startY = -((lines.length - 1) * lh) / 2;
+      const tx = align === 'left' ? -ew / 2 + 8 : (align === 'right' ? ew / 2 - 8 : 0);
+      lines.forEach((line, i) => ctx.fillText(line, tx, startY + i * lh, ew));
+    } else if (el.type === 'palette') {
+      const pal = state.palette || ['#242423', '#6b655c', '#c8b8a6', '#e7dfd3', '#d47c54'];
+      applyShadow(ctx, elShadow * 0.7, 0, eh * 0.08, eh * 0.22, 0.9);
+      roundedRect(ctx, -ew / 2, -eh / 2, ew, eh, r);
+      ctx.fillStyle = finish.light ? '#faf8f4' : '#1b1c1f';
+      ctx.fill();
+      clearShadow(ctx);
+      const pad = Math.max(6, Math.min(ew, eh) * 0.14);
+      const swGap = Math.max(4, pad * 0.5);
+      const swW = (ew - pad * 2 - swGap * (pal.length - 1)) / pal.length;
+      const swH = Math.max(12, eh - pad * 2);
+      pal.forEach((hex, idx) => {
+        roundedRect(ctx, -ew / 2 + pad + idx * (swW + swGap), -eh / 2 + pad, swW, swH, 4);
+        ctx.fillStyle = hex;
+        ctx.fill();
+      });
+    } else {
+      const img = images.byAssetId?.[el.assetId] || images.slots.main;
+      const media = { fit: el.fit || 'cover', zoom: 100, panX: 0, panY: 0 };
+      if (el.frame === 'phone') {
+        drawSinglePhone(ctx, 0, 0, eh, img, media, finish, elShadow);
+      } else {
+        applyShadow(ctx, elShadow, 0, eh * 0.045, eh * 0.1, 0.95);
+        roundedRect(ctx, -ew / 2, -eh / 2, ew, eh, el.frame === 'poster' ? 2 : r);
+        ctx.fillStyle = finish.light ? '#fff' : '#18181b';
+        ctx.fill();
+        clearShadow(ctx);
+        drawFramedElementContent(ctx, el.frame || 'card', -ew / 2, -eh / 2, ew, eh, img, media, finish, r, state);
+        if ((el.borderWidth || 0) > 0) {
+          ctx.strokeStyle = el.borderColor || 'rgba(255,255,255,0.28)';
+          ctx.lineWidth = el.borderWidth;
+          roundedRect(ctx, -ew / 2, -eh / 2, ew, eh, el.frame === 'poster' ? 2 : r);
+          ctx.stroke();
+        }
+      }
+    }
+
+    // Selection bounding box & resize corner handle (live editor only)
+    if (isSelected && !isExport) {
+      ctx.globalAlpha = 1;
+      ctx.strokeStyle = '#d47c54';
+      ctx.lineWidth = 2;
+      ctx.setLineDash([6, 4]);
+      ctx.strokeRect(-ew / 2 - 4, -eh / 2 - 4, ew + 8, eh + 8);
+      ctx.setLineDash([]);
+      const hs = Math.max(9, Math.min(14, Math.min(w, h) * 0.015));
+      ctx.fillStyle = '#ffffff';
+      ctx.strokeStyle = '#d47c54';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(ew / 2 + 4, eh / 2 + 4, hs * 0.55, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    ctx.restore();
+  }
+
+  function drawFreeBoard(ctx, w, h, state, images, finish, shadow, isExport) {
+    const els = state.elements || [];
+    els.forEach((el) => {
+      drawBoardElement(ctx, el, w, h, state, images, finish, shadow, el.id === state.selectedElementId, isExport);
+    });
+  }
+
+  /**
+   * Returns { element, mode: 'move' | 'resize' } in normalized canvas coords (0..1).
+   */
+  function hitTestBoardElement(state, normX, normY, canvasW, canvasH) {
+    if (state.templateId !== 'free-board') return null;
+    const els = state.elements || [];
+    const px = (normX - 0.5) * canvasW;
+    const py = (normY - 0.5) * canvasH;
+
+    for (let i = els.length - 1; i >= 0; i--) {
+      const el = els[i];
+      const { cx, cy, ew, eh } = getElementBounds(el, canvasW, canvasH);
+      const rad = -((el.rotation || 0) * Math.PI) / 180;
+      const dx = px - cx;
+      const dy = py - cy;
+      const lx = dx * Math.cos(rad) - dy * Math.sin(rad);
+      const ly = dx * Math.sin(rad) + dy * Math.cos(rad);
+
+      // Resize corner handle hit test (bottom-right)
+      if (Math.hypot(lx - (ew / 2 + 4), ly - (eh / 2 + 4)) <= Math.max(18, Math.min(canvasW, canvasH) * 0.032)) {
+        return { element: el, mode: 'resize' };
+      }
+      if (lx >= -ew / 2 - 6 && lx <= ew / 2 + 6 && ly >= -eh / 2 - 6 && ly <= eh / 2 + 6) {
+        return { element: el, mode: 'move' };
+      }
+    }
+    return null;
+  }
+
+  // ==========================================================================
   // Main Render Entry
   // ==========================================================================
 
@@ -2052,7 +2390,7 @@ window.StageRenderer = (() => {
       const ctx = canvas.getContext('2d');
       ctx.clearRect(0, 0, width, height);
 
-      // 1. Studio Backdrop + Cached Shadow Gobo
+      // 1. Studio Backdrop + Pattern + Cached Shadow Gobo
       drawBackdrop(ctx, width, height, state, images, isExport);
 
       // 2. Mockup Scene centered with scale, tilt & caption clearance
@@ -2067,8 +2405,10 @@ window.StageRenderer = (() => {
       const renderState = isExport ? { ...state, showGuides: false } : state;
       ctx.save();
       ctx.translate(width / 2, height / 2 + captionShiftY);
-      ctx.rotate(rad);
-      ctx.scale(scaleFactor, scaleFactor);
+      if (renderState.templateId !== 'free-board') {
+        ctx.rotate(rad);
+        ctx.scale(scaleFactor, scaleFactor);
+      }
 
       switch (renderState.templateId) {
         case 'macbook':         drawMacBook(ctx, width, height, renderState, images, finish, shadow); break;
@@ -2090,6 +2430,11 @@ window.StageRenderer = (() => {
         case 'flyer-stand':     drawFlyerStand(ctx, width, height, renderState, images, finish, shadow); break;
         case 'invite-card':     drawInviteCard(ctx, width, height, renderState, images, finish, shadow); break;
         case 'logo-showcase':   drawLogoShowcase(ctx, width, height, renderState, images, finish, shadow); break;
+        case 'grid-2up':
+        case 'grid-3up':
+        case 'grid-4up':
+        case 'grid-6up':        drawMultiGrid(ctx, width, height, renderState, images, finish, shadow); break;
+        case 'free-board':      drawFreeBoard(ctx, width, height, renderState, images, finish, shadow, isExport); break;
         default:                drawMacBook(ctx, width, height, renderState, images, finish, shadow);
       }
       ctx.restore();
@@ -2105,5 +2450,5 @@ window.StageRenderer = (() => {
     }
   }
 
-  return { render };
+  return { render, hitTestBoardElement };
 })();

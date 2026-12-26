@@ -331,6 +331,114 @@ window.StageTemplates = (() => {
       ],
       icon: `<svg width="34" height="24" viewBox="0 0 34 24" fill="none"><rect x="2" y="3" width="19" height="10" rx="1.6" stroke="currentColor" stroke-width="1.3"/><rect x="23" y="3" width="9" height="18" rx="1.6" stroke="currentColor" stroke-width="1.3"/><rect x="2" y="15" width="9" height="6" rx="1.4" stroke="currentColor" stroke-width="1.2"/><rect x="13" y="15" width="8" height="6" rx="1.4" stroke="currentColor" stroke-width="1.2"/></svg>`,
     },
+
+    // --- Multi-Element Page Layouts ---
+    {
+      id: 'grid-2up',
+      name: '2-Up Side by Side',
+      desc: '2 items on one page',
+      category: 'multi',
+      isMulti: true,
+      gridCols: 2,
+      gridRows: 1,
+      defaultFinish: 'ivory',
+      defaultBackdrop: 'alabaster',
+      defaultRatio: '16:9',
+      defaultAngle: 0,
+      defaultScale: 96,
+      slots: [
+        { id: 'main', label: 'Item 1', defaultAsset: 'sample-poster' },
+        { id: 'secondary', label: 'Item 2', defaultAsset: 'sample-mobile' },
+      ],
+      icon: `<svg width="34" height="24" viewBox="0 0 34 24" fill="none"><rect x="2.5" y="4" width="13.5" height="16" rx="1.6" stroke="currentColor" stroke-width="1.4"/><rect x="18" y="4" width="13.5" height="16" rx="1.6" stroke="currentColor" stroke-width="1.4"/></svg>`,
+    },
+    {
+      id: 'grid-3up',
+      name: '3-Up Row',
+      desc: '3 posts/cards in one row',
+      category: 'multi',
+      isMulti: true,
+      gridCols: 3,
+      gridRows: 1,
+      defaultFinish: 'ivory',
+      defaultBackdrop: 'linen',
+      defaultRatio: '16:9',
+      defaultAngle: 0,
+      defaultScale: 96,
+      slots: [
+        { id: 'main', label: 'Item 1', defaultAsset: 'sample-poster' },
+        { id: 'secondary', label: 'Item 2', defaultAsset: 'sample-mobile' },
+        { id: 'tertiary', label: 'Item 3', defaultAsset: 'sample-brand' },
+      ],
+      icon: `<svg width="34" height="24" viewBox="0 0 34 24" fill="none"><rect x="2" y="5" width="8.6" height="14" rx="1.4" stroke="currentColor" stroke-width="1.3"/><rect x="12.7" y="5" width="8.6" height="14" rx="1.4" stroke="currentColor" stroke-width="1.3"/><rect x="23.4" y="5" width="8.6" height="14" rx="1.4" stroke="currentColor" stroke-width="1.3"/></svg>`,
+    },
+    {
+      id: 'grid-4up',
+      name: '4-Up Grid (4 Posts)',
+      desc: '2×2 posts on one page',
+      category: 'multi',
+      isMulti: true,
+      gridCols: 2,
+      gridRows: 2,
+      defaultFinish: 'ivory',
+      defaultBackdrop: 'alabaster',
+      defaultRatio: '4:5',
+      defaultAngle: 0,
+      defaultScale: 96,
+      slots: [
+        { id: 'main', label: 'Post 1', defaultAsset: 'sample-poster' },
+        { id: 'secondary', label: 'Post 2', defaultAsset: 'sample-mobile' },
+        { id: 'tertiary', label: 'Post 3', defaultAsset: 'sample-web' },
+        { id: 'quaternary', label: 'Post 4', defaultAsset: 'sample-brand' },
+      ],
+      icon: `<svg width="30" height="26" viewBox="0 0 30 26" fill="none"><rect x="4" y="2.5" width="10" height="9.5" rx="1.4" stroke="currentColor" stroke-width="1.3"/><rect x="16" y="2.5" width="10" height="9.5" rx="1.4" stroke="currentColor" stroke-width="1.3"/><rect x="4" y="14" width="10" height="9.5" rx="1.4" stroke="currentColor" stroke-width="1.3"/><rect x="16" y="14" width="10" height="9.5" rx="1.4" stroke="currentColor" stroke-width="1.3"/></svg>`,
+    },
+    {
+      id: 'grid-6up',
+      name: '6-Up Contact Sheet',
+      desc: '3×2 items on one page',
+      category: 'multi',
+      isMulti: true,
+      gridCols: 3,
+      gridRows: 2,
+      defaultFinish: 'ivory',
+      defaultBackdrop: 'graphite',
+      defaultRatio: '16:9',
+      defaultAngle: 0,
+      defaultScale: 96,
+      slots: [
+        { id: 'main', label: 'Item 1', defaultAsset: 'sample-web' },
+        { id: 'secondary', label: 'Item 2', defaultAsset: 'sample-poster' },
+        { id: 'tertiary', label: 'Item 3', defaultAsset: 'sample-mobile' },
+        { id: 'quaternary', label: 'Item 4', defaultAsset: 'sample-brand' },
+        { id: 'slot5', label: 'Item 5', defaultAsset: 'sample-brand-back' },
+        { id: 'slot6', label: 'Item 6', defaultAsset: 'sample-poster' },
+      ],
+      icon: `<svg width="34" height="24" viewBox="0 0 34 24" fill="none"><rect x="2.5" y="3.5" width="8.5" height="7.5" rx="1" stroke="currentColor" stroke-width="1.2"/><rect x="12.75" y="3.5" width="8.5" height="7.5" rx="1" stroke="currentColor" stroke-width="1.2"/><rect x="23" y="3.5" width="8.5" height="7.5" rx="1" stroke="currentColor" stroke-width="1.2"/><rect x="2.5" y="13" width="8.5" height="7.5" rx="1" stroke="currentColor" stroke-width="1.2"/><rect x="12.75" y="13" width="8.5" height="7.5" rx="1" stroke="currentColor" stroke-width="1.2"/><rect x="23" y="13" width="8.5" height="7.5" rx="1" stroke="currentColor" stroke-width="1.2"/></svg>`,
+    },
+    {
+      id: 'free-board',
+      name: 'Free Collage Board',
+      desc: 'Add, drag & resize items',
+      category: 'multi',
+      isBoard: true,
+      defaultFinish: 'ivory',
+      defaultBackdrop: 'plaster',
+      defaultRatio: '16:9',
+      defaultAngle: 0,
+      defaultScale: 100,
+      slots: [{ id: 'main', label: 'Canvas Base', defaultAsset: 'sample-web' }],
+      icon: `<svg width="34" height="24" viewBox="0 0 34 24" fill="none"><rect x="3" y="4" width="15" height="11" rx="1.4" transform="rotate(-5 10.5 9.5)" stroke="currentColor" stroke-width="1.3"/><rect x="18" y="6" width="12" height="14" rx="1.6" fill="var(--bg-panel)" stroke="currentColor" stroke-width="1.4"/><line x1="7" y1="19" x2="15" y2="19" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>`,
+    },
+  ];
+
+  // Simple one-click mood presets for effortless customization
+  const STYLE_PRESETS = [
+    { id: 'studio',    label: 'Clean Studio',   backdrop: 'alabaster',        finish: 'silver',   shadow: 56, radius: 14, grain: 6,  vignette: 10, gobo: 'none',      pattern: 'none', borderWidth: 1, borderColor: 'rgba(0,0,0,0.08)' },
+    { id: 'editorial', label: 'Editorial Warm', backdrop: 'plaster',          finish: 'ivory',    shadow: 68, radius: 10, grain: 14, vignette: 16, gobo: 'foliage',   pattern: 'none', borderWidth: 0, borderColor: '#d8d2c6' },
+    { id: 'dark',      label: 'Darkroom',       backdrop: 'graphite',         finish: 'obsidian', shadow: 82, radius: 16, grain: 10, vignette: 28, gobo: 'spotlight', pattern: 'none', borderWidth: 1, borderColor: 'rgba(255,255,255,0.12)' },
+    { id: 'flat',      label: 'Minimal Flat',   backdrop: 'linen',            finish: 'none',     shadow: 18, radius: 8,  grain: 0,  vignette: 0,  gobo: 'none',      pattern: 'dots', borderWidth: 1, borderColor: 'rgba(0,0,0,0.1)' },
+    { id: 'brand',     label: 'Brand Matched',  backdrop: 'palette-gradient', finish: 'ivory',    shadow: 62, radius: 16, grain: 10, vignette: 14, gobo: 'window',    pattern: 'none', borderWidth: 0, borderColor: '#ffffff' },
   ];
 
   function getById(id) {
@@ -345,5 +453,5 @@ window.StageTemplates = (() => {
     return BACKDROPS.find((b) => b.id === id) || BACKDROPS[0];
   }
 
-  return { RATIOS, FINISHES, BACKDROPS, LIST, getById, getFinish, getBackdrop };
+  return { RATIOS, FINISHES, BACKDROPS, LIST, STYLE_PRESETS, getById, getFinish, getBackdrop };
 })();

@@ -1150,7 +1150,7 @@ input:focus-visible,
    ============================================================================ */
 .toast {
   position: fixed;
-  bottom: 62px;
+  bottom: 100px;
   left: 50%;
   transform: translateX(-50%);
   background: var(--bg-elevated);
@@ -1468,6 +1468,7 @@ input:focus-visible,
 
 .pack-slide-canvas-wrap {
   aspect-ratio: 16 / 9;
+  max-height: 196px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1482,6 +1483,277 @@ input:focus-visible,
   height: auto !important;
   border-radius: 3px;
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
+}
+
+/* ============================================================================
+   Multi-Page Bar, Free Board Add Bar & Simple Accordion Inspector
+   ============================================================================ */
+.inspector-group {
+  border-bottom: 1px solid var(--border);
+}
+
+.inspector-group:last-child {
+  border-bottom: none;
+}
+
+.group-summary {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 11px 14px;
+  cursor: pointer;
+  user-select: none;
+  transition: background var(--transition);
+}
+
+.group-summary::-webkit-details-marker {
+  display: none;
+}
+
+.group-summary:hover {
+  background: color-mix(in srgb, var(--bg-elevated) 55%, transparent);
+}
+
+.group-summary .section-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.group-summary .section-title::before {
+  content: "▸";
+  font-size: 9px;
+  color: var(--ink-muted);
+  transition: transform var(--transition);
+}
+
+.inspector-group[open] > .group-summary .section-title::before {
+  transform: rotate(90deg);
+}
+
+.group-body {
+  padding: 2px 14px 13px;
+}
+
+/* Quick Style Preset Chips */
+.style-preset-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 6px;
+}
+
+.style-preset-btn {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 8px;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--border);
+  background: var(--bg-input);
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--ink-secondary);
+  text-align: left;
+  transition: background var(--transition), border-color var(--transition), color var(--transition);
+}
+
+.style-preset-btn:hover {
+  background: var(--bg-elevated);
+  border-color: var(--border-strong);
+  color: var(--ink);
+}
+
+.style-preset-dot {
+  width: 14px;
+  height: 14px;
+  border-radius: 99px;
+  flex-shrink: 0;
+  border: 1px solid var(--border-strong);
+}
+
+/* Floating Free Collage Board Toolbar */
+.board-toolbar {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 8px;
+  border-radius: 99px;
+  background: color-mix(in srgb, var(--bg-elevated) 92%, transparent);
+  backdrop-filter: blur(8px);
+  border: 1px solid var(--border-strong);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.32);
+  z-index: 15;
+  white-space: nowrap;
+}
+
+.board-toolbar-label {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--ink-muted);
+  margin: 0 4px 0 3px;
+}
+
+.add-chip {
+  padding: 4px 8px;
+  border-radius: 99px;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--ink);
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  transition: background var(--transition), border-color var(--transition);
+}
+
+.add-chip:hover {
+  background: var(--ink);
+  color: var(--accent-ink);
+  border-color: var(--ink);
+}
+
+/* Multi-Page Rail below stage dock */
+.pages-bar {
+  flex-shrink: 0;
+  height: 40px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 0 16px;
+  border-top: 1px solid var(--border);
+  background: var(--bg-panel);
+}
+
+.pages-list {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  overflow-x: auto;
+  min-width: 0;
+}
+
+.page-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 9px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--bg-input);
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--ink-secondary);
+  white-space: nowrap;
+  transition: background var(--transition), border-color var(--transition), color var(--transition);
+}
+
+.page-pill:hover {
+  border-color: var(--border-strong);
+  color: var(--ink);
+}
+
+.page-pill.active {
+  background: var(--ink);
+  color: var(--accent-ink);
+  border-color: var(--ink);
+}
+
+.page-pill-num {
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  opacity: 0.7;
+}
+
+.pages-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.page-action-btn, .mini-action-btn {
+  height: 26px;
+  padding: 0 8px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--bg-elevated);
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--ink-secondary);
+  transition: background var(--transition), border-color var(--transition), color var(--transition);
+}
+
+.page-action-btn:hover, .mini-action-btn:hover {
+  background: var(--bg-hover);
+  border-color: var(--border-strong);
+  color: var(--ink);
+}
+
+.danger-hover:hover {
+  color: #e67e63;
+  border-color: rgba(230, 126, 99, 0.45);
+}
+
+/* Textarea & Element controls */
+.studio-textarea {
+  width: 100%;
+  padding: 6px 8px;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--border);
+  background: var(--bg-input);
+  color: var(--ink);
+  font: inherit;
+  font-size: 12px;
+  resize: vertical;
+}
+
+.studio-textarea:focus {
+  border-color: var(--warm);
+  outline: none;
+  background: var(--bg-elevated);
+}
+
+.element-actions-row {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 5px;
+  margin-top: 4px;
+}
+
+.color-duo-row {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.mini-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 10.5px;
+  color: var(--ink-muted);
+  cursor: pointer;
+}
+
+.mini-color {
+  width: 100%;
+  height: 26px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xs);
+  background: var(--bg-input);
+  padding: 2px;
+  cursor: pointer;
+}
+
+.color-custom-row-stack {
+  display: flex;
+  flex-direction: column;
 }
 
 /* ============================================================================

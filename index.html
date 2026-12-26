@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>STAGE — Design Mockup &amp; Portfolio Showcase Studio</title>
-  <meta name="description" content="Analyze your designs and create portfolio-ready mockups for Instagram posts, stories, banners, flyers, cards, and brand systems — all in the browser." />
+  <meta name="description" content="Analyze designs, combine multiple posts and elements on one page, build multi-page decks, and export high-resolution PNGs or multi-page PDFs right in the browser." />
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23141416' stroke-width='2'%3E%3Crect x='2' y='4' width='14' height='10' rx='2' fill='%23f3f2ee'/%3E%3Crect x='9' y='9' width='13' height='11' rx='2' fill='%23d47c54'/%3E%3C/svg%3E" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -34,17 +34,17 @@
         />
       </div>
 
-      <nav class="topbar-center" aria-label="Export aspect ratio">
+      <nav class="topbar-center" aria-label="Page aspect ratio">
         <div class="ratio-bar">
           <div class="segmented ratio-switcher" id="ratio-switcher" role="group" aria-label="Aspect Ratio">
-            <button type="button" class="seg-btn active" data-ratio="16:9" title="Presentation / Case Study (1920×1080)">16:9</button>
-            <button type="button" class="seg-btn" data-ratio="4:3" title="Dribbble / Portfolio Shot (1600×1200)">4:3</button>
-            <button type="button" class="seg-btn" data-ratio="1:1" title="Instagram Square Post (1080×1080)">1:1</button>
-            <button type="button" class="seg-btn" data-ratio="4:5" title="Instagram Portrait Post (1080×1350)">4:5</button>
-            <button type="button" class="seg-btn" data-ratio="9:16" title="Instagram Story / Reel (1080×1920)">9:16</button>
+            <button type="button" class="seg-btn active" data-ratio="16:9" title="Presentation (1920×1080)">16:9</button>
+            <button type="button" class="seg-btn" data-ratio="4:3" title="Portfolio Shot (1600×1200)">4:3</button>
+            <button type="button" class="seg-btn" data-ratio="1:1" title="Square Post (1080×1080)">1:1</button>
+            <button type="button" class="seg-btn" data-ratio="4:5" title="IG Portrait (1080×1350)">4:5</button>
+            <button type="button" class="seg-btn" data-ratio="9:16" title="Story / Reel (1080×1920)">9:16</button>
           </div>
           <div class="extra-ratio-wrap">
-            <button type="button" class="more-ratio-btn" id="more-ratio-btn" aria-haspopup="menu" aria-expanded="false" title="Social banners, flyers &amp; print card sizes">
+            <button type="button" class="more-ratio-btn" id="more-ratio-btn" aria-haspopup="menu" aria-expanded="false" title="Banners, flyers &amp; card sizes">
               <span id="more-ratio-label">Sizes</span>
               <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
                 <polyline points="6 9 12 15 18 9"/>
@@ -72,15 +72,22 @@
             <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>
           </svg>
         </button>
-        <button type="button" class="ghost-btn" id="reset-btn" title="Reset scene adjustments">Reset</button>
-        <button type="button" class="secondary-btn" id="copy-btn" title="Copy rendered PNG to clipboard">
+        <button type="button" class="ghost-btn" id="reset-btn" title="Reset page adjustments">Reset</button>
+        <button type="button" class="secondary-btn" id="copy-btn" title="Copy current page PNG to clipboard">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
             <rect x="9" y="9" width="13" height="13" rx="2"/>
             <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>
           </svg>
           <span>Copy</span>
         </button>
-        <button type="button" class="secondary-btn" id="export-pack-btn" title="Export coordinated portfolio deck or multi-size campaign pack">
+        <button type="button" class="secondary-btn" id="export-pdf-btn" title="Export all pages as one multi-page PDF">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+            <polyline points="14 2 14 8 20 8"/>
+          </svg>
+          <span id="export-pdf-label">PDF</span>
+        </button>
+        <button type="button" class="secondary-btn" id="export-pack-btn" title="Export portfolio deck or multi-size campaign pack">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
             <rect x="3" y="3" width="7" height="7" rx="1"/>
             <rect x="14" y="3" width="7" height="7" rx="1"/>
@@ -104,12 +111,14 @@
             </svg>
           </button>
           <div class="export-menu" id="export-menu" role="menu" hidden>
-            <div class="menu-label">Format &amp; Scale</div>
-            <button type="button" class="menu-item" role="menuitem" data-format="png" data-scale="2">PNG · 2× Retina <span class="menu-meta" id="meta-png-2x">—</span></button>
+            <div class="menu-label">Current Page</div>
+            <button type="button" class="menu-item" role="menuitem" data-format="png" data-scale="2">PNG · 2× Sharp <span class="menu-meta" id="meta-png-2x">—</span></button>
             <button type="button" class="menu-item" role="menuitem" data-format="png" data-scale="3">PNG · 3× Print Ultra <span class="menu-meta" id="meta-png-3x">—</span></button>
             <button type="button" class="menu-item" role="menuitem" data-format="jpeg" data-scale="2">JPG · 2× Web Ready <span class="menu-meta" id="meta-jpg-2x">—</span></button>
             <button type="button" class="menu-item" role="menuitem" data-format="webp" data-scale="2">WebP · 2× Compact <span class="menu-meta" id="meta-webp-2x">—</span></button>
             <div class="menu-sep"></div>
+            <div class="menu-label">Multi-Page &amp; Packs</div>
+            <button type="button" class="menu-item" role="menuitem" id="menu-export-pdf">Export All Pages as PDF</button>
             <button type="button" class="menu-item" role="menuitem" id="menu-export-pack">All-Sizes Campaign Pack…</button>
           </div>
         </div>
@@ -118,73 +127,75 @@
 
     <!-- Main 3-Pane Studio Workspace -->
     <main class="workspace">
-      <!-- Left Rail: Designs, Smart Analysis & Mockup Templates -->
-      <aside class="rail rail-left" aria-label="Designs and Mockup Templates">
+      <!-- Left Rail: Designs, Smart Analysis & Layouts -->
+      <aside class="rail rail-left" aria-label="Designs and Showcase Layouts">
         <section class="panel-section">
           <div class="section-header">
             <h2 class="section-title">Your Designs</h2>
-            <button type="button" class="text-btn" id="upload-trigger-btn">+ Add</button>
+            <button type="button" class="text-btn" id="upload-trigger-btn">+ Upload</button>
           </div>
 
           <div class="dropzone" id="dropzone" role="button" tabindex="0" aria-label="Upload design files">
             <input type="file" id="file-input" accept="image/*" multiple hidden />
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
               <polyline points="17 8 12 3 7 8"/>
               <line x1="12" y1="3" x2="12" y2="15"/>
             </svg>
-            <span class="dropzone-label">Drop designs or click</span>
+            <span class="dropzone-label">Drop images or click</span>
             <span class="dropzone-hint">PNG, JPG, SVG, WebP</span>
           </div>
 
           <div class="asset-grid" id="asset-grid" aria-label="Uploaded and sample designs"></div>
         </section>
 
-        <!-- Non-AI Smart Design Analyzer -->
-        <section class="panel-section analyzer-section" id="analyzer-card" aria-label="Smart design analysis">
-          <div class="section-header">
-            <h2 class="section-title">Smart Analysis</h2>
+        <!-- Collapsible Smart Analysis Card -->
+        <details class="inspector-group analyzer-section" id="analyzer-card" open>
+          <summary class="group-summary">
+            <span class="section-title">Design Check</span>
             <span class="quality-pill good" id="analysis-quality">—</span>
-          </div>
+          </summary>
+          <div class="group-body">
+            <div class="analysis-grid">
+              <div class="analysis-stat">
+                <span class="analysis-key">Type</span>
+                <span class="analysis-val" id="analysis-type">—</span>
+              </div>
+              <div class="analysis-stat">
+                <span class="analysis-key">Size</span>
+                <span class="analysis-val mono-val" id="analysis-dims">—</span>
+              </div>
+              <div class="analysis-stat">
+                <span class="analysis-key">Mood</span>
+                <span class="analysis-val" id="analysis-mood">—</span>
+              </div>
+              <div class="analysis-stat">
+                <span class="analysis-key">Alpha</span>
+                <span class="analysis-val" id="analysis-alpha">—</span>
+              </div>
+            </div>
 
-          <div class="analysis-grid">
-            <div class="analysis-stat">
-              <span class="analysis-key">Detected</span>
-              <span class="analysis-val" id="analysis-type">—</span>
+            <div class="crop-warning" id="crop-warning" hidden>
+              <span id="crop-warning-text">Crops ~35% of design</span>
+              <button type="button" class="text-btn subtle-btn" id="crop-fix-btn">Use Fit</button>
             </div>
-            <div class="analysis-stat">
-              <span class="analysis-key">Size</span>
-              <span class="analysis-val mono-val" id="analysis-dims">—</span>
-            </div>
-            <div class="analysis-stat">
-              <span class="analysis-key">Mood</span>
-              <span class="analysis-val" id="analysis-mood">—</span>
-            </div>
-            <div class="analysis-stat">
-              <span class="analysis-key">Alpha</span>
-              <span class="analysis-val" id="analysis-alpha">—</span>
-            </div>
-          </div>
 
-          <div class="crop-warning" id="crop-warning" hidden>
-            <span id="crop-warning-text">Crops ~35% of design</span>
-            <button type="button" class="text-btn subtle-btn" id="crop-fix-btn">Use Fit</button>
+            <div class="rec-block">
+              <span class="analysis-key">Best Layouts</span>
+              <div class="rec-chips" id="analysis-recs"></div>
+            </div>
           </div>
-
-          <div class="rec-block">
-            <span class="analysis-key">Best Fit Scenes</span>
-            <div class="rec-chips" id="analysis-recs"></div>
-          </div>
-        </section>
+        </details>
 
         <section class="panel-section templates-section">
           <div class="section-header">
-            <h2 class="section-title">Showcase Scenes</h2>
-            <span class="count-badge" id="template-count">19</span>
+            <h2 class="section-title">Layouts &amp; Scenes</h2>
+            <span class="count-badge" id="template-count">24</span>
           </div>
 
           <div class="filter-tabs" id="category-tabs" role="tablist" aria-label="Scene categories">
             <button type="button" class="filter-tab active" role="tab" aria-selected="true" data-cat="all">All</button>
+            <button type="button" class="filter-tab" role="tab" aria-selected="false" data-cat="multi">Grid</button>
             <button type="button" class="filter-tab" role="tab" aria-selected="false" data-cat="devices">Devices</button>
             <button type="button" class="filter-tab" role="tab" aria-selected="false" data-cat="social">Social</button>
             <button type="button" class="filter-tab" role="tab" aria-selected="false" data-cat="banners">Banners</button>
@@ -198,6 +209,18 @@
 
       <!-- Center Live Preview Stage -->
       <section class="stage" id="stage" aria-label="Mockup preview stage">
+        <!-- Contextual Free Board Add Bar -->
+        <div class="board-toolbar" id="board-toolbar" hidden>
+          <span class="board-toolbar-label">Add to Page:</span>
+          <button type="button" class="add-chip" data-add="card">+ Card</button>
+          <button type="button" class="add-chip" data-add="ig-post">+ IG Post</button>
+          <button type="button" class="add-chip" data-add="phone">+ Phone</button>
+          <button type="button" class="add-chip" data-add="browser">+ Browser</button>
+          <button type="button" class="add-chip" data-add="poster">+ Poster</button>
+          <button type="button" class="add-chip" data-add="text">+ Text</button>
+          <button type="button" class="add-chip" data-add="palette">+ Palette</button>
+        </div>
+
         <div class="stage-viewport" id="stage-viewport">
           <div class="canvas-frame" id="canvas-frame">
             <canvas id="preview-canvas"></canvas>
@@ -207,191 +230,379 @@
           </div>
         </div>
 
-        <!-- Bottom Floating Slot & Metadata Dock -->
+        <!-- Bottom Dock: Active Slots + Smart Quick Actions -->
         <div class="stage-dock">
-          <div class="slot-strip" id="slot-strip" aria-label="Active mockup slots"></div>
+          <div class="slot-strip" id="slot-strip" aria-label="Active page items"></div>
           <div class="stage-meta">
             <span class="mono-meta" id="canvas-dim-badge">1920 × 1080</span>
             <span class="meta-dot">·</span>
-            <button type="button" class="text-btn subtle-btn" id="smart-match-btn" title="Match scene and ratio to the active design automatically">
+            <button type="button" class="text-btn subtle-btn" id="smart-match-btn" title="Auto-pick best layout and ratio for this design">
               Smart Match
             </button>
             <span class="meta-dot">·</span>
-            <button type="button" class="text-btn subtle-btn" id="auto-brand-btn" title="Auto-match backdrop and caption palette to your design">
+            <button type="button" class="text-btn subtle-btn" id="auto-brand-btn" title="Style page using extracted brand colors">
               Auto-Style
             </button>
           </div>
         </div>
+
+        <!-- Multi-Page Strip -->
+        <div class="pages-bar" id="pages-bar" aria-label="Document pages">
+          <div class="pages-list" id="pages-list"></div>
+          <div class="pages-actions">
+            <button type="button" class="page-action-btn" id="add-page-btn" title="Add a new page">+ Page</button>
+            <button type="button" class="page-action-btn" id="dup-page-btn" title="Duplicate current page">Duplicate</button>
+            <button type="button" class="page-action-btn danger-hover" id="del-page-btn" title="Delete current page">Delete</button>
+          </div>
+        </div>
       </section>
 
-      <!-- Right Rail: Studio Inspector -->
-      <aside class="rail rail-right" aria-label="Mockup inspector controls">
+      <!-- Right Rail: Simple Collapsible Studio Inspector -->
+      <aside class="rail rail-right" aria-label="Customize current page">
         <div class="inspector-scroll">
-          <!-- Frame & Composition -->
-          <section class="panel-section">
-            <div class="section-header">
-              <h2 class="section-title">Frame &amp; Stage</h2>
+          <!-- 1. One-Click Quick Styles -->
+          <details class="inspector-group" open>
+            <summary class="group-summary">
+              <span class="section-title">Quick Style</span>
+              <span class="mono-hint">1-Click</span>
+            </summary>
+            <div class="group-body">
+              <div class="style-preset-grid" id="style-preset-grid"></div>
+            </div>
+          </details>
+
+          <!-- 2. Selected Board Element (only shown on Free Collage Board) -->
+          <details class="inspector-group" id="element-group" open hidden>
+            <summary class="group-summary">
+              <span class="section-title">Selected Item</span>
+              <span class="mono-hint" id="selected-el-label">Card</span>
+            </summary>
+            <div class="group-body">
+              <div class="control-block" id="el-frame-block">
+                <label class="control-label">Frame Style</label>
+                <div class="segmented seg-wrap" id="el-frame-switcher">
+                  <button type="button" class="seg-btn" data-elframe="card">Card</button>
+                  <button type="button" class="seg-btn" data-elframe="ig-post">IG</button>
+                  <button type="button" class="seg-btn" data-elframe="phone">Phone</button>
+                  <button type="button" class="seg-btn" data-elframe="browser">Web</button>
+                  <button type="button" class="seg-btn" data-elframe="poster">Print</button>
+                </div>
+              </div>
+
+              <div id="el-text-controls" hidden>
+                <div class="control-block">
+                  <label class="control-label" for="el-text-input">Text</label>
+                  <textarea id="el-text-input" class="studio-textarea" rows="2" placeholder="Headline text"></textarea>
+                </div>
+                <div class="control-grid-2">
+                  <div class="control-block">
+                    <label class="control-label">Font</label>
+                    <div class="segmented" id="el-font-switcher">
+                      <button type="button" class="seg-btn" data-elfont="serif">Serif</button>
+                      <button type="button" class="seg-btn" data-elfont="sans">Sans</button>
+                      <button type="button" class="seg-btn" data-elfont="mono">Mono</button>
+                    </div>
+                  </div>
+                  <div class="control-block color-custom-row-stack">
+                    <label class="control-label" for="el-text-color">Color</label>
+                    <input type="color" id="el-text-color" class="mini-color" value="#181715" />
+                  </div>
+                </div>
+                <div class="control-block">
+                  <div class="control-row">
+                    <label class="control-label" for="el-font-size">Text Size</label>
+                    <span class="control-val" id="val-el-font-size">42</span>
+                  </div>
+                  <input type="range" id="el-font-size" class="studio-slider" min="18" max="110" value="42" />
+                </div>
+              </div>
+
+              <div class="control-grid-2">
+                <div class="control-block">
+                  <div class="control-row">
+                    <label class="control-label" for="el-rotation">Tilt</label>
+                    <span class="control-val" id="val-el-rotation">0°</span>
+                  </div>
+                  <input type="range" id="el-rotation" class="studio-slider" min="-35" max="35" value="0" />
+                </div>
+                <div class="control-block">
+                  <div class="control-row">
+                    <label class="control-label" for="el-opacity">Opacity</label>
+                    <span class="control-val" id="val-el-opacity">100%</span>
+                  </div>
+                  <input type="range" id="el-opacity" class="studio-slider" min="20" max="100" value="100" />
+                </div>
+              </div>
+
+              <div class="control-grid-2">
+                <div class="control-block">
+                  <div class="control-row">
+                    <label class="control-label" for="el-radius">Corners</label>
+                    <span class="control-val" id="val-el-radius">14</span>
+                  </div>
+                  <input type="range" id="el-radius" class="studio-slider" min="0" max="36" value="14" />
+                </div>
+                <div class="control-block">
+                  <div class="control-row">
+                    <label class="control-label" for="el-border">Border</label>
+                    <span class="control-val" id="val-el-border">0</span>
+                  </div>
+                  <input type="range" id="el-border" class="studio-slider" min="0" max="10" value="0" />
+                </div>
+              </div>
+
+              <div class="element-actions-row">
+                <button type="button" class="mini-action-btn" id="el-back-btn" title="Send backward">Back</button>
+                <button type="button" class="mini-action-btn" id="el-front-btn" title="Bring forward">Front</button>
+                <button type="button" class="mini-action-btn" id="el-dup-btn" title="Duplicate item">Copy</button>
+                <button type="button" class="mini-action-btn danger-hover" id="el-del-btn" title="Delete item">Delete</button>
+              </div>
+            </div>
+          </details>
+
+          <!-- 3. Multi-Grid Options (shown on 2-Up / 3-Up / 4-Up / 6-Up) -->
+          <details class="inspector-group" id="grid-group" open hidden>
+            <summary class="group-summary">
+              <span class="section-title">Grid Layout</span>
+              <span class="mono-hint" id="grid-count-hint">4 Posts</span>
+            </summary>
+            <div class="group-body">
+              <div class="control-block">
+                <label class="control-label">Cell Frame</label>
+                <div class="segmented seg-wrap" id="grid-frame-switcher">
+                  <button type="button" class="seg-btn active" data-gframe="card">Card</button>
+                  <button type="button" class="seg-btn" data-gframe="ig-post">IG Post</button>
+                  <button type="button" class="seg-btn" data-gframe="browser">Web</button>
+                  <button type="button" class="seg-btn" data-gframe="poster">Print</button>
+                </div>
+              </div>
+
+              <div class="control-grid-2">
+                <div class="control-block">
+                  <div class="control-row">
+                    <label class="control-label" for="slider-grid-gap">Gap</label>
+                    <span class="control-val" id="val-grid-gap">22</span>
+                  </div>
+                  <input type="range" id="slider-grid-gap" class="studio-slider" min="0" max="64" value="22" />
+                </div>
+                <div class="control-block">
+                  <div class="control-row">
+                    <label class="control-label" for="slider-grid-pad">Margin</label>
+                    <span class="control-val" id="val-grid-pad">8%</span>
+                  </div>
+                  <input type="range" id="slider-grid-pad" class="studio-slider" min="2" max="18" value="8" />
+                </div>
+              </div>
+
+              <div class="control-grid-2">
+                <div class="control-block">
+                  <div class="control-row">
+                    <label class="control-label" for="slider-border-width">Border</label>
+                    <span class="control-val" id="val-border-width">0px</span>
+                  </div>
+                  <input type="range" id="slider-border-width" class="studio-slider" min="0" max="8" value="0" />
+                </div>
+                <div class="control-block toggle-inline">
+                  <label class="control-label" for="toggle-grid-numbers">Numbers</label>
+                  <label class="toggle-switch" aria-label="Show 01, 02 numbering badges on grid items">
+                    <input type="checkbox" id="toggle-grid-numbers" />
+                    <span class="toggle-track"></span>
+                  </label>
+                </div>
+              </div>
+            </div>
+          </details>
+
+          <!-- 4. Frame & Stage -->
+          <details class="inspector-group" open>
+            <summary class="group-summary">
+              <span class="section-title">Frame &amp; Look</span>
               <span class="mono-hint" id="active-template-badge">MacBook Pro</span>
-            </div>
-
-            <div class="control-block">
-              <label class="control-label">Finish</label>
-              <div class="finish-swatches" id="finish-swatches" role="radiogroup" aria-label="Frame finish"></div>
-            </div>
-
-            <div class="control-block" id="browser-url-block" hidden>
-              <label class="control-label" for="browser-url-input">Address Bar</label>
-              <input type="text" id="browser-url-input" class="studio-input" value="atelierkova.studio" spellcheck="false" />
-            </div>
-
-            <div class="control-block">
-              <div class="control-row">
-                <label class="control-label" for="slider-scale">Scale</label>
-                <span class="control-val" id="val-scale">100%</span>
+            </summary>
+            <div class="group-body">
+              <div class="control-block">
+                <label class="control-label">Finish Color</label>
+                <div class="finish-swatches" id="finish-swatches" role="radiogroup" aria-label="Frame finish"></div>
               </div>
-              <input type="range" id="slider-scale" class="studio-slider" min="60" max="130" value="100" />
-            </div>
 
-            <div class="control-block">
-              <div class="control-row">
-                <label class="control-label" for="slider-angle">Angle / Tilt</label>
-                <span class="control-val" id="val-angle">0°</span>
+              <div class="control-block" id="browser-url-block" hidden>
+                <label class="control-label" for="browser-url-input">Address Bar</label>
+                <input type="text" id="browser-url-input" class="studio-input" value="atelierkova.studio" spellcheck="false" />
               </div>
-              <input type="range" id="slider-angle" class="studio-slider" min="-22" max="22" value="0" />
-            </div>
 
-            <div class="control-block">
-              <div class="control-row">
-                <label class="control-label" for="slider-shadow">Shadow Depth</label>
-                <span class="control-val" id="val-shadow">68%</span>
+              <div class="control-grid-2">
+                <div class="control-block">
+                  <div class="control-row">
+                    <label class="control-label" for="slider-scale">Scale</label>
+                    <span class="control-val" id="val-scale">100%</span>
+                  </div>
+                  <input type="range" id="slider-scale" class="studio-slider" min="60" max="130" value="100" />
+                </div>
+                <div class="control-block">
+                  <div class="control-row">
+                    <label class="control-label" for="slider-angle">Tilt</label>
+                    <span class="control-val" id="val-angle">0°</span>
+                  </div>
+                  <input type="range" id="slider-angle" class="studio-slider" min="-22" max="22" value="0" />
+                </div>
               </div>
-              <input type="range" id="slider-shadow" class="studio-slider" min="0" max="100" value="68" />
-            </div>
 
-            <div class="control-block">
-              <div class="control-row">
-                <label class="control-label" for="slider-radius">Corner Softness</label>
-                <span class="control-val" id="val-radius">16px</span>
+              <div class="control-grid-2">
+                <div class="control-block">
+                  <div class="control-row">
+                    <label class="control-label" for="slider-shadow">Shadow</label>
+                    <span class="control-val" id="val-shadow">68%</span>
+                  </div>
+                  <input type="range" id="slider-shadow" class="studio-slider" min="0" max="100" value="68" />
+                </div>
+                <div class="control-block">
+                  <div class="control-row">
+                    <label class="control-label" for="slider-radius">Corners</label>
+                    <span class="control-val" id="val-radius">16px</span>
+                  </div>
+                  <input type="range" id="slider-radius" class="studio-slider" min="0" max="36" value="16" />
+                </div>
               </div>
-              <input type="range" id="slider-radius" class="studio-slider" min="0" max="36" value="16" />
             </div>
-          </section>
+          </details>
 
-          <!-- Active Slot Media Adjustment -->
-          <section class="panel-section">
-            <div class="section-header">
-              <h2 class="section-title">Slot Media</h2>
+          <!-- 5. Image Fit -->
+          <details class="inspector-group">
+            <summary class="group-summary">
+              <span class="section-title">Image Fit</span>
               <span class="mono-hint" id="active-slot-label">Screen</span>
-            </div>
-
-            <div class="control-block">
-              <div class="segmented" id="fit-switcher" role="group" aria-label="Image fit mode">
-                <button type="button" class="seg-btn active" data-fit="cover">Fill</button>
-                <button type="button" class="seg-btn" data-fit="contain">Fit</button>
+            </summary>
+            <div class="group-body">
+              <div class="control-block">
+                <div class="segmented" id="fit-switcher" role="group" aria-label="Image fit mode">
+                  <button type="button" class="seg-btn active" data-fit="cover">Fill</button>
+                  <button type="button" class="seg-btn" data-fit="contain">Fit</button>
+                </div>
               </div>
-            </div>
 
-            <div class="control-block" id="guides-toggle-row">
-              <div class="control-row">
-                <label class="control-label" for="toggle-guides">Safe-Zone Guides</label>
-                <label class="toggle-switch" aria-label="Show safe-zone and bleed guides in preview">
-                  <input type="checkbox" id="toggle-guides" />
-                  <span class="toggle-track"></span>
-                </label>
+              <div class="control-block" id="guides-toggle-row">
+                <div class="control-row">
+                  <label class="control-label" for="toggle-guides">Safe-Zone Guides</label>
+                  <label class="toggle-switch" aria-label="Show safe-zone guides in preview">
+                    <input type="checkbox" id="toggle-guides" />
+                    <span class="toggle-track"></span>
+                  </label>
+                </div>
               </div>
-            </div>
 
-            <div class="control-block">
-              <div class="control-row">
-                <label class="control-label" for="slider-media-zoom">Image Zoom</label>
-                <span class="control-val" id="val-media-zoom">100%</span>
-              </div>
-              <input type="range" id="slider-media-zoom" class="studio-slider" min="100" max="200" value="100" />
-            </div>
-
-            <div class="control-grid-2">
               <div class="control-block">
                 <div class="control-row">
-                  <label class="control-label" for="slider-pan-x">Pan X</label>
-                  <span class="control-val" id="val-pan-x">0</span>
+                  <label class="control-label" for="slider-media-zoom">Zoom</label>
+                  <span class="control-val" id="val-media-zoom">100%</span>
                 </div>
-                <input type="range" id="slider-pan-x" class="studio-slider" min="-100" max="100" value="0" />
+                <input type="range" id="slider-media-zoom" class="studio-slider" min="100" max="200" value="100" />
               </div>
-              <div class="control-block">
-                <div class="control-row">
-                  <label class="control-label" for="slider-pan-y">Pan Y</label>
-                  <span class="control-val" id="val-pan-y">0</span>
+
+              <div class="control-grid-2">
+                <div class="control-block">
+                  <div class="control-row">
+                    <label class="control-label" for="slider-pan-x">Move X</label>
+                    <span class="control-val" id="val-pan-x">0</span>
+                  </div>
+                  <input type="range" id="slider-pan-x" class="studio-slider" min="-100" max="100" value="0" />
                 </div>
-                <input type="range" id="slider-pan-y" class="studio-slider" min="-100" max="100" value="0" />
+                <div class="control-block">
+                  <div class="control-row">
+                    <label class="control-label" for="slider-pan-y">Move Y</label>
+                    <span class="control-val" id="val-pan-y">0</span>
+                  </div>
+                  <input type="range" id="slider-pan-y" class="studio-slider" min="-100" max="100" value="0" />
+                </div>
               </div>
             </div>
-          </section>
+          </details>
 
-          <!-- Backdrop & Lighting -->
-          <section class="panel-section">
-            <div class="section-header">
-              <h2 class="section-title">Backdrop &amp; Light</h2>
-              <button type="button" class="text-btn" id="bg-upload-btn">Image</button>
+          <!-- 6. Background & Lighting -->
+          <details class="inspector-group" open>
+            <summary class="group-summary">
+              <span class="section-title">Background</span>
+              <button type="button" class="text-btn" id="bg-upload-btn" onclick="event.stopPropagation()">Photo</button>
               <input type="file" id="bg-file-input" accept="image/*" hidden />
-            </div>
+            </summary>
+            <div class="group-body">
+              <div class="backdrop-grid" id="backdrop-grid" role="radiogroup" aria-label="Backdrop presets"></div>
 
-            <div class="backdrop-grid" id="backdrop-grid" role="radiogroup" aria-label="Backdrop presets"></div>
-
-            <div class="control-block">
-              <div class="control-row">
-                <label class="control-label">Extracted Brand Palette</label>
-                <button type="button" class="text-btn subtle-btn" id="use-palette-bg-btn">Apply</button>
-              </div>
-              <div class="palette-strip" id="palette-strip" aria-label="Auto-extracted colors from active design"></div>
-            </div>
-
-            <div class="control-block color-custom-row">
-              <label class="control-label" for="custom-bg-color">Custom Tone</label>
-              <div class="color-picker-wrap">
-                <input type="color" id="custom-bg-color" value="#e9e3d8" />
-                <span class="mono-val" id="custom-bg-hex">#E9E3D8</span>
-              </div>
-            </div>
-
-            <div class="control-block">
-              <label class="control-label">Shadow Overlay</label>
-              <div class="segmented seg-wrap" id="gobo-switcher" role="group" aria-label="Lighting shadow overlay">
-                <button type="button" class="seg-btn active" data-gobo="none">Clean</button>
-                <button type="button" class="seg-btn" data-gobo="window">Window</button>
-                <button type="button" class="seg-btn" data-gobo="foliage">Leaf</button>
-                <button type="button" class="seg-btn" data-gobo="spotlight">Spot</button>
-              </div>
-            </div>
-
-            <div class="control-grid-2">
               <div class="control-block">
                 <div class="control-row">
-                  <label class="control-label" for="slider-grain">Grain</label>
-                  <span class="control-val" id="val-grain">12%</span>
+                  <label class="control-label">Brand Colors</label>
+                  <button type="button" class="text-btn subtle-btn" id="use-palette-bg-btn">Use Gradient</button>
                 </div>
-                <input type="range" id="slider-grain" class="studio-slider" min="0" max="60" value="12" />
+                <div class="palette-strip" id="palette-strip" aria-label="Auto-extracted colors"></div>
               </div>
+
               <div class="control-block">
                 <div class="control-row">
-                  <label class="control-label" for="slider-vignette">Vignette</label>
-                  <span class="control-val" id="val-vignette">18%</span>
+                  <label class="control-label">Custom Colors</label>
+                  <label class="mini-check">
+                    <input type="checkbox" id="toggle-custom-gradient" />
+                    <span>2-Color</span>
+                  </label>
                 </div>
-                <input type="range" id="slider-vignette" class="studio-slider" min="0" max="80" value="18" />
+                <div class="color-duo-row">
+                  <div class="color-picker-wrap">
+                    <input type="color" id="custom-bg-color" value="#e9e3d8" />
+                    <span class="mono-val" id="custom-bg-hex">#E9E3D8</span>
+                  </div>
+                  <div class="color-picker-wrap" id="custom-bg-color2-wrap" hidden>
+                    <input type="color" id="custom-bg-color2" value="#c8b8a6" />
+                    <span class="mono-val" id="custom-bg-hex2">#C8B8A6</span>
+                  </div>
+                </div>
+              </div>
+
+              <div class="control-block">
+                <label class="control-label">Pattern</label>
+                <div class="segmented seg-wrap" id="pattern-switcher" role="group" aria-label="Background pattern">
+                  <button type="button" class="seg-btn active" data-pattern="none">None</button>
+                  <button type="button" class="seg-btn" data-pattern="dots">Dots</button>
+                  <button type="button" class="seg-btn" data-pattern="grid">Lines</button>
+                </div>
+              </div>
+
+              <div class="control-block">
+                <label class="control-label">Light Shadow</label>
+                <div class="segmented seg-wrap" id="gobo-switcher" role="group" aria-label="Lighting shadow overlay">
+                  <button type="button" class="seg-btn active" data-gobo="none">Clean</button>
+                  <button type="button" class="seg-btn" data-gobo="window">Window</button>
+                  <button type="button" class="seg-btn" data-gobo="foliage">Leaf</button>
+                  <button type="button" class="seg-btn" data-gobo="spotlight">Spot</button>
+                </div>
+              </div>
+
+              <div class="control-grid-2">
+                <div class="control-block">
+                  <div class="control-row">
+                    <label class="control-label" for="slider-grain">Grain</label>
+                    <span class="control-val" id="val-grain">12%</span>
+                  </div>
+                  <input type="range" id="slider-grain" class="studio-slider" min="0" max="60" value="12" />
+                </div>
+                <div class="control-block">
+                  <div class="control-row">
+                    <label class="control-label" for="slider-vignette">Vignette</label>
+                    <span class="control-val" id="val-vignette">18%</span>
+                  </div>
+                  <input type="range" id="slider-vignette" class="studio-slider" min="0" max="80" value="18" />
+                </div>
               </div>
             </div>
-          </section>
+          </details>
 
-          <!-- Portfolio Presentation Overlay -->
-          <section class="panel-section">
-            <div class="section-header">
-              <h2 class="section-title">Portfolio Caption</h2>
-              <label class="toggle-switch" aria-label="Show portfolio caption overlay">
+          <!-- 7. Header / Footer Caption -->
+          <details class="inspector-group">
+            <summary class="group-summary">
+              <span class="section-title">Caption Text</span>
+              <label class="toggle-switch" aria-label="Show page caption overlay" onclick="event.stopPropagation()">
                 <input type="checkbox" id="toggle-caption" />
                 <span class="toggle-track"></span>
               </label>
-            </div>
-
-            <div class="caption-controls" id="caption-controls">
+            </summary>
+            <div class="group-body caption-controls" id="caption-controls">
               <div class="control-block">
                 <label class="control-label">Style</label>
                 <div class="segmented" id="caption-style-switcher" role="group" aria-label="Caption layout style">
@@ -407,7 +618,7 @@
               </div>
 
               <div class="control-block">
-                <label class="control-label" for="caption-subtitle">Discipline / Role</label>
+                <label class="control-label" for="caption-subtitle">Subtitle</label>
                 <input type="text" id="caption-subtitle" class="studio-input" value="Architecture Studio Website" />
               </div>
 
@@ -417,7 +628,7 @@
                   <input type="text" id="caption-year" class="studio-input" value="2026" />
                 </div>
                 <div class="control-block toggle-inline">
-                  <label class="control-label" for="toggle-palette-chips">Color Chips</label>
+                  <label class="control-label" for="toggle-palette-chips">Colors</label>
                   <label class="toggle-switch" aria-label="Include palette color chips">
                     <input type="checkbox" id="toggle-palette-chips" checked />
                     <span class="toggle-track"></span>
@@ -425,7 +636,7 @@
                 </div>
               </div>
             </div>
-          </section>
+          </details>
         </div>
       </aside>
     </main>
@@ -460,7 +671,8 @@
         <span class="mono-meta" id="pack-status">4 coordinated slides · 1920 × 1080 PNG</span>
         <div class="modal-actions">
           <button type="button" class="ghost-btn" id="pack-cancel-btn">Cancel</button>
-          <button type="button" class="primary-btn" id="pack-download-btn">Download All Assets</button>
+          <button type="button" class="secondary-btn" id="pack-pdf-btn">Save as PDF</button>
+          <button type="button" class="primary-btn" id="pack-download-btn">Download PNGs</button>
         </div>
       </div>
     </div>
@@ -468,6 +680,7 @@
 
   <script src="js/palette.js"></script>
   <script src="js/analyzer.js"></script>
+  <script src="js/pdf.js"></script>
   <script src="js/samples.js"></script>
   <script src="js/templates.js"></script>
   <script src="js/renderer.js"></script>
