@@ -1,5 +1,6 @@
 /* ============================================================================
-   STAGE — Studio Controller: Multi-Page, Multi-Element Board, PDF & Analyzer
+   STAGE — Studio Controller v4
+   Canva-Style Stacked Pages · Undo/Redo · Auto-Save · Ratio Lock · Full Editor
    ============================================================================ */
 
 (() => {
@@ -9,8 +10,34 @@
   const PDF = window.StagePDF;
   const Renderer = window.StageRenderer;
 
-  const DEFAULT_SLOT_MEDIA = () => ({ fit: 'cover', zoom: 100, panX: 0, panY: 0 });
+  const AUTOSAVE_KEY = 'stage_studio_autosave_v1';
+  const MAX_HISTORY = 35;
   const ALL_SLOT_KEYS = ['main', 'secondary', 'tertiary', 'quaternary', 'slot5', 'slot6'];
+
+  const DEFAULT_SLOT_MEDIA = () => ({
+    fit: 'cover',
+    zoom: 100,
+    panX: 0,
+    panY: 0,
+    rotate: 0,
+    flipH: false,
+    flipV: false,
+    brightness: 100,
+    contrast: 100,
+    saturation: 100,
+    blur: 0,
+  });
+
+  function getRatioSpec(pageState) {
+    if (pageState.ratio === 'custom' && pageState.customWidth && pageState.customHeight) {
+      return {
+        width: Math.max(200, Math.min(4096, Math.round(Number(pageState.customWidth)))),
+        height: Math.max(200, Math.min(4096, Math.round(Number(pageState.customHeight)))),
+        label: `Custom (${pageState.customWidth}×${pageState.customHeight})`,
+      };
+    }
+    return RATIOS[pageState.ratio] || RATIOS['16:9'];
+  }
 
   function defaultBoardElements() {
     return [
@@ -21,22 +48,33 @@
   }
 
   function createPageSnapshot(overrides = {}) {
+    const slotMedia = {};
+    ALL_SLOT_KEYS.forEach((k) => {
+      slotMedia[k] = { ...DEFAULT_SLOT_MEDIA(), ...(overrides.slotMedia?.[k] || {}) };
+    });
     return {
-      id: `page-${Date.now()}-${Math.floor(Math.random() * 999)}`,
+      id: overrides.id || `page-${Date.now()}-${Math.floor(Math.random() * 9999)}`,
       name: overrides.name || 'Page 1',
       ratio: overrides.ratio || '16:9',
+      customWidth: overrides.customWidth || 1600,
+      customHeight: overrides.customHeight || 1200,
       templateId: overrides.templateId || 'macbook',
       activeSlot: overrides.activeSlot || 'main',
+      deviceStyle: overrides.deviceStyle || (overrides.templateId === 'ig-post' ? 'card' : 'phone'),
       finish: overrides.finish || 'obsidian',
       backdrop: overrides.backdrop || 'plaster',
       customBgColor: overrides.customBgColor || '#e9e3d8',
       customBgColor2: overrides.customBgColor2 || '#c8b8a6',
       customBgGradient: Boolean(overrides.customBgGradient),
+      gradientType: overrides.gradientType || 'linear',
+      gradientAngle: overrides.gradientAngle ?? 135,
       bgPattern: overrides.bgPattern || 'none',
       browserUrl: overrides.browserUrl || 'atelierkova.studio',
       scale: overrides.scale ?? 100,
       angle: overrides.angle ?? 0,
       shadow: overrides.shadow ?? 68,
+      shadowStyle: overrides.shadowStyle || 'ambient',
+      shadowColor: overrides.shadowColor || '#0a0908',
       radius: overrides.radius ?? 16,
       gobo: overrides.gobo || 'none',
       grain: overrides.grain ?? 12,
@@ -46,10 +84,15 @@
       gridGap: overrides.gridGap ?? 22,
       gridPadding: overrides.gridPadding ?? 8,
       borderWidth: overrides.borderWidth ?? 0,
-      borderColor: overrides.borderColor || 'rgba(255,255,255,0.2)',
+      borderColor: overrides.borderColor || '#ffffff',
       showGridNumbers: Boolean(overrides.showGridNumbers),
+      slotFrames: overrides.slotFrames ? { ...overrides.slotFrames } : {},
+      slotMeta: overrides.slotMeta ? JSON.parse(JSON.stringify(overrides.slotMeta)) : {},
       showCaption: Boolean(overrides.showCaption),
       captionStyle: overrides.captionStyle || 'editorial',
+      captionPos: overrides.captionPos || 'bottom',
+      captionFont: overrides.captionFont || 'serif',
+      captionColor: overrides.captionColor || '',
       captionTitle: overrides.captionTitle || 'Atelier Kova',
       captionSubtitle: overrides.captionSubtitle || 'Architecture Studio Website',
       captionYear: overrides.captionYear || '2026',
@@ -63,20 +106,13 @@
         slot5: 'sample-brand-back',
         slot6: 'sample-poster',
       },
-      slotMedia: overrides.slotMedia ? JSON.parse(JSON.stringify(overrides.slotMedia)) : {
-        main: DEFAULT_SLOT_MEDIA(),
-        secondary: DEFAULT_SLOT_MEDIA(),
-        tertiary: DEFAULT_SLOT_MEDIA(),
-        quaternary: DEFAULT_SLOT_MEDIA(),
-        slot5: DEFAULT_SLOT_MEDIA(),
-        slot6: DEFAULT_SLOT_MEDIA(),
-      },
+      slotMedia,
       elements: overrides.elements ? JSON.parse(JSON.stringify(overrides.elements)) : defaultBoardElements(),
       selectedElementId: overrides.selectedElementId || 'el-1',
     };
   }
 
-  // Global app state + pages array
+  // Global App State
   let pages = [createPageSnapshot({ name: 'Page 1' })];
   let activePageIndex = 0;
   let state = pages[0];
@@ -92,24 +128,34 @@
   const backdropImages = {};
   let customBackdropImg = null;
   let userCaptionEdited = false;
-  let rafId = null;
-  let pendingDraft = false;
-  let settleTimer = null;
+
+  // Per-page DOM map for Canva-style stacked pages
+  const pageNodes = new Map(); // page.id -> { card, canvas, frame, headerTitle, headerDim, upBtn, downBtn, delBtn, dropOverlay, dropSlotName }
+
+  // Rendering & interaction state
+  const rafByPage = new Map();
+  const pendingDraftByPage = new Map();
+  const settleTimerByPage = new Map();
   let toastTimer = null;
   let dragState = null;
-  let hoveredSlot = null;
+  let hoveredState = null; // { pageIndex, slotId }
   let popoverOpen = false;
+  let popoverAnchor = null; // { pageIndex, clientX, clientY }
   let uploadTargetSlot = null;
+
+  // Undo / Redo + Auto-Save
+  let undoStack = [];
+  let redoStack = [];
+  let historyTimer = null;
+  let autosaveTimer = null;
+  let isRestoringHistory = false;
 
   const $ = (sel) => document.querySelector(sel);
   const $$ = (sel) => Array.from(document.querySelectorAll(sel));
 
   const els = {
-    canvas: $('#preview-canvas'),
-    canvasFrame: $('#canvas-frame'),
+    pagesStack: $('#pages-stack'),
     stageViewport: $('#stage-viewport'),
-    stageDropOverlay: $('#stage-drop-overlay'),
-    dropSlotName: $('#drop-slot-name'),
     hoverTip: $('#block-hover-tip'),
     popover: $('#block-popover'),
     popoverTitle: $('#popover-slot-title'),
@@ -119,7 +165,6 @@
     templateList: $('#template-list'),
     templateCount: $('#template-count'),
     slotStrip: $('#slot-strip'),
-    pagesList: $('#pages-list'),
     finishSwatches: $('#finish-swatches'),
     backdropGrid: $('#backdrop-grid'),
     paletteStrip: $('#palette-strip'),
@@ -132,7 +177,196 @@
     packModal: $('#pack-modal'),
     packPreviewGrid: $('#pack-preview-grid'),
     packStatus: $('#pack-status'),
+    undoBtn: $('#undo-btn'),
+    redoBtn: $('#redo-btn'),
+    autosaveHint: $('#autosave-hint'),
   };
+
+  // ==========================================================================
+  // Undo / Redo & Auto-Save
+  // ==========================================================================
+
+  function captureSnapshot() {
+    return JSON.stringify({
+      pages,
+      activePageIndex,
+      projectTitle,
+    });
+  }
+
+  function syncUndoRedoButtons() {
+    els.undoBtn.disabled = undoStack.length <= 1;
+    els.redoBtn.disabled = redoStack.length === 0;
+  }
+
+  function pushHistory(immediate = false) {
+    if (isRestoringHistory) return;
+    const commit = () => {
+      const snap = captureSnapshot();
+      if (undoStack[undoStack.length - 1] !== snap) {
+        undoStack.push(snap);
+        if (undoStack.length > MAX_HISTORY) undoStack.shift();
+        redoStack = [];
+        syncUndoRedoButtons();
+      }
+      scheduleAutosave();
+    };
+    if (immediate) {
+      clearTimeout(historyTimer);
+      commit();
+    } else {
+      clearTimeout(historyTimer);
+      historyTimer = setTimeout(commit, 280);
+    }
+  }
+
+  function restoreFromSnapshot(raw) {
+    if (!raw) return;
+    isRestoringHistory = true;
+    try {
+      const parsed = JSON.parse(raw);
+      if (!Array.isArray(parsed.pages) || !parsed.pages.length) return;
+      pages = parsed.pages.map((p) => createPageSnapshot(p));
+      activePageIndex = Math.max(0, Math.min(pages.length - 1, parsed.activePageIndex || 0));
+      state = pages[activePageIndex];
+      if (parsed.projectTitle) {
+        projectTitle = parsed.projectTitle;
+        $('#project-title-input').value = projectTitle;
+      }
+      closeBlockPopover(true);
+      rebuildPagesDOM();
+      syncAllUI();
+      renderAllPages(false);
+      syncUndoRedoButtons();
+      scheduleAutosave();
+    } finally {
+      isRestoringHistory = false;
+    }
+  }
+
+  function undo() {
+    if (undoStack.length <= 1) return;
+    const current = undoStack.pop();
+    redoStack.push(current);
+    restoreFromSnapshot(undoStack[undoStack.length - 1]);
+    showToast('Undid last change');
+  }
+
+  function redo() {
+    if (!redoStack.length) return;
+    const next = redoStack.pop();
+    undoStack.push(next);
+    restoreFromSnapshot(next);
+    showToast('Redid change');
+  }
+
+  function scheduleAutosave() {
+    clearTimeout(autosaveTimer);
+    autosaveTimer = setTimeout(() => {
+      try {
+        const lightAssets = assets.filter((a) => !a.isSample && (a.src || '').length < 350000).slice(0, 6);
+        const payload = JSON.stringify({
+          v: 4,
+          projectTitle,
+          appTheme,
+          activePageIndex,
+          pages,
+          userAssets: lightAssets,
+        });
+        localStorage.setItem(AUTOSAVE_KEY, payload);
+        if (els.autosaveHint) els.autosaveHint.textContent = 'Saved';
+      } catch {
+        if (els.autosaveHint) els.autosaveHint.textContent = 'Memory full';
+      }
+    }, 550);
+  }
+
+  function tryLoadAutosave() {
+    try {
+      const raw = localStorage.getItem(AUTOSAVE_KEY);
+      if (!raw) return false;
+      const data = JSON.parse(raw);
+      if (!data?.pages?.length) return false;
+      if (Array.isArray(data.userAssets)) {
+        data.userAssets.forEach((a) => {
+          if (a?.id && a?.src && !assets.some((ex) => ex.id === a.id)) assets.unshift(a);
+        });
+      }
+      pages = data.pages.map((p) => createPageSnapshot(p));
+      activePageIndex = Math.max(0, Math.min(pages.length - 1, data.activePageIndex || 0));
+      state = pages[activePageIndex];
+      if (data.projectTitle) {
+        projectTitle = data.projectTitle;
+        $('#project-title-input').value = projectTitle;
+      }
+      if (data.appTheme === 'light' || data.appTheme === 'dark') {
+        appTheme = data.appTheme;
+        document.documentElement.setAttribute('data-theme', appTheme);
+      }
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  function saveProjectFile() {
+    const payload = {
+      app: 'STAGE',
+      version: 4,
+      exportedAt: new Date().toISOString(),
+      projectTitle,
+      appTheme,
+      activePageIndex,
+      pages,
+      userAssets: assets.filter((a) => !a.isSample),
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+    triggerDownload(blob, `${sanitizeFilename(projectTitle)}.stage.json`);
+    showToast('Saved .stage.json project');
+  }
+
+  function loadProjectFile(file) {
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = async (ev) => {
+      try {
+        const data = JSON.parse(String(ev.target.result));
+        if (!Array.isArray(data.pages) || !data.pages.length) {
+          showToast('Invalid project file');
+          return;
+        }
+        if (Array.isArray(data.userAssets)) {
+          const loads = [];
+          data.userAssets.forEach((a) => {
+            if (a?.id && a?.src && !assets.some((ex) => ex.id === a.id)) {
+              assets.unshift(a);
+              loads.push(loadImage(a.src));
+            }
+          });
+          await Promise.all(loads);
+        }
+        pages = data.pages.map((p) => createPageSnapshot(p));
+        activePageIndex = Math.max(0, Math.min(pages.length - 1, data.activePageIndex || 0));
+        state = pages[activePageIndex];
+        if (data.projectTitle) {
+          projectTitle = data.projectTitle;
+          $('#project-title-input').value = projectTitle;
+        }
+        if (data.appTheme) {
+          appTheme = data.appTheme;
+          document.documentElement.setAttribute('data-theme', appTheme);
+        }
+        rebuildPagesDOM();
+        syncAllUI();
+        renderAllPages(false);
+        pushHistory(true);
+        showToast(`Opened ${pages.length}-page project`);
+      } catch {
+        showToast('Could not read project file');
+      }
+    };
+    reader.readAsText(file);
+  }
 
   // ==========================================================================
   // Helpers
@@ -191,6 +425,26 @@
     return (state.elements || []).find((el) => el.id === state.selectedElementId) || null;
   }
 
+  function isIGSceneOrCell(pState = state, slotId = pState.activeSlot) {
+    if (['ig-post', 'ig-story', 'ig-carousel'].includes(pState.templateId)) return true;
+    const tpl = getTemplate(pState.templateId);
+    if (tpl.isMulti) {
+      const cellFrame = pState.slotFrames?.[slotId] || pState.gridFrame || 'card';
+      return cellFrame === 'ig-post';
+    }
+    return false;
+  }
+
+  function supportsDeviceStyle(pState = state) {
+    if (['ig-story', 'ig-post', 'iphone', 'dual-phone'].includes(pState.templateId)) return true;
+    const tpl = getTemplate(pState.templateId);
+    if (tpl.isMulti) {
+      if (pState.gridFrame === 'phone') return true;
+      return Object.values(pState.slotFrames || {}).includes('phone');
+    }
+    return false;
+  }
+
   function refreshPaletteFromActiveSlot() {
     const selEl = getSelectedElement();
     const asset = selEl && selEl.type === 'image'
@@ -212,7 +466,7 @@
     renderAnalysisCard();
   }
 
-  function showToast(msg, duration = 2300) {
+  function showToast(msg, duration = 2200) {
     els.toast.textContent = msg;
     els.toast.hidden = false;
     clearTimeout(toastTimer);
@@ -236,67 +490,367 @@
     setTimeout(() => URL.revokeObjectURL(url), 1800);
   }
 
-  // ==========================================================================
-  // Preview Sizing & Fast Draft/Settle Render Loop
-  // ==========================================================================
-
-  function fitCanvasFrame() {
-    const ratio = RATIOS[state.ratio] || RATIOS['16:9'];
-    const rect = els.stageViewport.getBoundingClientRect();
-    const padW = 60;
-    const padH = state.templateId === 'free-board' ? 68 : 34;
-    const availW = Math.max(180, rect.width - padW);
-    const availH = Math.max(150, rect.height - padH);
-    const aspect = ratio.width / ratio.height;
-
-    let displayW = availW;
-    let displayH = displayW / aspect;
-    if (displayH > availH) {
-      displayH = availH;
-      displayW = displayH * aspect;
-    }
-
-    els.canvasFrame.style.width = `${Math.floor(displayW)}px`;
-    els.canvasFrame.style.height = `${Math.floor(displayH)}px`;
+  function getSlotLabel(slotId, pState = state) {
+    const tpl = getTemplate(pState.templateId);
+    const obj = tpl.slots.find((s) => s.id === slotId);
+    return obj ? obj.label : slotId;
   }
 
-  function getPreviewScale(isDraft) {
-    const ratio = RATIOS[state.ratio] || RATIOS['16:9'];
-    const maxDim = Math.max(ratio.width, ratio.height);
-    const dispW = parseFloat(els.canvasFrame.style.width) || 720;
-    const dispH = parseFloat(els.canvasFrame.style.height) || 480;
+  // ==========================================================================
+  // Canva-Style Vertical Stacked Pages DOM & Sizing
+  // ==========================================================================
+
+  function computeDisplaySize(pageState) {
+    const ratio = getRatioSpec(pageState);
+    const rect = els.stageViewport.getBoundingClientRect();
+    const maxW = Math.max(240, Math.min(840, (rect.width || 760) - 72));
+    const maxH = Math.max(220, Math.min(540, (rect.height || 620) - 108));
+    const aspect = ratio.width / ratio.height;
+
+    let displayW = maxW;
+    let displayH = displayW / aspect;
+    if (displayH > maxH) {
+      displayH = maxH;
+      displayW = displayH * aspect;
+    }
+    return { w: Math.floor(displayW), h: Math.floor(displayH), ratio };
+  }
+
+  function getPreviewScaleForPage(pageState, dispW, dispH, isDraft) {
+    const r = getRatioSpec(pageState);
+    const maxDim = Math.max(r.width, r.height);
     const dispMax = Math.max(dispW, dispH);
     const dpr = Math.min(1.5, window.devicePixelRatio || 1);
     const targetMax = isDraft
-      ? Math.min(820, Math.max(640, Math.round(dispMax)))
-      : Math.min(1180, Math.max(820, Math.round(dispMax * dpr)));
+      ? Math.min(780, Math.max(580, Math.round(dispMax)))
+      : Math.min(1120, Math.max(780, Math.round(dispMax * dpr)));
     return Math.min(1, targetMax / maxDim);
   }
 
-  function scheduleRender(isDraft = false) {
-    if (isDraft) {
-      pendingDraft = true;
-      clearTimeout(settleTimer);
-      settleTimer = setTimeout(() => {
-        pendingDraft = false;
-        scheduleRender(false);
-      }, 140);
-    }
-    if (rafId) return;
-    rafId = requestAnimationFrame(() => {
-      rafId = null;
-      const draft = pendingDraft;
-      pendingDraft = false;
-      Renderer.render(els.canvas, state, getResolvedImages(), {
-        scale: getPreviewScale(draft),
-        isExport: false,
-        isDraft: draft,
-        recordHits: true,
-        hoveredSlot,
-        selectedSlot: popoverOpen ? state.activeSlot : null,
-      });
+  function updatePageCardChrome(idx) {
+    const p = pages[idx];
+    if (!p) return;
+    const node = pageNodes.get(p.id);
+    if (!node) return;
+    const tpl = getTemplate(p.templateId);
+    const { w, h, ratio } = computeDisplaySize(p);
+    node.card.classList.toggle('active', idx === activePageIndex);
+    node.frame.style.width = `${w}px`;
+    node.frame.style.height = `${h}px`;
+    node.headerTitle.textContent = `Page ${idx + 1} · ${tpl.name}`;
+    node.headerDim.textContent = `${ratio.width} × ${ratio.height}`;
+    node.upBtn.disabled = idx === 0;
+    node.downBtn.disabled = idx === pages.length - 1;
+    node.delBtn.disabled = pages.length <= 1;
+    node.canvas.style.cursor = p.templateId === 'free-board' ? 'grab' : 'default';
+  }
+
+  function updateAllPageChrome() {
+    pages.forEach((_, idx) => updatePageCardChrome(idx));
+    $('#page-count-badge').textContent = `Page ${activePageIndex + 1} / ${pages.length}`;
+    $('#export-pdf-label').textContent = pages.length > 1 ? `PDF (${pages.length})` : 'PDF';
+  }
+
+  function renderPageAtIndex(idx, isDraft = false) {
+    const p = pages[idx];
+    if (!p) return;
+    const node = pageNodes.get(p.id);
+    if (!node) return;
+    const { w, h } = computeDisplaySize(p);
+    const isActive = idx === activePageIndex;
+    const hov = hoveredState && hoveredState.pageIndex === idx ? hoveredState.slotId : null;
+    const sel = popoverOpen && isActive ? p.activeSlot : null;
+
+    Renderer.render(node.canvas, p, getResolvedImages(p), {
+      scale: getPreviewScaleForPage(p, w, h, isDraft),
+      isExport: false,
+      isDraft,
+      recordHits: true,
+      hoveredSlot: hov,
+      selectedSlot: sel,
     });
   }
+
+  function scheduleRenderPage(idx, isDraft = false) {
+    const p = pages[idx];
+    if (!p) return;
+    const pid = p.id;
+    if (isDraft) {
+      pendingDraftByPage.set(pid, true);
+      clearTimeout(settleTimerByPage.get(pid));
+      settleTimerByPage.set(pid, setTimeout(() => {
+        pendingDraftByPage.set(pid, false);
+        scheduleRenderPage(idx, false);
+      }, 140));
+    }
+    if (rafByPage.get(pid)) return;
+    rafByPage.set(pid, requestAnimationFrame(() => {
+      rafByPage.delete(pid);
+      const draft = Boolean(pendingDraftByPage.get(pid));
+      pendingDraftByPage.set(pid, false);
+      const currentIdx = pages.findIndex((pg) => pg.id === pid);
+      if (currentIdx !== -1) renderPageAtIndex(currentIdx, draft);
+    }));
+  }
+
+  function scheduleRender(isDraft = false) {
+    scheduleRenderPage(activePageIndex, isDraft);
+    updatePageCardChrome(activePageIndex);
+    pushHistory(false);
+  }
+
+  function renderAllPages(isDraft = false) {
+    updateAllPageChrome();
+    pages.forEach((_, idx) => renderPageAtIndex(idx, isDraft));
+  }
+
+  function createPageNode(page, idx) {
+    const card = document.createElement('article');
+    card.className = 'page-card';
+    card.dataset.pageId = page.id;
+
+    const header = document.createElement('div');
+    header.className = 'page-header';
+
+    const left = document.createElement('div');
+    left.className = 'page-header-left';
+    const dot = document.createElement('span');
+    dot.className = 'page-active-dot';
+    const titleWrap = document.createElement('span');
+    titleWrap.className = 'page-title-badge';
+    const titleText = document.createElement('span');
+    titleWrap.appendChild(dot);
+    titleWrap.appendChild(titleText);
+    const dimPill = document.createElement('span');
+    dimPill.className = 'page-dim-pill';
+    left.appendChild(titleWrap);
+    left.appendChild(dimPill);
+    left.addEventListener('click', () => {
+      const i = pages.findIndex((pg) => pg.id === page.id);
+      if (i !== -1 && i !== activePageIndex) setActivePage(i);
+    });
+
+    const actions = document.createElement('div');
+    actions.className = 'page-header-actions';
+
+    const upBtn = document.createElement('button');
+    upBtn.type = 'button';
+    upBtn.className = 'page-tool-btn';
+    upBtn.textContent = '↑';
+    upBtn.title = 'Move page up';
+    upBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const i = pages.findIndex((pg) => pg.id === page.id);
+      movePage(i, -1);
+    });
+
+    const downBtn = document.createElement('button');
+    downBtn.type = 'button';
+    downBtn.className = 'page-tool-btn';
+    downBtn.textContent = '↓';
+    downBtn.title = 'Move page down';
+    downBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const i = pages.findIndex((pg) => pg.id === page.id);
+      movePage(i, 1);
+    });
+
+    const dupBtn = document.createElement('button');
+    dupBtn.type = 'button';
+    dupBtn.className = 'page-tool-btn';
+    dupBtn.textContent = 'Duplicate';
+    dupBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const i = pages.findIndex((pg) => pg.id === page.id);
+      duplicatePageAt(i);
+    });
+
+    const delBtn = document.createElement('button');
+    delBtn.type = 'button';
+    delBtn.className = 'page-tool-btn danger-hover';
+    delBtn.textContent = 'Delete';
+    delBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const i = pages.findIndex((pg) => pg.id === page.id);
+      deletePageAt(i);
+    });
+
+    actions.appendChild(upBtn);
+    actions.appendChild(downBtn);
+    actions.appendChild(dupBtn);
+    actions.appendChild(delBtn);
+
+    header.appendChild(left);
+    header.appendChild(actions);
+
+    const frame = document.createElement('div');
+    frame.className = 'canvas-frame';
+
+    const canvas = document.createElement('canvas');
+    canvas.className = 'page-canvas';
+
+    const dropOverlay = document.createElement('div');
+    dropOverlay.className = 'stage-drop-overlay';
+    dropOverlay.hidden = true;
+    const dropPill = document.createElement('div');
+    dropPill.className = 'stage-drop-pill';
+    dropPill.innerHTML = 'Drop to place on <strong>this page</strong>';
+    dropOverlay.appendChild(dropPill);
+
+    frame.appendChild(canvas);
+    frame.appendChild(dropOverlay);
+
+    // Drag-and-drop directly onto any page card
+    let dropDepth = 0;
+    frame.addEventListener('dragenter', (e) => {
+      e.preventDefault();
+      dropDepth++;
+      dropOverlay.hidden = false;
+    });
+    frame.addEventListener('dragover', (e) => e.preventDefault());
+    frame.addEventListener('dragleave', () => {
+      dropDepth = Math.max(0, dropDepth - 1);
+      if (dropDepth === 0) dropOverlay.hidden = true;
+    });
+    frame.addEventListener('drop', (e) => {
+      e.preventDefault();
+      dropDepth = 0;
+      dropOverlay.hidden = true;
+      const i = pages.findIndex((pg) => pg.id === page.id);
+      if (i !== -1 && i !== activePageIndex) setActivePage(i);
+      handleUploadedFiles(e.dataTransfer.files, state.activeSlot);
+    });
+
+    bindCanvasPointerEvents(canvas, page.id);
+
+    card.appendChild(header);
+    card.appendChild(frame);
+
+    return {
+      card, frame, canvas,
+      headerTitle: titleText,
+      headerDim: dimPill,
+      upBtn, downBtn, delBtn,
+      dropOverlay,
+    };
+  }
+
+  function rebuildPagesDOM() {
+    pageNodes.clear();
+    els.pagesStack.innerHTML = '';
+    pages.forEach((p, idx) => {
+      const node = createPageNode(p, idx);
+      pageNodes.set(p.id, node);
+      els.pagesStack.appendChild(node.card);
+    });
+    updateAllPageChrome();
+  }
+
+  function setActivePage(idx, opts = {}) {
+    if (idx < 0 || idx >= pages.length) return;
+    const prevIdx = activePageIndex;
+    if (prevIdx !== idx && popoverOpen && !opts.keepPopover) {
+      closeBlockPopover(true);
+    }
+    activePageIndex = idx;
+    state = pages[activePageIndex];
+    syncAllUI();
+    if (prevIdx !== idx) {
+      renderPageAtIndex(prevIdx, false);
+    }
+    renderPageAtIndex(activePageIndex, false);
+    if (opts.scrollTo) {
+      const node = pageNodes.get(state.id);
+      node?.card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+  }
+
+  function addPage(starterTemplateId = null) {
+    const nextNum = pages.length + 1;
+    const tplCycle = ['grid-4up', 'ig-carousel', 'ig-story', 'free-board', 'brand-sheet'];
+    const tplId = starterTemplateId || tplCycle[(nextNum - 2) % tplCycle.length];
+    const tpl = getTemplate(tplId);
+    // Respect current page's chosen ratio (never unexpectedly change size)
+    const newPage = createPageSnapshot({
+      name: `Page ${nextNum}`,
+      templateId: tpl.id,
+      ratio: state.ratio,
+      customWidth: state.customWidth,
+      customHeight: state.customHeight,
+      deviceStyle: tpl.id === 'ig-post' ? 'card' : 'phone',
+      finish: state.finish,
+      backdrop: state.backdrop,
+      customBgColor: state.customBgColor,
+      customBgColor2: state.customBgColor2,
+      customBgGradient: state.customBgGradient,
+      gradientType: state.gradientType,
+      gradientAngle: state.gradientAngle,
+      bgPattern: state.bgPattern,
+      gobo: state.gobo,
+      shadowStyle: state.shadowStyle,
+      shadowColor: state.shadowColor,
+      palette: state.palette,
+      captionTitle: state.captionTitle,
+      captionSubtitle: state.captionSubtitle,
+    });
+    pages.push(newPage);
+    const idx = pages.length - 1;
+    const node = createPageNode(newPage, idx);
+    pageNodes.set(newPage.id, node);
+    els.pagesStack.appendChild(node.card);
+    setActivePage(idx, { scrollTo: true });
+    pushHistory(true);
+    showToast(`Added Page ${nextNum} · ${tpl.name}`);
+  }
+
+  function duplicatePageAt(idx) {
+    const src = pages[idx];
+    if (!src) return;
+    const copy = createPageSnapshot({
+      ...JSON.parse(JSON.stringify(src)),
+      id: `page-${Date.now()}-${Math.floor(Math.random() * 9999)}`,
+      name: `${src.name} Copy`,
+    });
+    pages.splice(idx + 1, 0, copy);
+    rebuildPagesDOM();
+    setActivePage(idx + 1, { scrollTo: true });
+    renderAllPages(false);
+    pushHistory(true);
+    showToast('Duplicated page');
+  }
+
+  function deletePageAt(idx) {
+    if (pages.length <= 1) return;
+    pages.splice(idx, 1);
+    const nextIdx = Math.min(idx, pages.length - 1);
+    activePageIndex = nextIdx;
+    state = pages[nextIdx];
+    closeBlockPopover(true);
+    rebuildPagesDOM();
+    syncAllUI();
+    renderAllPages(false);
+    pushHistory(true);
+    showToast('Deleted page');
+  }
+
+  function movePage(idx, delta) {
+    const target = idx + delta;
+    if (target < 0 || target >= pages.length) return;
+    const [moved] = pages.splice(idx, 1);
+    pages.splice(target, 0, moved);
+    activePageIndex = target;
+    state = pages[activePageIndex];
+    rebuildPagesDOM();
+    syncAllUI();
+    renderAllPages(false);
+    const node = pageNodes.get(state.id);
+    node?.card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    pushHistory(true);
+  }
+
+  // ==========================================================================
+  // Ratio & Inspector Sync
+  // ==========================================================================
 
   function syncRatioUI() {
     const core = ['16:9', '4:3', '1:1', '4:5', '9:16'];
@@ -305,102 +859,20 @@
       b.classList.toggle('active', b.dataset.ratio === state.ratio);
     });
     els.moreRatioBtn.classList.toggle('active', !isCore);
-    els.moreRatioLabel.textContent = isCore ? 'Sizes' : (RATIOS[state.ratio]?.label || state.ratio).split(' ')[0];
-    const r = RATIOS[state.ratio] || RATIOS['16:9'];
+    if (state.ratio === 'custom') {
+      els.moreRatioLabel.textContent = `${state.customWidth}×${state.customHeight}`;
+    } else {
+      els.moreRatioLabel.textContent = isCore ? 'Sizes' : (RATIOS[state.ratio]?.label || state.ratio).split(' ')[0];
+    }
+    const r = getRatioSpec(state);
+    $('#custom-w-input').value = state.customWidth || r.width;
+    $('#custom-h-input').value = state.customHeight || r.height;
     $('#canvas-dim-badge').textContent = `${r.width} × ${r.height}`;
     $('#meta-png-2x').textContent = `${r.width * 2}×${r.height * 2}`;
     $('#meta-png-3x').textContent = `${r.width * 3}×${r.height * 3}`;
     $('#meta-jpg-2x').textContent = `${r.width * 2}×${r.height * 2}`;
     $('#meta-webp-2x').textContent = `${r.width * 2}×${r.height * 2}`;
   }
-
-  // ==========================================================================
-  // Multi-Page Management
-  // ==========================================================================
-
-  function renderPagesBar() {
-    els.pagesList.innerHTML = '';
-    pages.forEach((p, idx) => {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = `page-pill${idx === activePageIndex ? ' active' : ''}`;
-      btn.innerHTML = `<span class="page-pill-num">${idx + 1}</span><span>${p.name}</span>`;
-      btn.title = `${p.name} (${getTemplate(p.templateId).name} · ${p.ratio})`;
-      btn.addEventListener('click', () => switchPage(idx));
-      els.pagesList.appendChild(btn);
-    });
-    $('#del-page-btn').disabled = pages.length <= 1;
-    $('#del-page-btn').style.opacity = pages.length <= 1 ? '0.4' : '1';
-    $('#export-pdf-label').textContent = pages.length > 1 ? `PDF (${pages.length})` : 'PDF';
-  }
-
-  function switchPage(idx) {
-    if (idx < 0 || idx >= pages.length) return;
-    popoverOpen = false;
-    els.popover.hidden = true;
-    hoveredSlot = null;
-    activePageIndex = idx;
-    state = pages[activePageIndex];
-    renderPagesBar();
-    syncRatioUI();
-    fitCanvasFrame();
-    renderTemplates();
-    renderSlots();
-    renderAssets();
-    renderFinishes();
-    renderBackdrops();
-    renderPaletteStrip();
-    syncInspectorControls();
-    renderAnalysisCard();
-    scheduleRender();
-  }
-
-  function addPage() {
-    const nextNum = pages.length + 1;
-    const tplCycle = ['grid-4up', 'brand-sheet', 'ig-post', 'free-board', 'macbook'];
-    const tplId = tplCycle[(nextNum - 2) % tplCycle.length];
-    const tpl = getTemplate(tplId);
-    const newPage = createPageSnapshot({
-      name: `Page ${nextNum}`,
-      templateId: tpl.id,
-      ratio: state.ratio,
-      finish: state.finish,
-      backdrop: state.backdrop,
-      customBgColor: state.customBgColor,
-      customBgColor2: state.customBgColor2,
-      customBgGradient: state.customBgGradient,
-      bgPattern: state.bgPattern,
-      gobo: state.gobo,
-      palette: state.palette,
-      captionTitle: state.captionTitle,
-      captionSubtitle: state.captionSubtitle,
-    });
-    pages.push(newPage);
-    switchPage(pages.length - 1);
-    showToast(`Added Page ${nextNum} (${tpl.name})`);
-  }
-
-  function duplicatePage() {
-    const copy = createPageSnapshot({
-      ...JSON.parse(JSON.stringify(state)),
-      name: `${state.name} Copy`,
-    });
-    pages.splice(activePageIndex + 1, 0, copy);
-    switchPage(activePageIndex + 1);
-    showToast('Duplicated current page');
-  }
-
-  function deletePage() {
-    if (pages.length <= 1) return;
-    pages.splice(activePageIndex, 1);
-    const nextIdx = Math.min(activePageIndex, pages.length - 1);
-    switchPage(nextIdx);
-    showToast('Deleted page');
-  }
-
-  // ==========================================================================
-  // UI Renderers
-  // ==========================================================================
 
   function renderStylePresets() {
     const grid = $('#style-preset-grid');
@@ -426,6 +898,7 @@
         renderBackdrops();
         syncInspectorControls();
         scheduleRender();
+        pushHistory(true);
         showToast(`Applied ${p.label}`);
       });
       grid.appendChild(btn);
@@ -559,115 +1032,6 @@
     });
   }
 
-  function getSlotLabel(slotId) {
-    const tpl = getTemplate(state.templateId);
-    const obj = tpl.slots.find((s) => s.id === slotId);
-    return obj ? obj.label : slotId;
-  }
-
-  function closeBlockPopover() {
-    if (!popoverOpen && els.popover.hidden) return;
-    popoverOpen = false;
-    els.popover.hidden = true;
-    scheduleRender();
-  }
-
-  function positionPopoverNear(clientX, clientY) {
-    const vpRect = els.stageViewport.getBoundingClientRect();
-    const popW = 248;
-    const popH = Math.min(340, els.popover.offsetHeight || 290);
-    let left = clientX - vpRect.left + 16;
-    let top = clientY - vpRect.top - popH * 0.3;
-
-    if (left + popW > vpRect.width - 12) {
-      left = clientX - vpRect.left - popW - 16;
-    }
-    left = Math.max(12, Math.min(vpRect.width - popW - 12, left));
-    top = Math.max(12, Math.min(vpRect.height - popH - 12, top));
-
-    els.popover.style.left = `${Math.round(left)}px`;
-    els.popover.style.top = `${Math.round(top)}px`;
-  }
-
-  function renderPopoverContents() {
-    const tpl = getTemplate(state.templateId);
-    const isBoard = Boolean(tpl.isBoard);
-    const selEl = isBoard ? getSelectedElement() : null;
-
-    if (isBoard && selEl) {
-      els.popoverTitle.textContent = selEl.type === 'text' ? 'Text Block' : selEl.type === 'palette' ? 'Palette Bar' : (selEl.frame || 'Card');
-      $('#popover-frame-section').hidden = selEl.type !== 'image';
-      $('#popover-board-actions').hidden = false;
-      $$('#popover-frame-switcher .seg-btn').forEach((b) => {
-        b.classList.toggle('active', b.dataset.pframe === (selEl.frame || 'card'));
-      });
-    } else {
-      els.popoverTitle.textContent = getSlotLabel(state.activeSlot);
-      $('#popover-frame-section').hidden = !tpl.isMulti;
-      $('#popover-board-actions').hidden = true;
-      if (tpl.isMulti) {
-        $$('#popover-frame-switcher .seg-btn').forEach((b) => {
-          b.classList.toggle('active', b.dataset.pframe === (state.gridFrame || 'card'));
-        });
-      }
-    }
-
-    // Populate swap image thumbnails inside popover
-    const activeAssetId = isBoard && selEl?.type === 'image' ? selEl.assetId : state.slots[state.activeSlot];
-    els.popoverAssetGrid.innerHTML = '';
-    const imgSection = els.popoverAssetGrid.parentElement;
-    if (isBoard && selEl && selEl.type !== 'image') {
-      imgSection.hidden = true;
-    } else {
-      imgSection.hidden = false;
-      assets.forEach((asset) => {
-        const b = document.createElement('button');
-        b.type = 'button';
-        b.className = `popover-thumb${asset.id === activeAssetId ? ' active' : ''}`;
-        b.title = asset.name;
-        const im = document.createElement('img');
-        im.src = asset.src;
-        im.alt = asset.name;
-        b.appendChild(im);
-        b.addEventListener('click', () => {
-          if (isBoard && selEl && selEl.type === 'image') {
-            selEl.assetId = asset.id;
-            loadImage(asset.src).then(() => {
-              refreshPaletteFromActiveSlot();
-              renderAssets();
-              renderPopoverContents();
-              scheduleRender();
-            });
-          } else {
-            assignAssetToSlot(asset.id, state.activeSlot);
-            setTimeout(() => renderPopoverContents(), 30);
-          }
-        });
-        els.popoverAssetGrid.appendChild(b);
-      });
-    }
-
-    // Sync Fit & Zoom inside popover
-    const media = isBoard && selEl
-      ? { fit: selEl.fit || 'cover', zoom: 100 }
-      : (state.slotMedia[state.activeSlot] || DEFAULT_SLOT_MEDIA());
-    $$('#popover-fit-switcher .seg-btn').forEach((b) => {
-      b.classList.toggle('active', b.dataset.pfit === media.fit);
-    });
-    const zoomRow = $('#popover-zoom-slider').parentElement;
-    zoomRow.hidden = isBoard;
-    $('#popover-zoom-slider').value = media.zoom;
-    $('#popover-zoom-val').textContent = `${media.zoom}%`;
-  }
-
-  function openBlockPopover(clientX, clientY) {
-    popoverOpen = true;
-    renderPopoverContents();
-    els.popover.hidden = false;
-    positionPopoverNear(clientX, clientY);
-    scheduleRender();
-  }
-
   function renderSlots() {
     const tpl = getTemplate(state.templateId);
     const isBoard = Boolean(tpl.isBoard);
@@ -686,30 +1050,32 @@
         : 'None';
       els.slotStrip.innerHTML = `
         <span class="canvas-hint-text">
-          <span>Click &amp; drag items · Double-click to edit</span>
+          <span>Drag items · Click to edit</span>
           <span class="canvas-hint-badge"><span class="popover-dot"></span>${label}</span>
         </span>
       `;
-      els.canvas.style.cursor = 'grab';
     } else {
-      els.canvas.style.cursor = 'default';
       if (!tpl.slots.some((s) => s.id === state.activeSlot)) {
         state.activeSlot = tpl.slots[0].id;
       }
       const currentSlotObj = tpl.slots.find((s) => s.id === state.activeSlot) || tpl.slots[0];
       els.slotStrip.innerHTML = `
         <span class="canvas-hint-text">
-          <span>Click any block on canvas to swap &amp; edit</span>
+          <span>Click any block to edit</span>
           <span class="canvas-hint-badge"><span class="popover-dot"></span>${currentSlotObj.label}</span>
         </span>
       `;
       $('#active-slot-label').textContent = currentSlotObj.label;
-      $('#drop-slot-name').textContent = currentSlotObj.label;
     }
 
     $('#active-template-badge').textContent = tpl.name;
     $('#browser-url-block').hidden = tpl.id !== 'browser';
     $('#guides-toggle-row').hidden = !tpl.supportsGuides;
+    $('#device-style-group').hidden = !supportsDeviceStyle(state);
+    $('#ig-meta-group').hidden = !isIGSceneOrCell(state, state.activeSlot);
+    if (isIGSceneOrCell(state, state.activeSlot)) {
+      $('#ig-slot-hint').textContent = getSlotLabel(state.activeSlot);
+    }
   }
 
   function renderFinishes() {
@@ -806,8 +1172,29 @@
     $('#val-el-border').textContent = String(el.borderWidth ?? 0);
   }
 
+  function getSlotMeta(slotId = state.activeSlot) {
+    if (!state.slotMeta) state.slotMeta = {};
+    if (!state.slotMeta[slotId]) state.slotMeta[slotId] = {};
+    return state.slotMeta[slotId];
+  }
+
+  function syncIGMetaControls() {
+    const showIG = isIGSceneOrCell(state, state.activeSlot);
+    $('#ig-meta-group').hidden = !showIG;
+    if (!showIG) return;
+    $('#ig-slot-hint').textContent = getSlotLabel(state.activeSlot);
+    const m = state.slotMeta?.[state.activeSlot] || {};
+    $('#ig-handle-input').value = m.handle || '';
+    $('#ig-likes-input').value = m.likes || '';
+    $('#ig-subtitle-input').value = m.subtitle || '';
+    $('#ig-caption-input').value = m.caption || '';
+    $('#ig-verified-toggle').checked = m.verified !== undefined ? Boolean(m.verified) : true;
+    const defaultLiked = state.templateId === 'ig-carousel' && state.activeSlot === 'secondary';
+    $('#ig-liked-toggle').checked = m.liked !== undefined ? Boolean(m.liked) : defaultLiked;
+  }
+
   function syncMediaControls() {
-    const media = state.slotMedia[state.activeSlot] || DEFAULT_SLOT_MEDIA();
+    const media = { ...DEFAULT_SLOT_MEDIA(), ...(state.slotMedia[state.activeSlot] || {}) };
     state.slotMedia[state.activeSlot] = media;
     $$('#fit-switcher .seg-btn').forEach((b) => b.classList.toggle('active', b.dataset.fit === media.fit));
     $('#toggle-guides').checked = state.showGuides;
@@ -817,6 +1204,16 @@
     $('#val-pan-x').textContent = String(media.panX);
     $('#slider-pan-y').value = media.panY;
     $('#val-pan-y').textContent = String(media.panY);
+    $('#slider-bright').value = media.brightness ?? 100;
+    $('#val-bright').textContent = `${media.brightness ?? 100}%`;
+    $('#slider-contrast').value = media.contrast ?? 100;
+    $('#val-contrast').textContent = `${media.contrast ?? 100}%`;
+    $('#slider-sat').value = media.saturation ?? 100;
+    $('#val-sat').textContent = `${media.saturation ?? 100}%`;
+    $('#slider-blur').value = media.blur ?? 0;
+    $('#val-blur').textContent = `${media.blur ?? 0}px`;
+    $('#img-fliph-btn').classList.toggle('active', Boolean(media.flipH));
+    $('#img-flipv-btn').classList.toggle('active', Boolean(media.flipV));
   }
 
   function syncInspectorControls() {
@@ -834,12 +1231,19 @@
     $('#val-vignette').textContent = `${state.vignette}%`;
     $('#browser-url-input').value = state.browserUrl;
 
+    $('#device-style-group').hidden = !supportsDeviceStyle(state);
+    $$('#device-style-switcher .seg-btn').forEach((b) => b.classList.toggle('active', b.dataset.device === (state.deviceStyle || 'phone')));
+
+    $$('#shadow-style-switcher .seg-btn').forEach((b) => b.classList.toggle('active', b.dataset.shstyle === (state.shadowStyle || 'ambient')));
+    $('#shadow-color-input').value = state.shadowColor || '#0a0908';
+
     $('#slider-grid-gap').value = state.gridGap ?? 22;
     $('#val-grid-gap').textContent = String(state.gridGap ?? 22);
     $('#slider-grid-pad').value = state.gridPadding ?? 8;
     $('#val-grid-pad').textContent = `${state.gridPadding ?? 8}%`;
     $('#slider-border-width').value = state.borderWidth ?? 0;
     $('#val-border-width').textContent = `${state.borderWidth ?? 0}px`;
+    $('#grid-border-color').value = /^#[0-9a-f]{6}$/i.test(state.borderColor) ? state.borderColor : '#ffffff';
     $('#toggle-grid-numbers').checked = Boolean(state.showGridNumbers);
     $$('#grid-frame-switcher .seg-btn').forEach((b) => b.classList.toggle('active', b.dataset.gframe === (state.gridFrame || 'card')));
 
@@ -849,6 +1253,9 @@
     $('#custom-bg-hex2').textContent = (state.customBgColor2 || '#C8B8A6').toUpperCase();
     $('#toggle-custom-gradient').checked = Boolean(state.customBgGradient);
     $('#custom-bg-color2-wrap').hidden = !state.customBgGradient;
+    $$('#grad-type-switcher .seg-btn').forEach((b) => b.classList.toggle('active', b.dataset.gtype === (state.gradientType || 'linear')));
+    $('#slider-grad-angle').value = state.gradientAngle ?? 135;
+    $('#val-grad-angle').textContent = `${state.gradientAngle ?? 135}°`;
 
     $$('#pattern-switcher .seg-btn').forEach((b) => b.classList.toggle('active', b.dataset.pattern === (state.bgPattern || 'none')));
     $$('#gobo-switcher .seg-btn').forEach((b) => b.classList.toggle('active', b.dataset.gobo === state.gobo));
@@ -859,20 +1266,312 @@
     $('#caption-subtitle').value = state.captionSubtitle;
     $('#caption-year').value = state.captionYear;
     $('#toggle-palette-chips').checked = state.showPaletteChips;
+    $('#caption-color').value = /^#[0-9a-f]{6}$/i.test(state.captionColor) ? state.captionColor : '#f3f2ee';
     $$('#caption-style-switcher .seg-btn').forEach((b) => b.classList.toggle('active', b.dataset.capstyle === state.captionStyle));
+    $$('#caption-pos-switcher .seg-btn').forEach((b) => b.classList.toggle('active', b.dataset.cappos === (state.captionPos || 'bottom')));
+    $$('#caption-font-switcher .seg-btn').forEach((b) => b.classList.toggle('active', b.dataset.capfont === (state.captionFont || 'serif')));
 
     syncMediaControls();
     syncElementControls();
+    syncIGMetaControls();
+  }
+
+  function syncAllUI() {
+    updateAllPageChrome();
+    syncRatioUI();
+    renderTemplates();
+    renderSlots();
+    renderAssets();
+    renderFinishes();
+    renderBackdrops();
+    renderPaletteStrip();
+    syncInspectorControls();
+    renderAnalysisCard();
   }
 
   // ==========================================================================
-  // State Mutations & Board Element Actions
+  // Floating Block Quick-Edit Popover (Scroll-aware for vertical pages)
+  // ==========================================================================
+
+  function closeBlockPopover(skipRender = false) {
+    if (!popoverOpen && els.popover.hidden) return;
+    popoverOpen = false;
+    popoverAnchor = null;
+    els.popover.hidden = true;
+    if (!skipRender) scheduleRenderPage(activePageIndex, false);
+  }
+
+  function positionPopoverNear(clientX, clientY) {
+    const vpRect = els.stageViewport.getBoundingClientRect();
+    const scrollTop = els.stageViewport.scrollTop;
+    const popW = 264;
+    const popH = Math.min(430, els.popover.offsetHeight || 340);
+
+    let left = clientX - vpRect.left + 16;
+    let top = clientY - vpRect.top + scrollTop - popH * 0.25;
+
+    if (left + popW > vpRect.width - 14) {
+      left = clientX - vpRect.left - popW - 16;
+    }
+    left = Math.max(12, Math.min(vpRect.width - popW - 12, left));
+    const minTop = scrollTop + 12;
+    const maxTop = scrollTop + Math.max(12, vpRect.height - popH - 12);
+    top = Math.max(minTop, Math.min(maxTop, top));
+
+    els.popover.style.left = `${Math.round(left)}px`;
+    els.popover.style.top = `${Math.round(top)}px`;
+  }
+
+  function renderPopoverContents() {
+    const tpl = getTemplate(state.templateId);
+    const isBoard = Boolean(tpl.isBoard);
+    const selEl = isBoard ? getSelectedElement() : null;
+
+    if (isBoard && selEl) {
+      els.popoverTitle.textContent = selEl.type === 'text' ? 'Text Block' : selEl.type === 'palette' ? 'Palette Bar' : (selEl.frame || 'Card');
+      $('#popover-frame-section').hidden = selEl.type !== 'image';
+      $('#popover-board-actions').hidden = false;
+      $('#popover-ig-section').hidden = true;
+      $$('#popover-frame-switcher .seg-btn').forEach((b) => {
+        b.classList.toggle('active', b.dataset.pframe === (selEl.frame || 'card'));
+      });
+    } else {
+      els.popoverTitle.textContent = `${getSlotLabel(state.activeSlot)} · Page ${activePageIndex + 1}`;
+      $('#popover-frame-section').hidden = !tpl.isMulti;
+      $('#popover-board-actions').hidden = true;
+      if (tpl.isMulti) {
+        const curFrame = state.slotFrames?.[state.activeSlot] || state.gridFrame || 'card';
+        $$('#popover-frame-switcher .seg-btn').forEach((b) => {
+          b.classList.toggle('active', b.dataset.pframe === curFrame);
+        });
+      }
+      const showIG = isIGSceneOrCell(state, state.activeSlot);
+      $('#popover-ig-section').hidden = !showIG;
+      if (showIG) {
+        const m = state.slotMeta?.[state.activeSlot] || {};
+        $('#popover-ig-handle').value = m.handle || '';
+        $('#popover-ig-likes').value = m.likes || '';
+        $('#popover-ig-verified').checked = m.verified !== undefined ? Boolean(m.verified) : true;
+        const defaultLiked = state.templateId === 'ig-carousel' && state.activeSlot === 'secondary';
+        $('#popover-ig-liked').checked = m.liked !== undefined ? Boolean(m.liked) : defaultLiked;
+      }
+    }
+
+    const activeAssetId = isBoard && selEl?.type === 'image' ? selEl.assetId : state.slots[state.activeSlot];
+    els.popoverAssetGrid.innerHTML = '';
+    const imgSection = els.popoverAssetGrid.parentElement;
+    if (isBoard && selEl && selEl.type !== 'image') {
+      imgSection.hidden = true;
+    } else {
+      imgSection.hidden = false;
+      assets.forEach((asset) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = `popover-thumb${asset.id === activeAssetId ? ' active' : ''}`;
+        b.title = asset.name;
+        const im = document.createElement('img');
+        im.src = asset.src;
+        im.alt = asset.name;
+        b.appendChild(im);
+        b.addEventListener('click', () => {
+          if (isBoard && selEl && selEl.type === 'image') {
+            selEl.assetId = asset.id;
+            loadImage(asset.src).then(() => {
+              refreshPaletteFromActiveSlot();
+              renderAssets();
+              renderPopoverContents();
+              scheduleRender();
+            });
+          } else {
+            assignAssetToSlot(asset.id, state.activeSlot);
+            setTimeout(() => renderPopoverContents(), 30);
+          }
+        });
+        els.popoverAssetGrid.appendChild(b);
+      });
+    }
+
+    const media = isBoard && selEl
+      ? { fit: selEl.fit || 'cover', zoom: 100, flipH: false, flipV: false }
+      : { ...DEFAULT_SLOT_MEDIA(), ...(state.slotMedia[state.activeSlot] || {}) };
+    $$('#popover-fit-switcher .seg-btn').forEach((b) => b.classList.toggle('active', b.dataset.pfit === media.fit));
+    $('#popover-zoom-slider').parentElement.hidden = isBoard;
+    $('#popover-zoom-slider').value = media.zoom;
+    $('#popover-zoom-val').textContent = `${media.zoom}%`;
+    $('#popover-fliph-btn').classList.toggle('active', Boolean(media.flipH));
+    $('#popover-flipv-btn').classList.toggle('active', Boolean(media.flipV));
+  }
+
+  function openBlockPopover(clientX, clientY) {
+    popoverOpen = true;
+    popoverAnchor = { pageIndex: activePageIndex, clientX, clientY };
+    renderPopoverContents();
+    els.popover.hidden = false;
+    positionPopoverNear(clientX, clientY);
+    scheduleRenderPage(activePageIndex, false);
+  }
+
+  // ==========================================================================
+  // Canvas Pointer Events (Works on EVERY stacked page!)
+  // ==========================================================================
+
+  function getCanvasNorm(canvas, ev) {
+    const rect = canvas.getBoundingClientRect();
+    return {
+      x: (ev.clientX - rect.left) / rect.width,
+      y: (ev.clientY - rect.top) / rect.height,
+    };
+  }
+
+  function bindCanvasPointerEvents(canvas, pageId) {
+    const getIdx = () => pages.findIndex((pg) => pg.id === pageId);
+
+    canvas.addEventListener('pointerdown', (e) => {
+      const idx = getIdx();
+      if (idx === -1) return;
+      const pState = pages[idx];
+      if (idx !== activePageIndex) setActivePage(idx);
+      if (pState.templateId !== 'free-board') return;
+
+      const pos = getCanvasNorm(canvas, e);
+      const hit = Renderer.hitTestBoardElement(pState, pos.x, pos.y, canvas.width, canvas.height);
+      if (hit) {
+        pState.selectedElementId = hit.element.id;
+        dragState = {
+          pageId,
+          id: hit.element.id,
+          mode: hit.mode,
+          startX: pos.x,
+          startY: pos.y,
+          origX: hit.element.x,
+          origY: hit.element.y,
+          origW: hit.element.w,
+          origH: hit.element.h,
+          moved: false,
+        };
+        canvas.setPointerCapture(e.pointerId);
+        canvas.style.cursor = hit.mode === 'resize' ? 'nwse-resize' : 'grabbing';
+        if (popoverOpen) closeBlockPopover(true);
+        renderSlots();
+        renderAssets();
+        syncElementControls();
+        scheduleRenderPage(idx, true);
+      } else {
+        pState.selectedElementId = null;
+        closeBlockPopover(true);
+        renderSlots();
+        syncElementControls();
+        scheduleRenderPage(idx, false);
+      }
+    });
+
+    canvas.addEventListener('pointermove', (e) => {
+      const idx = getIdx();
+      if (idx === -1) return;
+      const pState = pages[idx];
+      const pos = getCanvasNorm(canvas, e);
+
+      if (pState.templateId === 'free-board') {
+        els.hoverTip.hidden = true;
+        if (!dragState || dragState.pageId !== pageId) {
+          const hover = Renderer.hitTestBoardElement(pState, pos.x, pos.y, canvas.width, canvas.height);
+          canvas.style.cursor = hover ? (hover.mode === 'resize' ? 'nwse-resize' : 'grab') : 'default';
+          return;
+        }
+        const el = (pState.elements || []).find((it) => it.id === dragState.id);
+        if (!el) return;
+        const dx = pos.x - dragState.startX;
+        const dy = pos.y - dragState.startY;
+        if (Math.abs(dx) + Math.abs(dy) > 0.008) dragState.moved = true;
+        if (dragState.mode === 'move') {
+          el.x = Math.max(0.05, Math.min(0.95, dragState.origX + dx));
+          el.y = Math.max(0.05, Math.min(0.95, dragState.origY + dy));
+        } else {
+          const factor = Math.max(0.25, 1 + (dx + dy) * 1.45);
+          el.w = Math.max(0.1, Math.min(0.9, dragState.origW * factor));
+          el.h = Math.max(0.08, Math.min(0.9, dragState.origH * factor));
+        }
+        scheduleRenderPage(idx, true);
+        return;
+      }
+
+      const hit = Renderer.hitTestSlot(canvas, pos.x, pos.y);
+      const nextSlot = hit ? hit.slotId : null;
+      if (hit) {
+        const vpRect = els.stageViewport.getBoundingClientRect();
+        els.hoverTip.textContent = `Click to edit · ${getSlotLabel(hit.slotId, pState)}`;
+        els.hoverTip.style.left = `${Math.round(e.clientX - vpRect.left)}px`;
+        els.hoverTip.style.top = `${Math.round(e.clientY - vpRect.top + els.stageViewport.scrollTop)}px`;
+        els.hoverTip.hidden = popoverOpen;
+        canvas.style.cursor = 'pointer';
+      } else {
+        els.hoverTip.hidden = true;
+        canvas.style.cursor = 'default';
+      }
+
+      const prev = hoveredState;
+      const changed = !prev || prev.pageIndex !== idx || prev.slotId !== nextSlot;
+      if (changed) {
+        hoveredState = nextSlot ? { pageIndex: idx, slotId: nextSlot } : null;
+        if (prev && prev.pageIndex !== idx) scheduleRenderPage(prev.pageIndex, false);
+        scheduleRenderPage(idx, false);
+      }
+    });
+
+    canvas.addEventListener('pointerleave', () => {
+      els.hoverTip.hidden = true;
+      if (hoveredState && hoveredState.pageIndex === getIdx()) {
+        const prevIdx = hoveredState.pageIndex;
+        hoveredState = null;
+        scheduleRenderPage(prevIdx, false);
+      }
+    });
+
+    canvas.addEventListener('click', (e) => {
+      const idx = getIdx();
+      if (idx === -1) return;
+      const pState = pages[idx];
+      if (pState.templateId === 'free-board') return;
+
+      const pos = getCanvasNorm(canvas, e);
+      const hit = Renderer.hitTestSlot(canvas, pos.x, pos.y);
+      if (idx !== activePageIndex) setActivePage(idx);
+
+      if (hit) {
+        state.activeSlot = hit.slotId;
+        els.hoverTip.hidden = true;
+        syncMediaControls();
+        syncIGMetaControls();
+        renderSlots();
+        renderAssets();
+        refreshPaletteFromActiveSlot();
+        openBlockPopover(e.clientX, e.clientY);
+      } else {
+        closeBlockPopover();
+      }
+    });
+
+    const endDrag = (e) => {
+      if (!dragState || dragState.pageId !== pageId) return;
+      const wasClick = !dragState.moved;
+      const idx = getIdx();
+      dragState = null;
+      canvas.style.cursor = 'grab';
+      if (idx !== -1) scheduleRenderPage(idx, false);
+      pushHistory(false);
+      if (wasClick && e?.clientX) openBlockPopover(e.clientX, e.clientY);
+    };
+    canvas.addEventListener('pointerup', endDrag);
+    canvas.addEventListener('pointercancel', endDrag);
+  }
+
+  // ==========================================================================
+  // State Mutations (Ratio Lock respected on template changes!)
   // ==========================================================================
 
   function applyTemplate(templateId, opts = {}) {
-    popoverOpen = false;
-    els.popover.hidden = true;
-    hoveredSlot = null;
+    closeBlockPopover(true);
+    hoveredState = null;
     const prevAssetId = state.slots[state.activeSlot];
     const tpl = getTemplate(templateId);
     state.templateId = tpl.id;
@@ -881,6 +1580,11 @@
     state.angle = tpl.defaultAngle;
     state.scale = tpl.defaultScale;
     state.activeSlot = tpl.slots[0].id;
+    state.slotFrames = {};
+    if (tpl.id === 'ig-post') state.deviceStyle = 'card';
+    else if (tpl.id === 'ig-story' || tpl.id === 'iphone' || tpl.id === 'dual-phone') {
+      if (!['phone', 'android', 'clay', 'card', 'frameless'].includes(state.deviceStyle)) state.deviceStyle = 'phone';
+    }
 
     if (opts.preserveCurrentSlot && prevAssetId) {
       state.slots[tpl.slots[0].id] = prevAssetId;
@@ -905,22 +1609,17 @@
       if (heroAsset?.suggestedSubtitle) state.captionSubtitle = heroAsset.suggestedSubtitle;
     }
 
-    const forceRatioTemplates = ['ig-story', 'banner-linkedin', 'banner-social', 'grid-4up'];
-    if (tpl.defaultRatio && (opts.syncRatio || forceRatioTemplates.includes(tpl.id))) {
+    // IMPORTANT: NEVER auto-override the user's selected showcase size/ratio!
+    // Only change ratio when opts.syncRatio is explicitly passed (i.e., Smart Match button).
+    if (opts.syncRatio && tpl.defaultRatio) {
       state.ratio = tpl.defaultRatio;
       syncRatioUI();
     }
 
-    fitCanvasFrame();
-    renderPagesBar();
-    renderTemplates();
-    renderSlots();
-    renderAssets();
-    renderFinishes();
-    renderBackdrops();
-    syncInspectorControls();
+    syncAllUI();
     refreshPaletteFromActiveSlot();
     scheduleRender();
+    pushHistory(true);
   }
 
   function addBoardElement(kind) {
@@ -933,67 +1632,24 @@
     let newEl;
     if (kind === 'text') {
       newEl = {
-        id,
-        type: 'text',
-        text: 'New Headline',
-        font: 'serif',
-        fontSize: 44,
+        id, type: 'text', text: 'New Headline', font: 'serif', fontSize: 44,
         color: Palette.isLightColor(state.customBgColor || '#e9e3d8') ? '#181715' : '#f3f2ee',
-        align: 'center',
-        x: 0.5 + offset,
-        y: 0.5 + offset,
-        w: 0.42,
-        h: 0.12,
-        rotation: 0,
-        opacity: 100,
+        align: 'center', x: 0.5 + offset, y: 0.5 + offset, w: 0.42, h: 0.12, rotation: 0, opacity: 100,
       };
     } else if (kind === 'palette') {
       newEl = {
-        id,
-        type: 'palette',
-        x: 0.5,
-        y: 0.84,
-        w: 0.44,
-        h: 0.12,
-        rotation: 0,
-        radius: 12,
-        shadow: 55,
-        opacity: 100,
+        id, type: 'palette', x: 0.5, y: 0.84, w: 0.44, h: 0.12, rotation: 0, radius: 12, shadow: 55, opacity: 100,
       };
     } else if (kind === 'phone') {
       newEl = {
-        id,
-        type: 'image',
-        frame: 'phone',
-        assetId: defaultAsset,
-        x: 0.5 + offset,
-        y: 0.5 + offset,
-        w: 0.2,
-        h: 0.62,
-        rotation: 0,
-        radius: 18,
-        shadow: 85,
-        opacity: 100,
-        borderWidth: 0,
-        fit: 'cover',
+        id, type: 'image', frame: 'phone', assetId: defaultAsset,
+        x: 0.5 + offset, y: 0.5 + offset, w: 0.2, h: 0.62, rotation: 0, radius: 18, shadow: 85, opacity: 100, borderWidth: 0, fit: 'cover',
       };
     } else {
       newEl = {
-        id,
-        type: 'image',
-        frame: kind,
-        assetId: defaultAsset,
-        x: 0.5 + offset,
-        y: 0.5 + offset,
-        w: kind === 'ig-post' ? 0.28 : 0.34,
-        h: kind === 'ig-post' ? 0.48 : 0.42,
-        rotation: 0,
-        radius: 14,
-        shadow: 75,
-        opacity: 100,
-        borderWidth: 1,
-        borderColor: 'rgba(255,255,255,0.18)',
-        fit: 'cover',
+        id, type: 'image', frame: kind, assetId: defaultAsset,
+        x: 0.5 + offset, y: 0.5 + offset, w: kind === 'ig-post' ? 0.28 : 0.34, h: kind === 'ig-post' ? 0.48 : 0.42,
+        rotation: 0, radius: 14, shadow: 75, opacity: 100, borderWidth: 1, borderColor: 'rgba(255,255,255,0.18)', fit: 'cover',
       };
     }
 
@@ -1003,7 +1659,8 @@
     renderAssets();
     syncElementControls();
     scheduleRender();
-    showToast(`Added ${kind === 'text' ? 'Text' : kind === 'palette' ? 'Palette' : kind}`);
+    pushHistory(true);
+    showToast(`Added ${kind}`);
   }
 
   function assignAssetToSlot(assetId, slotId) {
@@ -1021,12 +1678,13 @@
 
     loadImage(asset.src).then(() => {
       const analysis = getAnalysisForAsset(asset);
-      if (analysis?.isCutoutLogo) state.slotMedia[slotId].fit = 'contain';
+      if (analysis?.isCutoutLogo) state.slotMedia[slotId].fit = 'smart';
       refreshPaletteFromActiveSlot();
       renderAssets();
       renderSlots();
       syncMediaControls();
       scheduleRender();
+      pushHistory(true);
     });
   }
 
@@ -1036,14 +1694,16 @@
     assets.splice(idx, 1);
     analysisCache.delete(assetId);
     paletteCache.delete(assetId);
-
-    ALL_SLOT_KEYS.forEach((s) => {
-      if (state.slots[s] === assetId) state.slots[s] = assets[0]?.id || 'sample-web';
+    pages.forEach((p) => {
+      ALL_SLOT_KEYS.forEach((s) => {
+        if (p.slots[s] === assetId) p.slots[s] = assets[0]?.id || 'sample-web';
+      });
     });
     renderAssets();
     renderSlots();
     refreshPaletteFromActiveSlot();
-    scheduleRender();
+    renderAllPages(false);
+    pushHistory(true);
   }
 
   function handleUploadedFiles(fileList, targetSlot = null) {
@@ -1052,7 +1712,6 @@
       showToast('Please select image files (PNG, JPG, SVG, WebP).');
       return;
     }
-
     const tpl = getTemplate(state.templateId);
     const promises = files.map((file, i) => new Promise((resolve) => {
       const reader = new FileReader();
@@ -1061,13 +1720,8 @@
         const cleanName = file.name.replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' ').trim() || 'Design';
         const id = `upload-${Date.now()}-${i}`;
         const asset = {
-          id,
-          name: cleanName.slice(0, 14),
-          subtitle: 'Uploaded Design',
-          src,
-          isSample: false,
-          suggestedTitle: cleanName,
-          suggestedSubtitle: 'Brand & Design Showcase',
+          id, name: cleanName.slice(0, 14), subtitle: 'Uploaded Design', src, isSample: false,
+          suggestedTitle: cleanName, suggestedSubtitle: 'Brand & Design Showcase',
         };
         assets.unshift(asset);
         await loadImage(src);
@@ -1081,20 +1735,8 @@
         loaded.forEach((asset, idx) => {
           const offset = (idx % 4) * 0.04;
           state.elements.push({
-            id: `el-${Date.now()}-${idx}`,
-            type: 'image',
-            frame: 'card',
-            assetId: asset.id,
-            x: 0.45 + offset,
-            y: 0.45 + offset,
-            w: 0.34,
-            h: 0.4,
-            rotation: 0,
-            radius: 14,
-            shadow: 76,
-            opacity: 100,
-            borderWidth: 0,
-            fit: 'cover',
+            id: `el-${Date.now()}-${idx}`, type: 'image', frame: 'card', assetId: asset.id,
+            x: 0.45 + offset, y: 0.45 + offset, w: 0.34, h: 0.4, rotation: 0, radius: 14, shadow: 76, opacity: 100, borderWidth: 0, fit: 'cover',
           });
           state.selectedElementId = state.elements[state.elements.length - 1].id;
         });
@@ -1121,7 +1763,7 @@
       syncMediaControls();
       syncElementControls();
       scheduleRender();
-
+      pushHistory(true);
       const pa = first ? getAnalysisForAsset(first) : null;
       showToast(pa ? `Detected ${pa.typeLabel} (${pa.width}×${pa.height})` : `Added ${loaded.length} design(s)`);
     });
@@ -1131,7 +1773,6 @@
     const asset = getAssetById(state.slots[state.activeSlot] || state.slots.main);
     const analysis = getAnalysisForAsset(asset);
     if (!analysis) return;
-
     const bestTpl = analysis.recommendedTemplates[0] || 'macbook';
     applyTemplate(bestTpl, { preserveCurrentSlot: true, syncRatio: true });
     state.backdrop = analysis.idealBackdrop;
@@ -1154,22 +1795,22 @@
     renderBackdrops();
     syncInspectorControls();
     scheduleRender();
+    pushHistory(true);
     showToast('Styled using brand palette');
   }
 
   // ==========================================================================
-  // Export Engine: PNG / JPG / WebP, Clipboard, Multi-Page PDF & Packs
+  // Exports: PNG / JPG / WebP, Clipboard, Multi-Page PDF & Packs
   // ==========================================================================
 
   async function exportRender(format = 'png', scale = 2) {
     const off = document.createElement('canvas');
     Renderer.render(off, state, getResolvedImages(), { scale, isExport: true });
-
     const mime = format === 'jpeg' ? 'image/jpeg' : format === 'webp' ? 'image/webp' : 'image/png';
     const ext = format === 'jpeg' ? 'jpg' : format;
     const quality = format === 'png' ? undefined : 0.94;
-    const fname = `${sanitizeFilename(projectTitle)}-${state.templateId}-${state.ratio}-${scale}x.${ext}`;
-
+    const r = getRatioSpec(state);
+    const fname = `${sanitizeFilename(projectTitle)}-p${activePageIndex + 1}-${state.templateId}-${r.width}x${r.height}.${ext}`;
     await new Promise((resolve) => {
       off.toBlob((blob) => {
         if (blob) {
@@ -1184,7 +1825,6 @@
   async function exportPagesToPDF(pageConfigs, filename) {
     showToast(`Generating ${pageConfigs.length}-page PDF…`, 4000);
     await new Promise((r) => setTimeout(r, 30));
-
     const rendered = pageConfigs.map((cfg) => {
       const pState = cfg.overrides || cfg;
       const off = document.createElement('canvas');
@@ -1193,7 +1833,6 @@
       Renderer.render(off, { ...pState, showGuides: false }, imgs, { scale: 1.5, isExport: true });
       return { canvas: off };
     });
-
     const blob = PDF.createFromCanvases(rendered, 0.92);
     triggerDownload(blob, `${sanitizeFilename(filename)}.pdf`);
     showToast(`Exported ${pageConfigs.length}-page PDF`);
@@ -1218,27 +1857,12 @@
 
   function buildPortfolioPack() {
     const userAssets = assets.filter((a) => !a.isSample);
-    const packSlots = userAssets.length > 0
-      ? { ...state.slots }
-      : { main: 'sample-web', secondary: 'sample-mobile', tertiary: 'sample-poster', quaternary: 'sample-brand' };
-    const base = { ...state, ratio: state.ratio, showCaption: true, showPaletteChips: true, showGuides: false, slots: packSlots };
+    const packSlots = userAssets.length > 0 ? { ...state.slots } : { main: 'sample-web', secondary: 'sample-mobile', tertiary: 'sample-poster', quaternary: 'sample-brand' };
+    const base = { ...state, showCaption: true, showPaletteChips: true, showGuides: false, slots: packSlots };
     return [
       { label: '01 · Hero Presentation', slug: 'hero', overrides: { ...base, templateId: 'macbook', finish: 'obsidian', backdrop: 'plaster', angle: 0, scale: 98, captionStyle: 'editorial' } },
       { label: '02 · Responsive Suite', slug: 'responsive', overrides: { ...base, templateId: 'multi-device', finish: 'titanium', backdrop: 'stone', angle: 0, scale: 98, captionStyle: 'minimal' } },
-      {
-        label: '03 · Brand Identity',
-        slug: 'brand-board',
-        overrides: {
-          ...base,
-          slots: userAssets.length > 0 ? { ...state.slots } : { main: 'sample-brand', secondary: 'sample-brand-back', tertiary: 'sample-poster', quaternary: 'sample-web' },
-          templateId: 'brand-sheet',
-          finish: 'ivory',
-          backdrop: 'palette-gradient',
-          angle: 0,
-          scale: 98,
-          captionStyle: 'corner',
-        },
-      },
+      { label: '03 · Brand Identity', slug: 'brand-board', overrides: { ...base, slots: userAssets.length ? { ...state.slots } : { main: 'sample-brand', secondary: 'sample-brand-back', tertiary: 'sample-poster', quaternary: 'sample-web' }, templateId: 'brand-sheet', finish: 'ivory', backdrop: 'palette-gradient', angle: 0, scale: 98, captionStyle: 'corner', captionPos: 'corner' } },
       { label: '04 · 4-Up Posts Grid', slug: 'grid-4up', overrides: { ...base, templateId: 'grid-4up', finish: 'ivory', backdrop: 'alabaster', angle: 0, scale: 96, showGridNumbers: true, captionStyle: 'minimal' } },
     ];
   }
@@ -1248,14 +1872,13 @@
     const userAssets = assets.filter((a) => !a.isSample);
     const heroId = userAssets.length > 0 ? activeAsset.id : null;
     const base = { ...state, showCaption: false, showGuides: false, angle: 0 };
-
     return [
-      { label: 'IG Square · 1:1', slug: 'ig-square-1080x1080', overrides: { ...base, ratio: '1:1', templateId: 'ig-post', finish: 'ivory', backdrop: 'linen', scale: 95, slots: { ...state.slots, main: heroId || 'sample-poster' }, slotMedia: { ...state.slotMedia, main: { ...DEFAULT_SLOT_MEDIA(), fit: userAssets.length ? 'contain' : 'cover' } } } },
-      { label: 'IG Portrait · 4:5', slug: 'ig-portrait-1080x1350', overrides: { ...base, ratio: '4:5', templateId: 'ig-post', finish: 'obsidian', backdrop: 'palette-gradient', scale: 96, slots: { ...state.slots, main: heroId || 'sample-poster' }, slotMedia: { ...state.slotMedia, main: { ...DEFAULT_SLOT_MEDIA(), fit: userAssets.length ? 'contain' : 'cover' } } } },
-      { label: 'IG Story · 9:16', slug: 'ig-story-1080x1920', overrides: { ...base, ratio: '9:16', templateId: 'ig-story', finish: 'obsidian', backdrop: 'graphite', scale: 96, slots: { ...state.slots, main: heroId || 'sample-mobile' }, slotMedia: { ...state.slotMedia, main: { ...DEFAULT_SLOT_MEDIA(), fit: userAssets.length ? 'contain' : 'cover' } } } },
-      { label: 'LinkedIn Banner', slug: 'linkedin-banner-1584x396', overrides: { ...base, ratio: 'linkedin', templateId: 'banner-social', finish: 'none', backdrop: 'slate-blue', scale: 112, slots: { ...state.slots, main: heroId || 'sample-web' }, slotMedia: { ...state.slotMedia, main: { ...DEFAULT_SLOT_MEDIA(), fit: 'cover' } } } },
-      { label: 'A4 Flyer · Print', slug: 'a4-flyer-1240x1754', overrides: { ...base, ratio: 'a4', templateId: 'flyer-flatlay', finish: 'ivory', backdrop: 'plaster', angle: -3, scale: 95, slots: { ...state.slots, main: heroId || 'sample-poster' }, slotMedia: { ...state.slotMedia, main: { ...DEFAULT_SLOT_MEDIA(), fit: userAssets.length ? 'contain' : 'cover' } } } },
-      { label: 'Business Card', slug: 'business-card-1050x600', overrides: { ...base, ratio: 'card', templateId: 'cards', finish: 'ivory', backdrop: 'plaster', angle: -4, scale: 96, slots: userAssets.length ? { ...state.slots, main: heroId, secondary: heroId } : { ...state.slots, main: 'sample-brand', secondary: 'sample-brand-back' }, slotMedia: { ...state.slotMedia, main: { ...DEFAULT_SLOT_MEDIA(), fit: 'cover' } } } },
+      { label: 'IG Square · 1:1', slug: 'ig-square-1080x1080', overrides: { ...base, ratio: '1:1', templateId: 'ig-post', deviceStyle: 'card', finish: 'ivory', backdrop: 'linen', scale: 95, slots: { ...state.slots, main: heroId || 'sample-poster' }, slotMedia: { ...state.slotMedia, main: { ...DEFAULT_SLOT_MEDIA(), fit: userAssets.length ? 'smart' : 'cover' } } } },
+      { label: 'IG Portrait · 4:5', slug: 'ig-portrait-1080x1350', overrides: { ...base, ratio: '4:5', templateId: 'ig-post', deviceStyle: 'card', finish: 'obsidian', backdrop: 'palette-gradient', scale: 96, slots: { ...state.slots, main: heroId || 'sample-poster' }, slotMedia: { ...state.slotMedia, main: { ...DEFAULT_SLOT_MEDIA(), fit: userAssets.length ? 'smart' : 'cover' } } } },
+      { label: 'IG Story · 9:16', slug: 'ig-story-1080x1920', overrides: { ...base, ratio: '9:16', templateId: 'ig-story', deviceStyle: state.deviceStyle || 'phone', finish: 'obsidian', backdrop: 'graphite', scale: 96, slots: { ...state.slots, main: heroId || 'sample-mobile' }, slotMedia: { ...state.slotMedia, main: { ...DEFAULT_SLOT_MEDIA(), fit: userAssets.length ? 'smart' : 'cover' } } } },
+      { label: 'LinkedIn Banner', slug: 'linkedin-banner-1584x396', overrides: { ...base, ratio: 'linkedin', templateId: 'banner-social', finish: 'none', backdrop: 'slate-blue', scale: 112, slots: { ...state.slots, main: heroId || 'sample-web' } } },
+      { label: 'A4 Flyer · Print', slug: 'a4-flyer-1240x1754', overrides: { ...base, ratio: 'a4', templateId: 'flyer-flatlay', finish: 'ivory', backdrop: 'plaster', angle: -3, scale: 95, slots: { ...state.slots, main: heroId || 'sample-poster' } } },
+      { label: 'Business Card', slug: 'business-card-1050x600', overrides: { ...base, ratio: 'card', templateId: 'cards', finish: 'ivory', backdrop: 'plaster', angle: -4, scale: 96, slots: userAssets.length ? { ...state.slots, main: heroId, secondary: heroId } : { ...state.slots, main: 'sample-brand', secondary: 'sample-brand-back' } } },
     ];
   }
 
@@ -1268,41 +1891,34 @@
     const imgs = getResolvedImages();
     els.packPreviewGrid.innerHTML = '';
     els.packPreviewGrid.classList.toggle('campaign-grid', packMode === 'campaign');
-
     slides.forEach((slide) => {
       const card = document.createElement('div');
       card.className = 'pack-slide-card';
       const wrap = document.createElement('div');
       wrap.className = 'pack-slide-canvas-wrap';
-
       const c = document.createElement('canvas');
-      const r = RATIOS[slide.overrides.ratio] || RATIOS['16:9'];
+      const r = getRatioSpec(slide.overrides);
       const thumbScale = Math.min(1, 440 / Math.max(r.width, r.height));
       const slideSlots = {};
       ALL_SLOT_KEYS.forEach((sid) => {
         const asset = getAssetById(slide.overrides.slots[sid]);
         slideSlots[sid] = asset ? imageCache.get(asset.src) || null : null;
       });
-
       Renderer.render(c, { ...slide.overrides, showGuides: false }, { ...imgs, slots: slideSlots }, {
-        width: Math.round(r.width * thumbScale),
-        height: Math.round(r.height * thumbScale),
-        isExport: false,
-        isDraft: true,
+        width: Math.round(r.width * thumbScale), height: Math.round(r.height * thumbScale), isExport: false, isDraft: true,
       });
       wrap.appendChild(c);
       card.appendChild(wrap);
-
       const label = document.createElement('div');
       label.className = 'pack-slide-label';
       label.innerHTML = `<span>${slide.label}</span><span class="mono-meta">${packMode === 'campaign' ? `${r.width}×${r.height}` : getTemplate(slide.overrides.templateId).name}</span>`;
       card.appendChild(label);
       els.packPreviewGrid.appendChild(card);
     });
-
+    const r = getRatioSpec(state);
     els.packStatus.textContent = packMode === 'campaign'
       ? '6 native-size assets (PNG or single PDF)'
-      : `4 portfolio slides · ${RATIOS[state.ratio].width}×${RATIOS[state.ratio].height}`;
+      : `4 portfolio slides · ${r.width}×${r.height}`;
   }
 
   function openPackModal(mode = null) {
@@ -1316,7 +1932,6 @@
     const slides = getActivePackSlides();
     const imgs = getResolvedImages();
     const baseName = sanitizeFilename(projectTitle);
-
     for (let i = 0; i < slides.length; i++) {
       const s = slides[i];
       const off = document.createElement('canvas');
@@ -1351,139 +1966,11 @@
   }
 
   // ==========================================================================
-  // Direct Canvas Drag & Resize (Free Collage Board)
+  // Event Binding
   // ==========================================================================
 
-  function getCanvasNormCoords(ev) {
-    const rect = els.canvas.getBoundingClientRect();
-    return {
-      x: (ev.clientX - rect.left) / rect.width,
-      y: (ev.clientY - rect.top) / rect.height,
-      w: rect.width,
-      h: rect.height,
-    };
-  }
-
-  function bindBoardPointerEvents() {
-    els.canvas.addEventListener('pointerdown', (e) => {
-      const pos = getCanvasNormCoords(e);
-      if (state.templateId !== 'free-board') return;
-      const hit = Renderer.hitTestBoardElement(state, pos.x, pos.y, els.canvas.width, els.canvas.height);
-      if (hit) {
-        state.selectedElementId = hit.element.id;
-        dragState = {
-          id: hit.element.id,
-          mode: hit.mode,
-          startX: pos.x,
-          startY: pos.y,
-          origX: hit.element.x,
-          origY: hit.element.y,
-          origW: hit.element.w,
-          origH: hit.element.h,
-          moved: false,
-        };
-        els.canvas.setPointerCapture(e.pointerId);
-        els.canvas.style.cursor = hit.mode === 'resize' ? 'nwse-resize' : 'grabbing';
-        if (popoverOpen) closeBlockPopover();
-        renderSlots();
-        renderAssets();
-        syncElementControls();
-        scheduleRender(true);
-      } else {
-        state.selectedElementId = null;
-        closeBlockPopover();
-        renderSlots();
-        syncElementControls();
-        scheduleRender();
-      }
-    });
-
-    els.canvas.addEventListener('pointermove', (e) => {
-      const pos = getCanvasNormCoords(e);
-      if (state.templateId === 'free-board') {
-        els.hoverTip.hidden = true;
-        if (!dragState) {
-          const hover = Renderer.hitTestBoardElement(state, pos.x, pos.y, els.canvas.width, els.canvas.height);
-          els.canvas.style.cursor = hover ? (hover.mode === 'resize' ? 'nwse-resize' : 'grab') : 'default';
-          return;
-        }
-        const el = (state.elements || []).find((it) => it.id === dragState.id);
-        if (!el) return;
-        const dx = pos.x - dragState.startX;
-        const dy = pos.y - dragState.startY;
-        if (Math.abs(dx) + Math.abs(dy) > 0.008) dragState.moved = true;
-        if (dragState.mode === 'move') {
-          el.x = Math.max(0.05, Math.min(0.95, dragState.origX + dx));
-          el.y = Math.max(0.05, Math.min(0.95, dragState.origY + dy));
-        } else {
-          const factor = Math.max(0.25, 1 + (dx + dy) * 1.45);
-          el.w = Math.max(0.1, Math.min(0.9, dragState.origW * factor));
-          el.h = Math.max(0.08, Math.min(0.9, dragState.origH * factor));
-        }
-        scheduleRender(true);
-        return;
-      }
-
-      // Universal hover highlight & tooltip for all mockup & grid scenes
-      const hit = Renderer.hitTestSlot(pos.x, pos.y, els.canvas.width, els.canvas.height);
-      const nextSlot = hit ? hit.slotId : null;
-      if (hit) {
-        const vpRect = els.stageViewport.getBoundingClientRect();
-        els.hoverTip.textContent = `Click to edit · ${getSlotLabel(hit.slotId)}`;
-        els.hoverTip.style.left = `${Math.round(e.clientX - vpRect.left)}px`;
-        els.hoverTip.style.top = `${Math.round(e.clientY - vpRect.top)}px`;
-        els.hoverTip.hidden = popoverOpen;
-        els.canvas.style.cursor = 'pointer';
-      } else {
-        els.hoverTip.hidden = true;
-        els.canvas.style.cursor = 'default';
-      }
-      if (nextSlot !== hoveredSlot) {
-        hoveredSlot = nextSlot;
-        scheduleRender();
-      }
-    });
-
-    els.canvas.addEventListener('pointerleave', () => {
-      els.hoverTip.hidden = true;
-      if (hoveredSlot !== null) {
-        hoveredSlot = null;
-        scheduleRender();
-      }
-    });
-
-    els.canvas.addEventListener('click', (e) => {
-      if (state.templateId === 'free-board') return;
-      const pos = getCanvasNormCoords(e);
-      const hit = Renderer.hitTestSlot(pos.x, pos.y, els.canvas.width, els.canvas.height);
-      if (hit) {
-        state.activeSlot = hit.slotId;
-        els.hoverTip.hidden = true;
-        syncMediaControls();
-        renderSlots();
-        renderAssets();
-        refreshPaletteFromActiveSlot();
-        openBlockPopover(e.clientX, e.clientY);
-      } else {
-        closeBlockPopover();
-      }
-    });
-
-    const endDrag = (e) => {
-      if (!dragState) return;
-      const wasClick = !dragState.moved;
-      dragState = null;
-      els.canvas.style.cursor = 'grab';
-      scheduleRender(false);
-      if (wasClick && e?.clientX) {
-        openBlockPopover(e.clientX, e.clientY);
-      }
-    };
-    els.canvas.addEventListener('pointerup', endDrag);
-    els.canvas.addEventListener('pointercancel', endDrag);
-
-    // Popover controls
-    $('#popover-close-btn').addEventListener('click', closeBlockPopover);
+  function bindPopoverEvents() {
+    $('#popover-close-btn').addEventListener('click', () => closeBlockPopover());
     $('#popover-upload-btn').addEventListener('click', () => {
       const selEl = getSelectedElement();
       uploadTargetSlot = state.templateId === 'free-board' && selEl ? null : state.activeSlot;
@@ -1492,10 +1979,9 @@
     $$('#popover-fit-switcher .seg-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
         const selEl = getSelectedElement();
-        if (state.templateId === 'free-board' && selEl) {
-          selEl.fit = btn.dataset.pfit;
-        } else {
-          const media = state.slotMedia[state.activeSlot] || DEFAULT_SLOT_MEDIA();
+        if (state.templateId === 'free-board' && selEl) selEl.fit = btn.dataset.pfit;
+        else {
+          const media = { ...DEFAULT_SLOT_MEDIA(), ...(state.slotMedia[state.activeSlot] || {}) };
           media.fit = btn.dataset.pfit;
           state.slotMedia[state.activeSlot] = media;
           syncMediaControls();
@@ -1505,8 +1991,12 @@
         scheduleRender();
       });
     });
+    $('#popover-rot-btn').addEventListener('click', () => $('#img-rot-btn').click());
+    $('#popover-fliph-btn').addEventListener('click', () => $('#img-fliph-btn').click());
+    $('#popover-flipv-btn').addEventListener('click', () => $('#img-flipv-btn').click());
+
     $('#popover-zoom-slider').addEventListener('input', (e) => {
-      const media = state.slotMedia[state.activeSlot] || DEFAULT_SLOT_MEDIA();
+      const media = { ...DEFAULT_SLOT_MEDIA(), ...(state.slotMedia[state.activeSlot] || {}) };
       media.zoom = Number(e.target.value);
       state.slotMedia[state.activeSlot] = media;
       $('#popover-zoom-val').textContent = `${media.zoom}%`;
@@ -1515,9 +2005,8 @@
     });
     $('#popover-reset-btn').addEventListener('click', () => {
       const selEl = getSelectedElement();
-      if (state.templateId === 'free-board' && selEl) {
-        selEl.fit = 'cover';
-      } else {
+      if (state.templateId === 'free-board' && selEl) selEl.fit = 'cover';
+      else {
         state.slotMedia[state.activeSlot] = DEFAULT_SLOT_MEDIA();
         syncMediaControls();
         renderAnalysisCard();
@@ -1532,35 +2021,64 @@
           selEl.frame = btn.dataset.pframe;
           syncElementControls();
         } else {
-          state.gridFrame = btn.dataset.pframe;
-          $$('#grid-frame-switcher .seg-btn').forEach((b) => b.classList.toggle('active', b.dataset.gframe === state.gridFrame));
+          if (!state.slotFrames) state.slotFrames = {};
+          state.slotFrames[state.activeSlot] = btn.dataset.pframe;
+          $('#device-style-group').hidden = !supportsDeviceStyle(state);
+          syncIGMetaControls();
         }
         renderPopoverContents();
         renderSlots();
         scheduleRender();
       });
     });
+
+    // Mini IG quick-edit inside popover
+    $('#popover-ig-handle').addEventListener('input', (e) => {
+      getSlotMeta().handle = e.target.value;
+      $('#ig-handle-input').value = e.target.value;
+      scheduleRender(true);
+    });
+    $('#popover-ig-likes').addEventListener('input', (e) => {
+      getSlotMeta().likes = e.target.value;
+      $('#ig-likes-input').value = e.target.value;
+      scheduleRender(true);
+    });
+    $('#popover-ig-verified').addEventListener('change', (e) => {
+      getSlotMeta().verified = e.target.checked;
+      $('#ig-verified-toggle').checked = e.target.checked;
+      scheduleRender();
+    });
+    $('#popover-ig-liked').addEventListener('change', (e) => {
+      getSlotMeta().liked = e.target.checked;
+      $('#ig-liked-toggle').checked = e.target.checked;
+      scheduleRender();
+    });
+
     $('#popover-back-btn').addEventListener('click', () => $('#el-back-btn').click());
     $('#popover-front-btn').addEventListener('click', () => $('#el-front-btn').click());
     $('#popover-dup-btn').addEventListener('click', () => { $('#el-dup-btn').click(); renderPopoverContents(); });
     $('#popover-del-btn').addEventListener('click', () => { $('#el-del-btn').click(); closeBlockPopover(); });
   }
 
-  // ==========================================================================
-  // Event Binding
-  // ==========================================================================
-
   function bindEvents() {
     window.addEventListener('resize', () => {
-      fitCanvasFrame();
-      scheduleRender();
+      renderAllPages(true);
+      clearTimeout(settleTimerByPage.get('__resize'));
+      settleTimerByPage.set('__resize', setTimeout(() => renderAllPages(false), 180));
     });
 
-    $('#project-title-input').addEventListener('input', (e) => { projectTitle = e.target.value; });
+    $('#project-title-input').addEventListener('input', (e) => {
+      projectTitle = e.target.value;
+      scheduleAutosave();
+    });
+
+    els.undoBtn.addEventListener('click', undo);
+    els.redoBtn.addEventListener('click', redo);
 
     $('#theme-toggle-btn').addEventListener('click', () => {
       appTheme = appTheme === 'dark' ? 'light' : 'dark';
       document.documentElement.setAttribute('data-theme', appTheme);
+      scheduleAutosave();
     });
 
     $('#reset-btn').addEventListener('click', () => {
@@ -1568,24 +2086,30 @@
       state.scale = tpl.defaultScale;
       state.angle = tpl.defaultAngle;
       state.shadow = 68;
+      state.shadowStyle = 'ambient';
+      state.shadowColor = '#0a0908';
       state.radius = 16;
       state.grain = 12;
       state.vignette = 18;
       state.gobo = 'none';
       state.bgPattern = 'none';
+      state.gradientType = 'linear';
+      state.gradientAngle = 135;
       state.showGuides = false;
       state.borderWidth = 0;
       state.slotMedia[state.activeSlot] = DEFAULT_SLOT_MEDIA();
       syncInspectorControls();
       renderAnalysisCard();
       scheduleRender();
+      pushHistory(true);
       showToast('Page reset to defaults');
     });
 
-    // Pages actions
-    $('#add-page-btn').addEventListener('click', addPage);
-    $('#dup-page-btn').addEventListener('click', duplicatePage);
-    $('#del-page-btn').addEventListener('click', deletePage);
+    // Canva-style Add Page footer + starter pills
+    $('#add-page-btn').addEventListener('click', () => addPage());
+    $$('#pages-footer .starter-pill').forEach((btn) => {
+      btn.addEventListener('click', () => addPage(btn.dataset.starter));
+    });
 
     // Free Board add buttons
     $$('#board-toolbar .add-chip').forEach((btn) => {
@@ -1603,29 +2127,11 @@
         scheduleRender();
       });
     });
-
-    $('#el-text-input').addEventListener('input', (e) => {
-      const el = getSelectedElement();
-      if (!el || el.type !== 'text') return;
-      el.text = e.target.value;
-      scheduleRender(true);
-    });
-    $('#el-text-color').addEventListener('input', (e) => {
-      const el = getSelectedElement();
-      if (!el || el.type !== 'text') return;
-      el.color = e.target.value;
-      scheduleRender(true);
-    });
+    $('#el-text-input').addEventListener('input', (e) => { const el = getSelectedElement(); if (el?.type === 'text') { el.text = e.target.value; scheduleRender(true); } });
+    $('#el-text-color').addEventListener('input', (e) => { const el = getSelectedElement(); if (el?.type === 'text') { el.color = e.target.value; scheduleRender(true); } });
     $$('#el-font-switcher .seg-btn').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const el = getSelectedElement();
-        if (!el || el.type !== 'text') return;
-        el.font = btn.dataset.elfont;
-        syncElementControls();
-        scheduleRender();
-      });
+      btn.addEventListener('click', () => { const el = getSelectedElement(); if (el?.type === 'text') { el.font = btn.dataset.elfont; syncElementControls(); scheduleRender(); } });
     });
-
     const bindElRange = (id, key, valId, fmt) => {
       $(id).addEventListener('input', (e) => {
         const el = getSelectedElement();
@@ -1643,21 +2149,11 @@
 
     $('#el-back-btn').addEventListener('click', () => {
       const idx = (state.elements || []).findIndex((e) => e.id === state.selectedElementId);
-      if (idx > 0) {
-        const [item] = state.elements.splice(idx, 1);
-        state.elements.splice(idx - 1, 0, item);
-        renderSlots();
-        scheduleRender();
-      }
+      if (idx > 0) { const [item] = state.elements.splice(idx, 1); state.elements.splice(idx - 1, 0, item); renderSlots(); scheduleRender(); }
     });
     $('#el-front-btn').addEventListener('click', () => {
       const idx = (state.elements || []).findIndex((e) => e.id === state.selectedElementId);
-      if (idx >= 0 && idx < state.elements.length - 1) {
-        const [item] = state.elements.splice(idx, 1);
-        state.elements.splice(idx + 1, 0, item);
-        renderSlots();
-        scheduleRender();
-      }
+      if (idx >= 0 && idx < state.elements.length - 1) { const [item] = state.elements.splice(idx, 1); state.elements.splice(idx + 1, 0, item); renderSlots(); scheduleRender(); }
     });
     $('#el-dup-btn').addEventListener('click', () => {
       const el = getSelectedElement();
@@ -1683,23 +2179,54 @@
     $$('#grid-frame-switcher .seg-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
         state.gridFrame = btn.dataset.gframe;
+        state.slotFrames = {}; // Apply new default frame across grid cells
         $$('#grid-frame-switcher .seg-btn').forEach((b) => b.classList.toggle('active', b === btn));
+        $('#device-style-group').hidden = !supportsDeviceStyle(state);
+        syncIGMetaControls();
         scheduleRender();
       });
+    });
+    $('#grid-border-color').addEventListener('input', (e) => {
+      state.borderColor = e.target.value;
+      scheduleRender(true);
     });
     $('#toggle-grid-numbers').addEventListener('change', (e) => {
       state.showGridNumbers = e.target.checked;
       scheduleRender();
     });
 
-    // Core & Extra ratios
+    // Device / Mockup Style switcher (Phone / Android / Clay / Card / Frameless)
+    $$('#device-style-switcher .seg-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.deviceStyle = btn.dataset.device;
+        $$('#device-style-switcher .seg-btn').forEach((b) => b.classList.toggle('active', b === btn));
+        scheduleRender();
+        pushHistory(true);
+        showToast(`Mockup style: ${btn.textContent}`);
+      });
+    });
+
+    // Shadow Style & tint color
+    $$('#shadow-style-switcher .seg-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.shadowStyle = btn.dataset.shstyle;
+        $$('#shadow-style-switcher .seg-btn').forEach((b) => b.classList.toggle('active', b === btn));
+        scheduleRender();
+      });
+    });
+    $('#shadow-color-input').addEventListener('input', (e) => {
+      state.shadowColor = e.target.value;
+      scheduleRender(true);
+    });
+
+    // Core, Preset & Custom W×H ratios (user-controlled — locked against template switches)
     $$('#ratio-switcher .seg-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
         state.ratio = btn.dataset.ratio;
         syncRatioUI();
-        fitCanvasFrame();
-        renderPagesBar();
+        updatePageCardChrome(activePageIndex);
         scheduleRender();
+        pushHistory(true);
       });
     });
     els.moreRatioBtn.addEventListener('click', (e) => {
@@ -1714,11 +2241,24 @@
         state.ratio = item.dataset.ratio;
         els.moreRatioMenu.hidden = true;
         syncRatioUI();
-        fitCanvasFrame();
-        renderPagesBar();
+        updatePageCardChrome(activePageIndex);
         scheduleRender();
+        pushHistory(true);
         showToast(`Canvas set to ${RATIOS[state.ratio].label}`);
       });
+    });
+    $('#apply-custom-size-btn').addEventListener('click', () => {
+      const w = Math.max(200, Math.min(4096, Math.round(Number($('#custom-w-input').value) || 1600)));
+      const h = Math.max(200, Math.min(4096, Math.round(Number($('#custom-h-input').value) || 1200)));
+      state.customWidth = w;
+      state.customHeight = h;
+      state.ratio = 'custom';
+      els.moreRatioMenu.hidden = true;
+      syncRatioUI();
+      updatePageCardChrome(activePageIndex);
+      scheduleRender();
+      pushHistory(true);
+      showToast(`Custom size set to ${w} × ${h}px`);
     });
 
     // Category tabs
@@ -1748,21 +2288,13 @@
     ['dragleave', 'drop'].forEach((ev) => dropzone.addEventListener(ev, (e) => { e.preventDefault(); dropzone.classList.remove('drag-over'); }));
     dropzone.addEventListener('drop', (e) => handleUploadedFiles(e.dataTransfer.files));
 
-    // Stage direct drop
-    const stage = $('#stage');
-    let dragCounter = 0;
-    stage.addEventListener('dragenter', (e) => { e.preventDefault(); dragCounter++; els.stageDropOverlay.hidden = false; });
-    stage.addEventListener('dragover', (e) => e.preventDefault());
-    stage.addEventListener('dragleave', () => { dragCounter = Math.max(0, dragCounter - 1); if (dragCounter === 0) els.stageDropOverlay.hidden = true; });
-    stage.addEventListener('drop', (e) => { e.preventDefault(); dragCounter = 0; els.stageDropOverlay.hidden = true; handleUploadedFiles(e.dataTransfer.files, state.activeSlot); });
-
     // Analyzer & Smart Match
     $('#crop-fix-btn').addEventListener('click', () => {
-      state.slotMedia[state.activeSlot] = { ...(state.slotMedia[state.activeSlot] || DEFAULT_SLOT_MEDIA()), fit: 'contain' };
+      state.slotMedia[state.activeSlot] = { ...DEFAULT_SLOT_MEDIA(), ...(state.slotMedia[state.activeSlot] || {}), fit: 'smart' };
       syncMediaControls();
       renderAnalysisCard();
       scheduleRender();
-      showToast('Switched to Fit');
+      showToast('Switched to Smart Fit');
     });
     $('#smart-match-btn').addEventListener('click', smartMatchActiveDesign);
     $('#auto-brand-btn').addEventListener('click', autoStyleFromBrand);
@@ -1784,33 +2316,85 @@
     bindRange('#slider-grid-gap', 'gridGap', '#val-grid-gap', (v) => String(v));
     bindRange('#slider-grid-pad', 'gridPadding', '#val-grid-pad', (v) => `${v}%`);
     bindRange('#slider-border-width', 'borderWidth', '#val-border-width', (v) => `${v}px`);
+    bindRange('#slider-grad-angle', 'gradientAngle', '#val-grad-angle', (v) => `${v}°`);
 
     $('#browser-url-input').addEventListener('input', (e) => { state.browserUrl = e.target.value; scheduleRender(true); });
     $('#toggle-guides').addEventListener('change', (e) => { state.showGuides = e.target.checked; scheduleRender(); });
 
-    // Media fit/zoom/pan
+    // Image Fit, Rotate, Flip & Adjustments
     $$('#fit-switcher .seg-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
-        state.slotMedia[state.activeSlot] = { ...(state.slotMedia[state.activeSlot] || DEFAULT_SLOT_MEDIA()), fit: btn.dataset.fit };
+        const media = { ...DEFAULT_SLOT_MEDIA(), ...(state.slotMedia[state.activeSlot] || {}) };
+        media.fit = btn.dataset.fit;
+        state.slotMedia[state.activeSlot] = media;
         $$('#fit-switcher .seg-btn').forEach((b) => b.classList.toggle('active', b === btn));
+        if (popoverOpen) renderPopoverContents();
         renderAnalysisCard();
         scheduleRender();
       });
     });
+    $('#img-rot-btn').addEventListener('click', () => {
+      const media = { ...DEFAULT_SLOT_MEDIA(), ...(state.slotMedia[state.activeSlot] || {}) };
+      media.rotate = ((media.rotate || 0) + 90) % 360;
+      state.slotMedia[state.activeSlot] = media;
+      syncMediaControls();
+      if (popoverOpen) renderPopoverContents();
+      scheduleRender();
+    });
+    $('#img-fliph-btn').addEventListener('click', () => {
+      const media = { ...DEFAULT_SLOT_MEDIA(), ...(state.slotMedia[state.activeSlot] || {}) };
+      media.flipH = !media.flipH;
+      state.slotMedia[state.activeSlot] = media;
+      syncMediaControls();
+      if (popoverOpen) renderPopoverContents();
+      scheduleRender();
+    });
+    $('#img-flipv-btn').addEventListener('click', () => {
+      const media = { ...DEFAULT_SLOT_MEDIA(), ...(state.slotMedia[state.activeSlot] || {}) };
+      media.flipV = !media.flipV;
+      state.slotMedia[state.activeSlot] = media;
+      syncMediaControls();
+      if (popoverOpen) renderPopoverContents();
+      scheduleRender();
+    });
     const bindMediaRange = (id, key, valId, fmt) => {
       $(id).addEventListener('input', (e) => {
-        const media = state.slotMedia[state.activeSlot] || DEFAULT_SLOT_MEDIA();
+        const media = { ...DEFAULT_SLOT_MEDIA(), ...(state.slotMedia[state.activeSlot] || {}) };
         media[key] = Number(e.target.value);
         state.slotMedia[state.activeSlot] = media;
         $(valId).textContent = fmt(media[key]);
+        if (popoverOpen && key === 'zoom') {
+          $('#popover-zoom-slider').value = media.zoom;
+          $('#popover-zoom-val').textContent = `${media.zoom}%`;
+        }
         scheduleRender(true);
       });
     };
     bindMediaRange('#slider-media-zoom', 'zoom', '#val-media-zoom', (v) => `${v}%`);
     bindMediaRange('#slider-pan-x', 'panX', '#val-pan-x', (v) => String(v));
     bindMediaRange('#slider-pan-y', 'panY', '#val-pan-y', (v) => String(v));
+    bindMediaRange('#slider-bright', 'brightness', '#val-bright', (v) => `${v}%`);
+    bindMediaRange('#slider-contrast', 'contrast', '#val-contrast', (v) => `${v}%`);
+    bindMediaRange('#slider-sat', 'saturation', '#val-sat', (v) => `${v}%`);
+    bindMediaRange('#slider-blur', 'blur', '#val-blur', (v) => `${v}px`);
+    $('#reset-img-adjust-btn').addEventListener('click', () => {
+      state.slotMedia[state.activeSlot] = DEFAULT_SLOT_MEDIA();
+      syncMediaControls();
+      if (popoverOpen) renderPopoverContents();
+      renderAnalysisCard();
+      scheduleRender();
+      showToast('Image adjustments reset');
+    });
 
-    // Backdrop custom colors + 2-color gradient + pattern + gobo
+    // Per-card Instagram Editor
+    $('#ig-handle-input').addEventListener('input', (e) => { getSlotMeta().handle = e.target.value; scheduleRender(true); });
+    $('#ig-likes-input').addEventListener('input', (e) => { getSlotMeta().likes = e.target.value; scheduleRender(true); });
+    $('#ig-subtitle-input').addEventListener('input', (e) => { getSlotMeta().subtitle = e.target.value; scheduleRender(true); });
+    $('#ig-caption-input').addEventListener('input', (e) => { getSlotMeta().caption = e.target.value; scheduleRender(true); });
+    $('#ig-verified-toggle').addEventListener('change', (e) => { getSlotMeta().verified = e.target.checked; scheduleRender(); });
+    $('#ig-liked-toggle').addEventListener('change', (e) => { getSlotMeta().liked = e.target.checked; scheduleRender(); });
+
+    // Backdrop colors, gradient mode/angle, pattern, gobo
     $('#custom-bg-color').addEventListener('input', (e) => {
       const prev = state.backdrop;
       state.customBgColor = e.target.value;
@@ -1831,6 +2415,13 @@
       $('#custom-bg-color2-wrap').hidden = !state.customBgGradient;
       renderBackdrops();
       scheduleRender();
+    });
+    $$('#grad-type-switcher .seg-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.gradientType = btn.dataset.gtype;
+        $$('#grad-type-switcher .seg-btn').forEach((b) => b.classList.toggle('active', b === btn));
+        scheduleRender();
+      });
     });
     $('#use-palette-bg-btn').addEventListener('click', () => {
       state.backdrop = 'palette-gradient';
@@ -1869,16 +2460,13 @@
       });
     });
 
-    // Caption controls
+    // Caption Pos, Font, Style, Color & Fields
     $('#toggle-caption').addEventListener('change', (e) => {
       state.showCaption = e.target.checked;
       $('#caption-controls').classList.toggle('disabled', !state.showCaption);
       scheduleRender();
     });
-    $('#toggle-palette-chips').addEventListener('change', (e) => {
-      state.showPaletteChips = e.target.checked;
-      scheduleRender();
-    });
+    $('#toggle-palette-chips').addEventListener('change', (e) => { state.showPaletteChips = e.target.checked; scheduleRender(); });
     $$('#caption-style-switcher .seg-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
         state.captionStyle = btn.dataset.capstyle;
@@ -1886,22 +2474,38 @@
         scheduleRender();
       });
     });
+    $$('#caption-pos-switcher .seg-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.captionPos = btn.dataset.cappos;
+        $$('#caption-pos-switcher .seg-btn').forEach((b) => b.classList.toggle('active', b === btn));
+        scheduleRender();
+      });
+    });
+    $$('#caption-font-switcher .seg-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.captionFont = btn.dataset.capfont;
+        $$('#caption-font-switcher .seg-btn').forEach((b) => b.classList.toggle('active', b === btn));
+        scheduleRender();
+      });
+    });
+    $('#caption-color').addEventListener('input', (e) => { state.captionColor = e.target.value; scheduleRender(true); });
+    $('#caption-color-auto').addEventListener('click', () => { state.captionColor = ''; scheduleRender(); showToast('Caption color set to Auto'); });
     $('#caption-title').addEventListener('input', (e) => { userCaptionEdited = true; state.captionTitle = e.target.value; scheduleRender(true); });
     $('#caption-subtitle').addEventListener('input', (e) => { userCaptionEdited = true; state.captionSubtitle = e.target.value; scheduleRender(true); });
     $('#caption-year').addEventListener('input', (e) => { state.captionYear = e.target.value; scheduleRender(true); });
 
-    // Exports & PDF
+    // Exports, PDF & Project Save/Load
     $('#copy-btn').addEventListener('click', copyToClipboard);
     $('#export-btn').addEventListener('click', () => exportRender('png', 2));
     $('#export-pdf-btn').addEventListener('click', () => exportPagesToPDF(pages, projectTitle));
-    $('#menu-export-pdf').addEventListener('click', () => {
-      els.exportMenu.hidden = true;
-      exportPagesToPDF(pages, projectTitle);
-    });
+    $('#menu-export-pdf').addEventListener('click', () => { els.exportMenu.hidden = true; exportPagesToPDF(pages, projectTitle); });
     $('#export-pack-btn').addEventListener('click', () => openPackModal('portfolio'));
-    $('#menu-export-pack').addEventListener('click', () => {
-      els.exportMenu.hidden = true;
-      openPackModal('campaign');
+    $('#menu-export-pack').addEventListener('click', () => { els.exportMenu.hidden = true; openPackModal('campaign'); });
+    $('#menu-save-project').addEventListener('click', () => { els.exportMenu.hidden = true; saveProjectFile(); });
+    $('#menu-load-project').addEventListener('click', () => { els.exportMenu.hidden = true; $('#project-file-input').click(); });
+    $('#project-file-input').addEventListener('change', (e) => {
+      if (e.target.files?.[0]) loadProjectFile(e.target.files[0]);
+      e.target.value = '';
     });
 
     els.exportMenuBtn.addEventListener('click', (e) => {
@@ -1940,20 +2544,29 @@
     $('#pack-pdf-btn').addEventListener('click', downloadPackPDF);
     els.packModal.addEventListener('click', (e) => { if (e.target === els.packModal) closePack(); });
 
+    // Keyboard shortcuts: Esc, Undo/Redo, Save PNG
     document.addEventListener('keydown', (e) => {
+      const inInput = ['INPUT', 'TEXTAREA'].includes(document.activeElement?.tagName);
       if (e.key === 'Escape') {
         els.exportMenu.hidden = true;
         els.moreRatioMenu.hidden = true;
         els.packModal.hidden = true;
         closeBlockPopover();
       }
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
+      if ((e.metaKey || e.ctrlKey) && !inInput && e.key.toLowerCase() === 'z') {
+        e.preventDefault();
+        if (e.shiftKey) redo();
+        else undo();
+      } else if ((e.metaKey || e.ctrlKey) && !inInput && e.key.toLowerCase() === 'y') {
+        e.preventDefault();
+        redo();
+      } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
         e.preventDefault();
         exportRender('png', 2);
       }
     });
 
-    bindBoardPointerEvents();
+    bindPopoverEvents();
   }
 
   // ==========================================================================
@@ -1961,18 +2574,11 @@
   // ==========================================================================
 
   async function init() {
+    tryLoadAutosave();
     renderStylePresets();
-    renderPagesBar();
-    renderAssets();
-    renderTemplates();
-    renderSlots();
-    renderFinishes();
-    renderBackdrops();
-    renderPaletteStrip();
-    syncInspectorControls();
-    syncRatioUI();
+    rebuildPagesDOM();
+    syncAllUI();
     bindEvents();
-    fitCanvasFrame();
 
     const sampleLoads = assets.map((a) => loadImage(a.src));
     const bgLoads = BACKDROPS.filter((b) => b.type === 'image').map(async (b) => {
@@ -1982,10 +2588,11 @@
 
     await Promise.all([...sampleLoads, ...bgLoads]);
     refreshPaletteFromActiveSlot();
-    scheduleRender();
+    renderAllPages(false);
+    pushHistory(true);
 
     if (document.fonts && document.fonts.ready) {
-      document.fonts.ready.then(() => scheduleRender());
+      document.fonts.ready.then(() => renderAllPages(false));
     }
   }
 

@@ -60,12 +60,34 @@
               <button type="button" class="menu-item" role="menuitem" data-ratio="a4">A4 Flyer <span class="menu-meta">1240×1754</span></button>
               <button type="button" class="menu-item" role="menuitem" data-ratio="letter">US Letter Flyer <span class="menu-meta">1275×1650</span></button>
               <button type="button" class="menu-item" role="menuitem" data-ratio="card">Business Card <span class="menu-meta">1050×600</span></button>
+              <div class="menu-sep"></div>
+              <div class="menu-label">Custom Size (px)</div>
+              <div class="custom-size-row" onclick="event.stopPropagation()">
+                <input type="number" id="custom-w-input" class="studio-input mini-num" min="200" max="4096" value="1600" aria-label="Custom width pixels" />
+                <span class="mono-meta">×</span>
+                <input type="number" id="custom-h-input" class="studio-input mini-num" min="200" max="4096" value="1200" aria-label="Custom height pixels" />
+                <button type="button" class="mini-action-btn" id="apply-custom-size-btn">Set</button>
+              </div>
             </div>
           </div>
         </div>
       </nav>
 
       <div class="topbar-right">
+        <div class="undo-redo-group">
+          <button type="button" class="icon-btn" id="undo-btn" title="Undo (Ctrl+Z)" aria-label="Undo" disabled>
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="9 14 4 9 9 4"/>
+              <path d="M20 20v-7a4 4 0 0 0-4-4H4"/>
+            </svg>
+          </button>
+          <button type="button" class="icon-btn" id="redo-btn" title="Redo (Ctrl+Shift+Z)" aria-label="Redo" disabled>
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="15 14 20 9 15 4"/>
+              <path d="M4 20v-7a4 4 0 0 1 4-4h12"/>
+            </svg>
+          </button>
+        </div>
         <button type="button" class="icon-btn" id="theme-toggle-btn" title="Toggle light/dark workspace" aria-label="Toggle workspace theme">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
             <circle cx="12" cy="12" r="4"/>
@@ -120,7 +142,12 @@
             <div class="menu-label">Multi-Page &amp; Packs</div>
             <button type="button" class="menu-item" role="menuitem" id="menu-export-pdf">Export All Pages as PDF</button>
             <button type="button" class="menu-item" role="menuitem" id="menu-export-pack">All-Sizes Campaign Pack…</button>
+            <div class="menu-sep"></div>
+            <div class="menu-label">Project File</div>
+            <button type="button" class="menu-item" role="menuitem" id="menu-save-project">Save Project (.stage.json)</button>
+            <button type="button" class="menu-item" role="menuitem" id="menu-load-project">Open Project…</button>
           </div>
+          <input type="file" id="project-file-input" accept=".json,.stage.json" hidden />
         </div>
       </div>
     </header>
@@ -222,10 +249,15 @@
         </div>
 
         <div class="stage-viewport" id="stage-viewport">
-          <div class="canvas-frame" id="canvas-frame">
-            <canvas id="preview-canvas"></canvas>
-            <div class="stage-drop-overlay" id="stage-drop-overlay" hidden>
-              <div class="stage-drop-pill">Drop to place in <strong id="drop-slot-name">active slot</strong></div>
+          <div class="pages-stack" id="pages-stack" aria-label="Document pages"></div>
+
+          <div class="pages-footer" id="pages-footer">
+            <button type="button" class="add-page-main-btn" id="add-page-btn">+ Add Page</button>
+            <div class="add-page-starters">
+              <button type="button" class="starter-pill" data-starter="grid-4up">+ 4-Up Grid</button>
+              <button type="button" class="starter-pill" data-starter="ig-carousel">+ IG Carousel</button>
+              <button type="button" class="starter-pill" data-starter="ig-story">+ IG Story</button>
+              <button type="button" class="starter-pill" data-starter="free-board">+ Free Board</button>
             </div>
           </div>
 
@@ -250,12 +282,20 @@
               <div class="popover-asset-grid" id="popover-asset-grid"></div>
             </div>
 
-            <div class="popover-section popover-row">
-              <div class="segmented" id="popover-fit-switcher">
-                <button type="button" class="seg-btn active" data-pfit="cover">Fill</button>
-                <button type="button" class="seg-btn" data-pfit="contain">Fit</button>
+            <div class="popover-section">
+              <div class="popover-row" style="margin-bottom:6px;">
+                <div class="segmented" id="popover-fit-switcher">
+                  <button type="button" class="seg-btn active" data-pfit="cover">Fill</button>
+                  <button type="button" class="seg-btn" data-pfit="contain">Fit</button>
+                  <button type="button" class="seg-btn" data-pfit="smart" title="Auto edge-color match">Smart</button>
+                </div>
+                <button type="button" class="text-btn" id="popover-reset-btn">Reset</button>
               </div>
-              <button type="button" class="text-btn" id="popover-reset-btn">Reset Fit</button>
+              <div class="mini-transform-row">
+                <button type="button" class="mini-action-btn" id="popover-rot-btn" title="Rotate 90°">↻ 90°</button>
+                <button type="button" class="mini-action-btn" id="popover-fliph-btn" title="Flip Horizontal">⇄ Flip H</button>
+                <button type="button" class="mini-action-btn" id="popover-flipv-btn" title="Flip Vertical">⇅ Flip V</button>
+              </div>
             </div>
 
             <div class="popover-section">
@@ -267,12 +307,25 @@
             </div>
 
             <div class="popover-section" id="popover-frame-section" hidden>
-              <span class="popover-label" style="display:block;margin-bottom:5px;">Card Frame</span>
+              <span class="popover-label" style="display:block;margin-bottom:5px;">Block Frame</span>
               <div class="segmented seg-wrap" id="popover-frame-switcher">
                 <button type="button" class="seg-btn" data-pframe="card">Card</button>
-                <button type="button" class="seg-btn" data-pframe="ig-post">IG Post</button>
+                <button type="button" class="seg-btn" data-pframe="ig-post">IG</button>
+                <button type="button" class="seg-btn" data-pframe="phone">Phone</button>
                 <button type="button" class="seg-btn" data-pframe="browser">Web</button>
                 <button type="button" class="seg-btn" data-pframe="poster">Print</button>
+              </div>
+            </div>
+
+            <div class="popover-section" id="popover-ig-section" hidden>
+              <span class="popover-label" style="display:block;margin-bottom:5px;">Instagram Card</span>
+              <div class="control-grid-2" style="margin-bottom:5px;">
+                <input type="text" id="popover-ig-handle" class="studio-input mini-inp" placeholder="@handle" />
+                <input type="text" id="popover-ig-likes" class="studio-input mini-inp" placeholder="1,284 likes" />
+              </div>
+              <div class="mini-toggle-row">
+                <label class="mini-check"><input type="checkbox" id="popover-ig-verified" /><span>Verified</span></label>
+                <label class="mini-check"><input type="checkbox" id="popover-ig-liked" /><span>Red Heart</span></label>
               </div>
             </div>
 
@@ -285,10 +338,12 @@
           </div>
         </div>
 
-        <!-- Bottom Dock: Minimal Click-Canvas Hint + Smart Quick Actions -->
+        <!-- Bottom Dock: Minimal Status Hint + Smart Quick Actions -->
         <div class="stage-dock">
           <div class="slot-strip" id="slot-strip" aria-label="Active block status"></div>
           <div class="stage-meta">
+            <span class="mono-meta" id="page-count-badge">Page 1 / 1</span>
+            <span class="meta-dot">·</span>
             <span class="mono-meta" id="canvas-dim-badge">1920 × 1080</span>
             <span class="meta-dot">·</span>
             <button type="button" class="text-btn subtle-btn" id="smart-match-btn" title="Auto-pick best layout and ratio for this design">
@@ -298,16 +353,8 @@
             <button type="button" class="text-btn subtle-btn" id="auto-brand-btn" title="Style page using extracted brand colors">
               Auto-Style
             </button>
-          </div>
-        </div>
-
-        <!-- Multi-Page Strip -->
-        <div class="pages-bar" id="pages-bar" aria-label="Document pages">
-          <div class="pages-list" id="pages-list"></div>
-          <div class="pages-actions">
-            <button type="button" class="page-action-btn" id="add-page-btn" title="Add a new page">+ Page</button>
-            <button type="button" class="page-action-btn" id="dup-page-btn" title="Duplicate current page">Duplicate</button>
-            <button type="button" class="page-action-btn danger-hover" id="del-page-btn" title="Delete current page">Delete</button>
+            <span class="meta-dot">·</span>
+            <span class="autosave-hint" id="autosave-hint">Saved</span>
           </div>
         </div>
       </section>
@@ -423,10 +470,11 @@
             </summary>
             <div class="group-body">
               <div class="control-block">
-                <label class="control-label">Cell Frame</label>
+                <label class="control-label">Default Cell Frame</label>
                 <div class="segmented seg-wrap" id="grid-frame-switcher">
                   <button type="button" class="seg-btn active" data-gframe="card">Card</button>
-                  <button type="button" class="seg-btn" data-gframe="ig-post">IG Post</button>
+                  <button type="button" class="seg-btn" data-gframe="ig-post">IG</button>
+                  <button type="button" class="seg-btn" data-gframe="phone">Phone</button>
                   <button type="button" class="seg-btn" data-gframe="browser">Web</button>
                   <button type="button" class="seg-btn" data-gframe="poster">Print</button>
                 </div>
@@ -457,8 +505,15 @@
                   </div>
                   <input type="range" id="slider-border-width" class="studio-slider" min="0" max="8" value="0" />
                 </div>
-                <div class="control-block toggle-inline">
-                  <label class="control-label" for="toggle-grid-numbers">Numbers</label>
+                <div class="control-block color-custom-row-stack">
+                  <label class="control-label" for="grid-border-color">Border Color</label>
+                  <input type="color" id="grid-border-color" class="mini-color" value="#ffffff" />
+                </div>
+              </div>
+
+              <div class="control-block">
+                <div class="control-row">
+                  <label class="control-label" for="toggle-grid-numbers">Item Numbers (01, 02…)</label>
                   <label class="toggle-switch" aria-label="Show 01, 02 numbering badges on grid items">
                     <input type="checkbox" id="toggle-grid-numbers" />
                     <span class="toggle-track"></span>
@@ -475,6 +530,17 @@
               <span class="mono-hint" id="active-template-badge">MacBook Pro</span>
             </summary>
             <div class="group-body">
+              <div class="control-block" id="device-style-group" hidden>
+                <label class="control-label">Device / Mockup Style</label>
+                <div class="segmented seg-wrap" id="device-style-switcher" role="group" aria-label="Device mockup style">
+                  <button type="button" class="seg-btn active" data-device="phone" title="Titanium iPhone with Dynamic Island">iPhone</button>
+                  <button type="button" class="seg-btn" data-device="android" title="Thin-bezel Android punch-hole">Android</button>
+                  <button type="button" class="seg-btn" data-device="clay" title="Minimal sculpted matte clay frame">Clay</button>
+                  <button type="button" class="seg-btn" data-device="card" title="Flat rounded Story/Post card">Card</button>
+                  <button type="button" class="seg-btn" data-device="frameless" title="Edge-to-edge frameless">None</button>
+                </div>
+              </div>
+
               <div class="control-block">
                 <label class="control-label">Finish Color</label>
                 <div class="finish-swatches" id="finish-swatches" role="radiogroup" aria-label="Frame finish"></div>
@@ -518,13 +584,26 @@
                   <input type="range" id="slider-radius" class="studio-slider" min="0" max="36" value="16" />
                 </div>
               </div>
+
+              <div class="control-block">
+                <div class="control-row">
+                  <label class="control-label">Shadow Style</label>
+                  <input type="color" id="shadow-color-input" class="mini-color mini-color-inline" value="#0a0908" title="Shadow tint color" aria-label="Shadow color" />
+                </div>
+                <div class="segmented seg-wrap" id="shadow-style-switcher" role="group" aria-label="Shadow style">
+                  <button type="button" class="seg-btn active" data-shstyle="ambient">Soft</button>
+                  <button type="button" class="seg-btn" data-shstyle="directional">Side</button>
+                  <button type="button" class="seg-btn" data-shstyle="warm">Warm</button>
+                  <button type="button" class="seg-btn" data-shstyle="hard">Hard</button>
+                </div>
+              </div>
             </div>
           </details>
 
-          <!-- 5. Image Fit -->
+          <!-- 5. Image Fit & Adjustments -->
           <details class="inspector-group">
             <summary class="group-summary">
-              <span class="section-title">Image Fit</span>
+              <span class="section-title">Image &amp; Adjust</span>
               <span class="mono-hint" id="active-slot-label">Screen</span>
             </summary>
             <div class="group-body">
@@ -532,6 +611,15 @@
                 <div class="segmented" id="fit-switcher" role="group" aria-label="Image fit mode">
                   <button type="button" class="seg-btn active" data-fit="cover">Fill</button>
                   <button type="button" class="seg-btn" data-fit="contain">Fit</button>
+                  <button type="button" class="seg-btn" data-fit="smart" title="Auto-fill margins with sampled edge color">Smart Fit</button>
+                </div>
+              </div>
+
+              <div class="control-block">
+                <div class="mini-transform-row">
+                  <button type="button" class="mini-action-btn" id="img-rot-btn" title="Rotate 90° clockwise">↻ 90°</button>
+                  <button type="button" class="mini-action-btn" id="img-fliph-btn" title="Flip horizontally">⇄ Flip H</button>
+                  <button type="button" class="mini-action-btn" id="img-flipv-btn" title="Flip vertically">⇅ Flip V</button>
                 </div>
               </div>
 
@@ -568,6 +656,76 @@
                   </div>
                   <input type="range" id="slider-pan-y" class="studio-slider" min="-100" max="100" value="0" />
                 </div>
+              </div>
+
+              <div class="control-grid-2">
+                <div class="control-block">
+                  <div class="control-row">
+                    <label class="control-label" for="slider-bright">Light</label>
+                    <span class="control-val" id="val-bright">100%</span>
+                  </div>
+                  <input type="range" id="slider-bright" class="studio-slider" min="50" max="150" value="100" />
+                </div>
+                <div class="control-block">
+                  <div class="control-row">
+                    <label class="control-label" for="slider-contrast">Contrast</label>
+                    <span class="control-val" id="val-contrast">100%</span>
+                  </div>
+                  <input type="range" id="slider-contrast" class="studio-slider" min="50" max="150" value="100" />
+                </div>
+              </div>
+
+              <div class="control-grid-2">
+                <div class="control-block">
+                  <div class="control-row">
+                    <label class="control-label" for="slider-sat">Color</label>
+                    <span class="control-val" id="val-sat">100%</span>
+                  </div>
+                  <input type="range" id="slider-sat" class="studio-slider" min="0" max="200" value="100" />
+                </div>
+                <div class="control-block">
+                  <div class="control-row">
+                    <label class="control-label" for="slider-blur">Blur</label>
+                    <span class="control-val" id="val-blur">0px</span>
+                  </div>
+                  <input type="range" id="slider-blur" class="studio-slider" min="0" max="12" value="0" />
+                </div>
+              </div>
+
+              <div class="control-block" style="text-align:right;">
+                <button type="button" class="text-btn subtle-btn" id="reset-img-adjust-btn">Reset Image Adjustments</button>
+              </div>
+            </div>
+          </details>
+
+          <!-- 5b. Per-Card Instagram Settings -->
+          <details class="inspector-group" id="ig-meta-group" hidden>
+            <summary class="group-summary">
+              <span class="section-title">Instagram Card</span>
+              <span class="mono-hint" id="ig-slot-hint">Slide 1</span>
+            </summary>
+            <div class="group-body">
+              <div class="control-grid-2">
+                <div class="control-block">
+                  <label class="control-label" for="ig-handle-input">@Handle</label>
+                  <input type="text" id="ig-handle-input" class="studio-input" placeholder="atelierkova" spellcheck="false" />
+                </div>
+                <div class="control-block">
+                  <label class="control-label" for="ig-likes-input">Likes</label>
+                  <input type="text" id="ig-likes-input" class="studio-input" placeholder="1,482 likes" />
+                </div>
+              </div>
+              <div class="control-block">
+                <label class="control-label" for="ig-subtitle-input">Location / Subtitle</label>
+                <input type="text" id="ig-subtitle-input" class="studio-input" placeholder="Brand Showcase" />
+              </div>
+              <div class="control-block">
+                <label class="control-label" for="ig-caption-input">Post Caption</label>
+                <input type="text" id="ig-caption-input" class="studio-input" placeholder="Swipe to see more…" />
+              </div>
+              <div class="mini-toggle-row">
+                <label class="mini-check"><input type="checkbox" id="ig-verified-toggle" checked /><span>Verified Blue Check</span></label>
+                <label class="mini-check"><input type="checkbox" id="ig-liked-toggle" /><span>Red Heart Liked</span></label>
               </div>
             </div>
           </details>
@@ -607,6 +765,23 @@
                     <input type="color" id="custom-bg-color2" value="#c8b8a6" />
                     <span class="mono-val" id="custom-bg-hex2">#C8B8A6</span>
                   </div>
+                </div>
+              </div>
+
+              <div class="control-grid-2">
+                <div class="control-block">
+                  <label class="control-label">Gradient</label>
+                  <div class="segmented" id="grad-type-switcher">
+                    <button type="button" class="seg-btn active" data-gtype="linear">Linear</button>
+                    <button type="button" class="seg-btn" data-gtype="radial">Radial</button>
+                  </div>
+                </div>
+                <div class="control-block">
+                  <div class="control-row">
+                    <label class="control-label" for="slider-grad-angle">Angle</label>
+                    <span class="control-val" id="val-grad-angle">135°</span>
+                  </div>
+                  <input type="range" id="slider-grad-angle" class="studio-slider" min="0" max="360" value="135" />
                 </div>
               </div>
 
@@ -658,6 +833,25 @@
               </label>
             </summary>
             <div class="group-body caption-controls" id="caption-controls">
+              <div class="control-grid-2">
+                <div class="control-block">
+                  <label class="control-label">Position</label>
+                  <div class="segmented" id="caption-pos-switcher" role="group" aria-label="Caption placement">
+                    <button type="button" class="seg-btn active" data-cappos="bottom">Bottom</button>
+                    <button type="button" class="seg-btn" data-cappos="top">Top</button>
+                    <button type="button" class="seg-btn" data-cappos="corner">Corner</button>
+                  </div>
+                </div>
+                <div class="control-block">
+                  <label class="control-label">Font</label>
+                  <div class="segmented" id="caption-font-switcher" role="group" aria-label="Caption font">
+                    <button type="button" class="seg-btn active" data-capfont="serif">Serif</button>
+                    <button type="button" class="seg-btn" data-capfont="sans">Sans</button>
+                    <button type="button" class="seg-btn" data-capfont="mono">Mono</button>
+                  </div>
+                </div>
+              </div>
+
               <div class="control-block">
                 <label class="control-label">Style</label>
                 <div class="segmented" id="caption-style-switcher" role="group" aria-label="Caption layout style">
@@ -682,8 +876,18 @@
                   <label class="control-label" for="caption-year">Year</label>
                   <input type="text" id="caption-year" class="studio-input" value="2026" />
                 </div>
-                <div class="control-block toggle-inline">
-                  <label class="control-label" for="toggle-palette-chips">Colors</label>
+                <div class="control-block color-custom-row-stack">
+                  <div class="control-row" style="margin-bottom:3px;">
+                    <label class="control-label" for="caption-color">Color</label>
+                    <button type="button" class="text-btn subtle-btn" id="caption-color-auto" style="padding:0 3px;font-size:10px;">Auto</button>
+                  </div>
+                  <input type="color" id="caption-color" class="mini-color" value="#f3f2ee" />
+                </div>
+              </div>
+
+              <div class="control-block">
+                <div class="control-row">
+                  <label class="control-label" for="toggle-palette-chips">Show Palette Chips</label>
                   <label class="toggle-switch" aria-label="Include palette color chips">
                     <input type="checkbox" id="toggle-palette-chips" checked />
                     <span class="toggle-track"></span>

@@ -6,12 +6,15 @@ window.StageRenderer = (() => {
   let grainCanvas = null;
   let grainPatternCache = new WeakMap();
   const goboCache = new Map();
-  let backdropCache = { key: '', canvas: null };
+  const backdropCache = new Map();
+  const edgeColorCache = new WeakMap();
+  const hitBoxesByCanvas = new WeakMap();
   let activeDraft = false;
   let activeExport = false;
+  let activeShadowStyle = 'ambient';
+  let activeShadowColor = '#0a0908';
   let recordingHits = false;
   let lastSlotHits = [];
-  let lastCanvasRef = null;
 
   function registerSlotHit(ctx, slotId, x, y, w, h) {
     if (!recordingHits || !slotId) return;
@@ -22,12 +25,26 @@ window.StageRenderer = (() => {
     });
   }
 
-  function hitTestSlot(normX, normY, canvasW, canvasH) {
+  function hitTestSlot(canvasOrNormX, normXOrY, normYOrW, canvasWOrH, maybeH) {
+    // Support both hitTestSlot(canvas, normX, normY) and legacy hitTestSlot(normX, normY, w, h)
+    let hits = lastSlotHits;
+    let normX; let normY; let canvasW; let canvasH;
+    if (canvasOrNormX && typeof canvasOrNormX === 'object' && canvasOrNormX.width) {
+      hits = hitBoxesByCanvas.get(canvasOrNormX) || [];
+      normX = normXOrY;
+      normY = normYOrW;
+      canvasW = canvasOrNormX.width;
+      canvasH = canvasOrNormX.height;
+    } else {
+      normX = canvasOrNormX;
+      normY = normXOrY;
+      canvasW = normYOrW;
+      canvasH = canvasWOrH;
+    }
     const px = normX * canvasW;
     const py = normY * canvasH;
-    // Reverse order so top-most overlapping layer wins (e.g., front phone over laptop)
-    for (let i = lastSlotHits.length - 1; i >= 0; i--) {
-      const box = lastSlotHits[i];
+    for (let i = hits.length - 1; i >= 0; i--) {
+      const box = hits[i];
       try {
         const inv = box.matrix.inverse();
         const pt = inv.transformPoint(new DOMPoint(px, py));
@@ -39,6 +56,36 @@ window.StageRenderer = (() => {
       }
     }
     return null;
+  }
+
+  function sampleEdgeColor(img) {
+    if (!img || !img.complete || !img.naturalWidth) return '#1e1e20';
+    if (edgeColorCache.has(img)) return edgeColorCache.get(img);
+    try {
+      const s = 16;
+      const c = document.createElement('canvas');
+      c.width = s;
+      c.height = s;
+      const ctx = c.getContext('2d', { willReadFrequently: true });
+      ctx.drawImage(img, 0, 0, s, s);
+      const d = ctx.getImageData(0, 0, s, s).data;
+      let r = 0; let g = 0; let b = 0; let count = 0;
+      for (let y = 0; y < s; y++) {
+        for (let x = 0; x < s; x++) {
+          if (x === 0 || x === s - 1 || y === 0 || y === s - 1) {
+            const idx = (y * s + x) * 4;
+            if (d[idx + 3] > 180) {
+              r += d[idx]; g += d[idx + 1]; b += d[idx + 2]; count++;
+            }
+          }
+        }
+      }
+      const hex = count ? window.StagePalette.rgbToHex(r / count, g / count, b / count) : '#f3f0e8';
+      edgeColorCache.set(img, hex);
+      return hex;
+    } catch {
+      return '#f3f0e8';
+    }
   }
 
   function drawSlotPolygon(ctx, box, stroke, fill, dashed = false) {
@@ -76,7 +123,6 @@ window.StageRenderer = (() => {
     const ctx = c.getContext('2d');
     const imgData = ctx.createImageData(size, size);
     const d = imgData.data;
-    // Fine subtle film grain so white UI surfaces stay clean and smooth
     for (let i = 0; i < d.length; i += 4) {
       const n = Math.random();
       if (n > 0.5) {
@@ -164,14 +210,37 @@ window.StageRenderer = (() => {
 
   function applyShadow(ctx, intensity, offsetX, offsetY, blur, alphaScale = 1) {
     if (intensity <= 0) return;
-    ctx.shadowColor = `rgba(10, 9, 8, ${Math.min(0.65, intensity * 0.42 * alphaScale)})`;
-    const rawBlur = blur * (0.45 + intensity * 0.75);
-    // Cap expensive large blur radii during live previews; keep full quality on export
+    const rgb = window.StagePalette.hexToRgb(activeShadowColor || '#0a0908');
+    let sx = offsetX;
+    let sy = offsetY * (0.45 + intensity * 0.65);
+    let rawBlur = blur * (0.45 + intensity * 0.75);
+    let alpha = Math.min(0.68, intensity * 0.42 * alphaScale);
+
+    if (activeShadowStyle === 'directional') {
+      sx = Math.abs(offsetY) * 0.85 + 8;
+      sy = Math.abs(offsetY) * 1.15;
+      rawBlur *= 0.85;
+    } else if (activeShadowStyle === 'warm') {
+      ctx.shadowColor = `rgba(58, 36, 18, ${Math.min(0.62, intensity * 0.44 * alphaScale)})`;
+      sx = Math.abs(offsetY) * 0.55;
+      sy = Math.abs(offsetY) * 0.95;
+      ctx.shadowBlur = activeExport ? rawBlur * 1.05 : (activeDraft ? Math.min(24, rawBlur * 0.65) : Math.min(48, rawBlur));
+      ctx.shadowOffsetX = sx;
+      ctx.shadowOffsetY = sy;
+      return;
+    } else if (activeShadowStyle === 'hard') {
+      sx = Math.max(6, Math.round(14 * intensity));
+      sy = Math.max(6, Math.round(14 * intensity));
+      rawBlur = 0;
+      alpha = Math.min(0.85, intensity * 0.52);
+    }
+
+    ctx.shadowColor = `rgba(${rgb.r}, ${rgb.g}, ${rgb.b}, ${alpha})`;
     ctx.shadowBlur = activeExport
       ? rawBlur
       : (activeDraft ? Math.min(24, rawBlur * 0.65) : Math.min(48, rawBlur));
-    ctx.shadowOffsetX = offsetX;
-    ctx.shadowOffsetY = offsetY * (0.45 + intensity * 0.65);
+    ctx.shadowOffsetX = sx;
+    ctx.shadowOffsetY = sy;
   }
 
   function clearShadow(ctx) {
@@ -198,13 +267,17 @@ window.StageRenderer = (() => {
   let currentHitSlot = null;
 
   /**
-   * Draws an image into a rectangular slot with cover/contain, zoom, and pan.
+   * Draws an image into a rectangular slot with cover/contain/smart-fit,
+   * zoom, pan, rotate 90°, flip H/V, and brightness/contrast/saturation/blur.
    */
   function drawImageInRect(ctx, img, x, y, w, h, media = {}, bgFill = '#1b1b1d') {
     if (recordingHits && currentHitSlot) {
       registerSlotHit(ctx, currentHitSlot, x, y, w, h);
     }
-    ctx.fillStyle = bgFill;
+
+    const fit = media.fit || 'cover';
+    const effectiveBg = fit === 'smart' && img?.complete ? sampleEdgeColor(img) : bgFill;
+    ctx.fillStyle = effectiveBg;
     ctx.fillRect(x, y, w, h);
 
     if (!img || !img.complete || !img.naturalWidth) {
@@ -213,33 +286,31 @@ window.StageRenderer = (() => {
       return;
     }
 
-    const fit = media.fit || 'cover';
     const zoom = (media.zoom || 100) / 100;
     const panX = (media.panX || 0) / 100;
     const panY = (media.panY || 0) / 100;
+    const rotDeg = ((media.rotate || 0) % 360 + 360) % 360;
+    const swapped = rotDeg === 90 || rotDeg === 270;
+    const flipX = media.flipH ? -1 : 1;
+    const flipY = media.flipV ? -1 : 1;
 
-    const iw = img.naturalWidth;
-    const ih = img.naturalHeight;
+    const iw = swapped ? img.naturalHeight : img.naturalWidth;
+    const ih = swapped ? img.naturalWidth : img.naturalHeight;
     const imgRatio = iw / ih;
     const boxRatio = w / h;
 
-    let drawW;
-    let drawH;
-    if (fit === 'contain') {
+    let drawW; let drawH;
+    if (fit === 'contain' || fit === 'smart') {
       if (imgRatio > boxRatio) {
-        drawW = w;
-        drawH = w / imgRatio;
+        drawW = w; drawH = w / imgRatio;
       } else {
-        drawH = h;
-        drawW = h * imgRatio;
+        drawH = h; drawW = h * imgRatio;
       }
     } else {
       if (imgRatio > boxRatio) {
-        drawH = h;
-        drawW = h * imgRatio;
+        drawH = h; drawW = h * imgRatio;
       } else {
-        drawW = w;
-        drawH = w / imgRatio;
+        drawW = w; drawH = w / imgRatio;
       }
     }
 
@@ -248,13 +319,31 @@ window.StageRenderer = (() => {
 
     const maxPanX = Math.max(0, (drawW - w) / 2);
     const maxPanY = Math.max(0, (drawH - h) / 2);
+    const offX = -panX * (fit === 'contain' || fit === 'smart' ? w * 0.25 : maxPanX);
+    const offY = -panY * (fit === 'contain' || fit === 'smart' ? h * 0.25 : maxPanY);
 
-    const dx = x + (w - drawW) / 2 - panX * (fit === 'contain' ? w * 0.25 : maxPanX);
-    const dy = y + (h - drawH) / 2 - panY * (fit === 'contain' ? h * 0.25 : maxPanY);
+    const b = media.brightness ?? 100;
+    const c = media.contrast ?? 100;
+    const s = media.saturation ?? 100;
+    const bl = media.blur ?? 0;
+    const hasFilter = b !== 100 || c !== 100 || s !== 100 || bl > 0;
 
+    ctx.save();
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = activeDraft ? 'low' : 'high';
-    ctx.drawImage(img, dx, dy, drawW, drawH);
+    if (hasFilter && !activeDraft) {
+      ctx.filter = `brightness(${b}%) contrast(${c}%) saturate(${s}%) blur(${bl}px)`;
+    } else if (hasFilter && (b !== 100 || c !== 100 || s !== 100)) {
+      ctx.filter = `brightness(${b}%) contrast(${c}%) saturate(${s}%)`;
+    }
+
+    ctx.translate(x + w / 2 + offX, y + h / 2 + offY);
+    if (rotDeg) ctx.rotate((rotDeg * Math.PI) / 180);
+    if (flipX !== 1 || flipY !== 1) ctx.scale(flipX, flipY);
+    const rawW = swapped ? drawH : drawW;
+    const rawH = swapped ? drawW : drawH;
+    ctx.drawImage(img, -rawW / 2, -rawH / 2, rawW, rawH);
+    ctx.restore();
   }
 
   function drawGlassSheen(ctx, x, y, w, h, opacity = 0.085) {
@@ -300,6 +389,27 @@ window.StageRenderer = (() => {
     return preset ? preset.isLight : true;
   }
 
+  function createBackdropGradient(ctx, w, h, start, end, state) {
+    const mode = state.gradientType || 'linear';
+    if (mode === 'radial') {
+      const grad = ctx.createRadialGradient(w * 0.5, h * 0.46, 0, w * 0.5, h * 0.5, Math.max(w, h) * 0.76);
+      grad.addColorStop(0, start);
+      grad.addColorStop(1, end);
+      return grad;
+    }
+    const angleDeg = state.gradientAngle ?? 135;
+    const rad = ((angleDeg - 90) * Math.PI) / 180;
+    const halfDiag = Math.hypot(w, h) * 0.5;
+    const cx = w * 0.5;
+    const cy = h * 0.5;
+    const dx = Math.cos(rad) * halfDiag;
+    const dy = Math.sin(rad) * halfDiag;
+    const grad = ctx.createLinearGradient(cx - dx, cy - dy, cx + dx, cy + dy);
+    grad.addColorStop(0, start);
+    grad.addColorStop(1, end);
+    return grad;
+  }
+
   function drawBackdropRaw(ctx, w, h, state, images, isExport) {
     if (state.backdrop === 'transparent') {
       if (!isExport) {
@@ -324,20 +434,14 @@ window.StageRenderer = (() => {
       const start = state.customBgGradient && state.customBgColor2
         ? base
         : window.StagePalette.mixHex(base, '#ffffff', light ? 0.2 : 0.08);
-      const grad = ctx.createLinearGradient(0, 0, w, h);
-      grad.addColorStop(0, start);
-      grad.addColorStop(1, end);
-      ctx.fillStyle = grad;
+      ctx.fillStyle = createBackdropGradient(ctx, w, h, start, end, state);
       ctx.fillRect(0, 0, w, h);
       return;
     }
 
     if (state.backdrop === 'palette-gradient') {
       const pair = window.StagePalette.buildStudioGradient(state.palette);
-      const grad = ctx.createLinearGradient(0, 0, w, h);
-      grad.addColorStop(0, pair.from);
-      grad.addColorStop(1, pair.to);
-      ctx.fillStyle = grad;
+      ctx.fillStyle = createBackdropGradient(ctx, w, h, pair.from, pair.to, state);
       ctx.fillRect(0, 0, w, h);
       const glow = ctx.createRadialGradient(w * 0.22, h * 0.14, 0, w * 0.22, h * 0.14, Math.max(w, h) * 0.72);
       glow.addColorStop(0, 'rgba(255,255,255,0.28)');
@@ -359,10 +463,7 @@ window.StageRenderer = (() => {
       return;
     }
 
-    const grad = ctx.createLinearGradient(0, 0, w, h);
-    grad.addColorStop(0, preset.from);
-    grad.addColorStop(1, preset.to);
-    ctx.fillStyle = grad;
+    ctx.fillStyle = createBackdropGradient(ctx, w, h, preset.from, preset.to, state);
     ctx.fillRect(0, 0, w, h);
 
     const bloom = ctx.createRadialGradient(w * 0.25, h * 0.15, 0, w * 0.25, h * 0.15, Math.max(w, h) * 0.78);
@@ -427,24 +528,34 @@ window.StageRenderer = (() => {
     const hasCustom = Boolean(images.customBackdrop?.src);
     const key = [
       w, h, state.backdrop, state.customBgColor, state.customBgGradient ? state.customBgColor2 : '',
+      state.gradientType || 'linear', state.gradientAngle ?? 135,
       state.bgPattern || 'none', state.gobo,
       state.backdrop === 'palette-gradient' ? (state.palette || []).join(',') : '',
       bgImg?.naturalWidth || 0,
       hasCustom && state.backdrop === 'custom-image' ? images.customBackdrop.naturalWidth : 0,
     ].join('|');
 
-    if (backdropCache.key !== key) {
-      if (!backdropCache.canvas) backdropCache.canvas = document.createElement('canvas');
-      backdropCache.canvas.width = w;
-      backdropCache.canvas.height = h;
-      const bctx = backdropCache.canvas.getContext('2d');
-      bctx.clearRect(0, 0, w, h);
+    let cached = backdropCache.get(key);
+    if (cached) {
+      // Refresh LRU order
+      backdropCache.delete(key);
+      backdropCache.set(key, cached);
+    } else {
+      const c = document.createElement('canvas');
+      c.width = w;
+      c.height = h;
+      const bctx = c.getContext('2d');
       drawBackdropRaw(bctx, w, h, state, images, false);
       drawBgPattern(bctx, w, h, state);
       drawGoboOverlay(bctx, w, h, state.gobo);
-      backdropCache.key = key;
+      backdropCache.set(key, c);
+      cached = c;
+      if (backdropCache.size > 8) {
+        const oldestKey = backdropCache.keys().next().value;
+        backdropCache.delete(oldestKey);
+      }
     }
-    ctx.drawImage(backdropCache.canvas, 0, 0);
+    ctx.drawImage(cached, 0, 0);
   }
 
   function drawAtmosphere(ctx, w, h, state) {
@@ -688,25 +799,28 @@ window.StageRenderer = (() => {
     ctx.restore();
   }
 
-  function drawSinglePhone(ctx, cx, cy, phH, img, media, finish, shadow, radiusOverride) {
-    const aspect = 9 / 19.3;
+  function drawSinglePhone(ctx, cx, cy, phH, img, media, finish, shadow, radiusOverride, deviceStyle = 'phone') {
+    const aspect = deviceStyle === 'android' ? 9 / 20 : 9 / 19.3;
     const phW = phH * aspect;
-    const r = radiusOverride !== undefined ? radiusOverride : phW * 0.17;
-    const bezel = Math.max(8, phW * 0.036);
-    const frameThick = Math.max(4, phW * 0.017);
+    const r = radiusOverride !== undefined
+      ? radiusOverride
+      : (deviceStyle === 'android' ? phW * 0.11 : (deviceStyle === 'card' ? phW * 0.08 : phW * 0.17));
+    const bezel = Math.max(6, phW * (deviceStyle === 'android' ? 0.022 : (deviceStyle === 'clay' ? 0.048 : 0.036)));
+    const frameThick = Math.max(3, phW * (deviceStyle === 'clay' ? 0.038 : (deviceStyle === 'android' ? 0.014 : 0.017)));
 
     ctx.save();
     ctx.translate(cx, cy);
 
-    if (finish.id === 'none') {
+    if (finish.id === 'none' || deviceStyle === 'frameless' || deviceStyle === 'card') {
+      const flatR = deviceStyle === 'frameless' ? Math.max(6, phW * 0.04) : (deviceStyle === 'card' ? Math.max(12, phW * 0.09) : r);
       applyShadow(ctx, shadow, 0, phH * 0.055, phH * 0.12);
-      roundedRect(ctx, -phW / 2, -phH / 2, phW, phH, r);
+      roundedRect(ctx, -phW / 2, -phH / 2, phW, phH, flatR);
       ctx.fillStyle = '#111';
       ctx.fill();
       clearShadow(ctx);
       ctx.clip();
       drawImageInRect(ctx, img, -phW / 2, -phH / 2, phW, phH, media);
-      drawGlassSheen(ctx, -phW / 2, -phH / 2, phW, phH, 0.08);
+      if (deviceStyle !== 'frameless') drawGlassSheen(ctx, -phW / 2, -phH / 2, phW, phH, 0.06);
       ctx.restore();
       return;
     }
@@ -716,18 +830,53 @@ window.StageRenderer = (() => {
     const ow = phW + frameThick * 2;
     const oh = phH + frameThick * 2;
 
-    // Side hardware buttons
-    ctx.fillStyle = finish.edge;
-    // Left volume
-    roundedRect(ctx, ox - 3, -phH * 0.25, 4, phH * 0.075, 2);
-    ctx.fill();
-    roundedRect(ctx, ox - 3, -phH * 0.155, 4, phH * 0.075, 2);
-    ctx.fill();
-    // Right power
-    roundedRect(ctx, ox + ow - 1, -phH * 0.2, 4, phH * 0.11, 2);
-    ctx.fill();
+    if (deviceStyle === 'clay') {
+      // Sculpted matte clay frame (no side buttons, soft monochrome body)
+      const clayColor = finish.light ? '#ece9e2' : '#252529';
+      const clayInner = finish.light ? '#ded9cf' : '#1b1b1e';
+      applyShadow(ctx, shadow, phW * 0.02, phH * 0.055, phH * 0.13, 1.0);
+      roundedRect(ctx, ox, oy, ow, oh, r + frameThick * 1.1);
+      ctx.fillStyle = clayColor;
+      ctx.fill();
+      clearShadow(ctx);
+      ctx.strokeStyle = finish.light ? 'rgba(255,255,255,0.75)' : 'rgba(255,255,255,0.12)';
+      ctx.lineWidth = 1.5;
+      roundedRect(ctx, ox + 1, oy + 1, ow - 2, oh - 2, r + frameThick - 1);
+      ctx.stroke();
 
-    // Titanium outer band + drop shadow
+      const sx = -phW / 2 + bezel * 0.72;
+      const sy = -phH / 2 + bezel * 0.72;
+      const sw = phW - bezel * 1.44;
+      const sh = phH - bezel * 1.44;
+      ctx.save();
+      roundedRect(ctx, sx, sy, sw, sh, Math.max(8, r - bezel * 0.35));
+      ctx.fillStyle = clayInner;
+      ctx.fill();
+      ctx.clip();
+      drawImageInRect(ctx, img, sx, sy, sw, sh, media, clayInner);
+      ctx.restore();
+      ctx.restore();
+      return;
+    }
+
+    // Side hardware buttons (iPhone / Android)
+    ctx.fillStyle = finish.edge;
+    if (deviceStyle === 'android') {
+      // Right power + volume rocker
+      roundedRect(ctx, ox + ow - 1, -phH * 0.28, 3.5, phH * 0.12, 2);
+      ctx.fill();
+      roundedRect(ctx, ox + ow - 1, -phH * 0.12, 3.5, phH * 0.065, 2);
+      ctx.fill();
+    } else {
+      roundedRect(ctx, ox - 3, -phH * 0.25, 4, phH * 0.075, 2);
+      ctx.fill();
+      roundedRect(ctx, ox - 3, -phH * 0.155, 4, phH * 0.075, 2);
+      ctx.fill();
+      roundedRect(ctx, ox + ow - 1, -phH * 0.2, 4, phH * 0.11, 2);
+      ctx.fill();
+    }
+
+    // Outer metallic band + drop shadow
     applyShadow(ctx, shadow, phW * 0.03, phH * 0.06, phH * 0.125, 1.05);
     const bandGrad = ctx.createLinearGradient(ox, oy, ox + ow, oy + oh);
     bandGrad.addColorStop(0, finish.edge);
@@ -758,16 +907,29 @@ window.StageRenderer = (() => {
     drawImageInRect(ctx, img, sx, sy, sw, sh, media, '#0d0d0f');
     drawGlassSheen(ctx, sx, sy, sw, sh, 0.085);
 
-    // Dynamic Island
-    const diW = sw * 0.305;
-    const diH = Math.max(12, sw * 0.082);
-    ctx.fillStyle = '#09090b';
-    roundedRect(ctx, -diW / 2, sy + sw * 0.028, diW, diH, diH / 2);
-    ctx.fill();
-    ctx.fillStyle = '#1e222b';
-    ctx.beginPath();
-    ctx.arc(diW * 0.28, sy + sw * 0.028 + diH / 2, diH * 0.19, 0, Math.PI * 2);
-    ctx.fill();
+    if (deviceStyle === 'android') {
+      // Punch-hole camera dot
+      const camR = Math.max(4, sw * 0.025);
+      ctx.fillStyle = '#09090b';
+      ctx.beginPath();
+      ctx.arc(0, sy + sw * 0.048, camR, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#1f2530';
+      ctx.beginPath();
+      ctx.arc(0, sy + sw * 0.048, camR * 0.48, 0, Math.PI * 2);
+      ctx.fill();
+    } else {
+      // Dynamic Island
+      const diW = sw * 0.305;
+      const diH = Math.max(12, sw * 0.082);
+      ctx.fillStyle = '#09090b';
+      roundedRect(ctx, -diW / 2, sy + sw * 0.028, diW, diH, diH / 2);
+      ctx.fill();
+      ctx.fillStyle = '#1e222b';
+      ctx.beginPath();
+      ctx.arc(diW * 0.28, sy + sw * 0.028 + diH / 2, diH * 0.19, 0, Math.PI * 2);
+      ctx.fill();
+    }
     ctx.restore();
 
     // Subtle specular metallic outline
@@ -781,19 +943,20 @@ window.StageRenderer = (() => {
 
   function drawIPhone(ctx, w, h, state, images, finish, shadow) {
     const phH = Math.min(h * 0.78, w * 0.88);
-    drawSinglePhone(ctx, 0, 0, phH, images.slots.main, state.slotMedia.main, finish, shadow);
+    drawSinglePhone(ctx, 0, 0, phH, images.slots.main, state.slotMedia.main, finish, shadow, undefined, state.deviceStyle || 'phone');
   }
 
   function drawDualPhone(ctx, w, h, state, images, finish, shadow) {
     const phH = Math.min(h * 0.7, w * 0.62);
     const gap = phH * 0.26;
+    const style = state.deviceStyle || 'phone';
 
     // Back left phone
     ctx.save();
     ctx.translate(-gap * 0.92, -phH * 0.03);
     ctx.rotate(-0.08);
     currentHitSlot = 'secondary';
-    drawSinglePhone(ctx, 0, 0, phH * 0.93, images.slots.secondary || images.slots.main, state.slotMedia.secondary, finish, shadow * 0.85);
+    drawSinglePhone(ctx, 0, 0, phH * 0.93, images.slots.secondary || images.slots.main, state.slotMedia.secondary, finish, shadow * 0.85, undefined, style);
     ctx.restore();
 
     // Front right hero phone
@@ -801,7 +964,7 @@ window.StageRenderer = (() => {
     ctx.translate(gap * 0.88, phH * 0.03);
     ctx.rotate(0.06);
     currentHitSlot = 'main';
-    drawSinglePhone(ctx, 0, 0, phH, images.slots.main, state.slotMedia.main, finish, shadow * 1.1);
+    drawSinglePhone(ctx, 0, 0, phH, images.slots.main, state.slotMedia.main, finish, shadow * 1.1, undefined, style);
     ctx.restore();
   }
 
@@ -1283,9 +1446,21 @@ window.StageRenderer = (() => {
   function drawCaptionOverlay(ctx, w, h, state) {
     if (!state.showCaption) return;
     const lightBg = isBackdropLight(state);
-    const ink = lightBg ? 'rgba(20, 18, 16, 0.94)' : 'rgba(246, 244, 238, 0.96)';
-    const muted = lightBg ? 'rgba(20, 18, 16, 0.72)' : 'rgba(246, 244, 238, 0.74)';
+    const customCol = (state.captionColor || '').trim();
+    const ink = customCol || (lightBg ? 'rgba(20, 18, 16, 0.94)' : 'rgba(246, 244, 238, 0.96)');
+    const muted = customCol
+      ? (window.StagePalette.isLightColor(customCol) ? 'rgba(246,244,238,0.72)' : 'rgba(20,18,16,0.72)')
+      : (lightBg ? 'rgba(20, 18, 16, 0.72)' : 'rgba(246, 244, 238, 0.74)');
     const rule = lightBg ? 'rgba(20, 18, 16, 0.18)' : 'rgba(246, 244, 238, 0.22)';
+
+    const fontMap = {
+      serif: { fam: '"Instrument Serif", Georgia, serif', weight: 400, sizeMul: 0.046 },
+      sans: { fam: '"Plus Jakarta Sans", sans-serif', weight: 600, sizeMul: 0.026 },
+      mono: { fam: '"JetBrains Mono", monospace', weight: 500, sizeMul: 0.022 },
+    };
+    const chosenFont = state.captionFont || (state.captionStyle === 'minimal' ? 'sans' : 'serif');
+    const fSpec = fontMap[chosenFont] || fontMap.serif;
+    const pos = state.captionPos || (state.captionStyle === 'corner' ? 'corner' : 'bottom');
 
     const padX = Math.round(w * 0.048);
     const padY = Math.round(h * 0.048);
@@ -1297,17 +1472,16 @@ window.StageRenderer = (() => {
 
     ctx.save();
 
-    if (state.captionStyle === 'corner') {
-      // Top-left catalog stamp
+    if (pos === 'corner') {
       ctx.textAlign = 'left';
       ctx.textBaseline = 'top';
       ctx.fillStyle = ink;
-      ctx.font = `400 ${Math.round(base * 0.04)}px "Instrument Serif", Georgia, serif`;
+      ctx.font = `${fSpec.weight} ${Math.round(base * (fSpec.sizeMul * 0.9))}px ${fSpec.fam}`;
       ctx.fillText(title, padX, padY);
 
       ctx.fillStyle = muted;
       ctx.font = `500 ${Math.round(base * 0.0155)}px "JetBrains Mono", monospace`;
-      ctx.fillText([subtitle, year].filter(Boolean).join('  ·  ').toUpperCase(), padX, padY + Math.round(base * 0.048));
+      ctx.fillText([subtitle, year].filter(Boolean).join('  ·  ').toUpperCase(), padX, padY + Math.round(base * 0.05));
 
       if (chips.length) {
         const dotR = Math.max(5, Math.round(base * 0.008));
@@ -1326,26 +1500,21 @@ window.StageRenderer = (() => {
       return;
     }
 
-    // Bottom bar styles (editorial & minimal)
-    const barTop = h - padY - Math.round(base * 0.072);
+    const isTop = pos === 'top';
+    const rowY = isTop ? padY : h - padY;
+    const ruleY = isTop ? padY + Math.round(base * 0.068) : h - padY - Math.round(base * 0.072);
+
     if (state.captionStyle === 'editorial') {
       ctx.fillStyle = rule;
-      ctx.fillRect(padX, barTop, w - padX * 2, 1.5);
+      ctx.fillRect(padX, ruleY, w - padX * 2, 1.5);
     }
 
-    const rowY = h - padY;
     ctx.textAlign = 'left';
-    ctx.textBaseline = 'bottom';
+    ctx.textBaseline = isTop ? 'top' : 'bottom';
     ctx.fillStyle = ink;
-    if (state.captionStyle === 'editorial') {
-      ctx.font = `400 ${Math.round(base * 0.046)}px "Instrument Serif", Georgia, serif`;
-      ctx.fillText(title, padX, rowY + 4);
-    } else {
-      ctx.font = `600 ${Math.round(base * 0.023)}px "Plus Jakarta Sans", sans-serif`;
-      ctx.fillText(title, padX, rowY);
-    }
+    ctx.font = `${fSpec.weight} ${Math.round(base * fSpec.sizeMul)}px ${fSpec.fam}`;
+    ctx.fillText(title, padX, isTop ? rowY : rowY + (chosenFont === 'serif' ? 4 : 0));
 
-    // Center/right metadata + palette chips
     const rightText = [subtitle, year].filter(Boolean).join('  —  ').toUpperCase();
     ctx.textAlign = 'right';
     ctx.fillStyle = muted;
@@ -1358,7 +1527,8 @@ window.StageRenderer = (() => {
       const groupW = chips.length * chipSize + (chips.length - 1) * chipGap;
       chips.forEach((hex, idx) => {
         const cx = w - padX - groupW + idx * (chipSize + chipGap);
-        roundedRect(ctx, cx, rowY - chipSize - 1, chipSize, chipSize, 3);
+        const cy = isTop ? rowY + 4 : rowY - chipSize - 1;
+        roundedRect(ctx, cx, cy, chipSize, chipSize, 3);
         ctx.fillStyle = hex;
         ctx.fill();
         ctx.strokeStyle = rule;
@@ -1368,7 +1538,7 @@ window.StageRenderer = (() => {
       textRight = w - padX - groupW - 18;
     }
     ctx.fillStyle = muted;
-    ctx.fillText(rightText, textRight, rowY - 1);
+    ctx.fillText(rightText, textRight, isTop ? rowY + 4 : rowY - 1);
 
     ctx.restore();
   }
@@ -1385,7 +1555,9 @@ window.StageRenderer = (() => {
   }
 
   function drawIGPost(ctx, w, h, state, images, finish, shadow) {
-    const maxH = h * 0.82;
+    const dev = state.deviceStyle || 'card';
+    const isPhoneWrap = dev === 'phone' || dev === 'android' || dev === 'clay';
+    const maxH = h * (isPhoneWrap ? 0.78 : 0.82);
     const maxW = w * 0.68;
     const cardAspect = 0.74;
     let cw = maxH * cardAspect;
@@ -1395,7 +1567,7 @@ window.StageRenderer = (() => {
       ch = cw / cardAspect;
     }
 
-    const r = Math.max(10, Math.min(26, cw * 0.036));
+    const r = dev === 'frameless' ? 0 : Math.max(10, Math.min(26, cw * (isPhoneWrap ? 0.095 : 0.036)));
     const headH = Math.round(cw * 0.125);
     const footH = Math.round(cw * 0.245);
     const imgH = ch - headH - footH;
@@ -1406,17 +1578,47 @@ window.StageRenderer = (() => {
     const ink = dark ? '#f3f2ee' : '#141416';
     const muted = dark ? '#8e8d88' : '#6e6d69';
     const accent = state.palette?.[0] || '#d47c54';
-    const handle = toHandle(state.captionTitle);
+    const meta = state.slotMeta?.main || {};
+    const handle = (meta.handle || toHandle(state.captionTitle)).replace(/^@/, '');
+    const subText = meta.subtitle ?? state.captionSubtitle ?? 'Brand Showcase';
+    const likesText = meta.likes || '1,284 likes';
+    const isVerified = meta.verified !== false;
+    const isLiked = Boolean(meta.liked);
+    const capText = meta.caption || `${handle}  ${state.captionTitle || 'New showcase'} — ${subText}`;
 
     ctx.save();
-    applyShadow(ctx, shadow, 0, ch * 0.055, ch * 0.13, 1.05);
+    if (isPhoneWrap) {
+      const bezel = Math.max(8, cw * 0.032);
+      const outerR = r + bezel * 0.9;
+      applyShadow(ctx, shadow, 0, ch * 0.055, ch * 0.14, 1.08);
+      if (dev === 'clay') {
+        ctx.fillStyle = finish.light ? '#ece9e2' : '#252529';
+      } else {
+        const bgGrad = ctx.createLinearGradient(x - bezel, y - bezel, x + cw + bezel, y + ch + bezel);
+        bgGrad.addColorStop(0, finish.edge);
+        bgGrad.addColorStop(0.5, finish.body);
+        bgGrad.addColorStop(1, finish.edge);
+        ctx.fillStyle = bgGrad;
+      }
+      roundedRect(ctx, x - bezel, y - bezel, cw + bezel * 2, ch + bezel * 2, outerR);
+      ctx.fill();
+      clearShadow(ctx);
+      ctx.strokeStyle = 'rgba(255,255,255,0.24)';
+      ctx.lineWidth = 1.4;
+      roundedRect(ctx, x - bezel + 1, y - bezel + 1, cw + bezel * 2 - 2, ch + bezel * 2 - 2, outerR - 1);
+      ctx.stroke();
+    } else if (dev !== 'frameless') {
+      applyShadow(ctx, shadow, 0, ch * 0.055, ch * 0.13, 1.05);
+      roundedRect(ctx, x, y, cw, ch, r);
+      ctx.fillStyle = bg;
+      ctx.fill();
+      clearShadow(ctx);
+    }
+
+    ctx.save();
     roundedRect(ctx, x, y, cw, ch, r);
     ctx.fillStyle = bg;
     ctx.fill();
-    clearShadow(ctx);
-
-    ctx.save();
-    roundedRect(ctx, x, y, cw, ch, r);
     ctx.clip();
 
     // Header
@@ -1431,17 +1633,39 @@ window.StageRenderer = (() => {
     ctx.font = `700 ${Math.round(avR * 0.9)}px "Plus Jakarta Sans", sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText((state.captionTitle || 'S').charAt(0).toUpperCase(), avX, avY + 0.5);
+    ctx.fillText((handle || 'S').charAt(0).toUpperCase(), avX, avY + 0.5);
 
+    const nameSize = Math.round(headH * 0.26);
+    const nameX = avX + avR + cw * 0.03;
+    const nameY = avY - headH * 0.08;
     ctx.fillStyle = ink;
-    ctx.font = `600 ${Math.round(headH * 0.26)}px "Plus Jakarta Sans", sans-serif`;
+    ctx.font = `600 ${nameSize}px "Plus Jakarta Sans", sans-serif`;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
-    ctx.fillText(handle.replace('@', ''), avX + avR + cw * 0.03, avY - headH * 0.08);
+    ctx.fillText(handle, nameX, nameY, cw * 0.5);
+
+    if (isVerified) {
+      const hw = Math.min(cw * 0.5, ctx.measureText(handle).width);
+      const vr = Math.max(4, nameSize * 0.42);
+      const vx = nameX + hw + vr + 5;
+      ctx.fillStyle = '#0095f6';
+      ctx.beginPath();
+      ctx.arc(vx, nameY, vr, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#fff';
+      ctx.lineWidth = Math.max(1.1, vr * 0.26);
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      ctx.moveTo(vx - vr * 0.42, nameY + vr * 0.02);
+      ctx.lineTo(vx - vr * 0.1, nameY + vr * 0.34);
+      ctx.lineTo(vx + vr * 0.45, nameY - vr * 0.3);
+      ctx.stroke();
+    }
 
     ctx.fillStyle = muted;
     ctx.font = `400 ${Math.round(headH * 0.19)}px "Plus Jakarta Sans", sans-serif`;
-    ctx.fillText(state.captionSubtitle || 'Brand Showcase', avX + avR + cw * 0.03, avY + headH * 0.17, cw * 0.56);
+    ctx.fillText(subText, nameX, avY + headH * 0.17, cw * 0.56);
 
     // Menu dots
     const dotX = x + cw - cw * 0.06;
@@ -1471,7 +1695,6 @@ window.StageRenderer = (() => {
     const iconY = fy + footH * 0.24;
     const pad = cw * 0.05;
     const iconS = footH * 0.145;
-    ctx.strokeStyle = ink;
     ctx.lineWidth = Math.max(1.5, cw * 0.0042);
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
@@ -1482,9 +1705,16 @@ window.StageRenderer = (() => {
     ctx.moveTo(hx, iconY + iconS * 0.45);
     ctx.bezierCurveTo(hx - iconS * 0.7, iconY - iconS * 0.15, hx - iconS * 0.35, iconY - iconS * 0.65, hx, iconY - iconS * 0.2);
     ctx.bezierCurveTo(hx + iconS * 0.35, iconY - iconS * 0.65, hx + iconS * 0.7, iconY - iconS * 0.15, hx, iconY + iconS * 0.45);
-    ctx.stroke();
+    if (isLiked) {
+      ctx.fillStyle = '#ed4956';
+      ctx.fill();
+    } else {
+      ctx.strokeStyle = ink;
+      ctx.stroke();
+    }
 
     // Comment bubble
+    ctx.strokeStyle = ink;
     ctx.beginPath();
     ctx.arc(hx + iconS * 2.1, iconY - iconS * 0.02, iconS * 0.46, 0, Math.PI * 2);
     ctx.stroke();
@@ -1515,26 +1745,32 @@ window.StageRenderer = (() => {
     ctx.textBaseline = 'top';
     ctx.fillStyle = ink;
     ctx.font = `600 ${Math.round(footH * 0.115)}px "Plus Jakarta Sans", sans-serif`;
-    ctx.fillText('1,284 likes', x + pad, fy + footH * 0.47);
+    ctx.fillText(likesText, x + pad, fy + footH * 0.47);
 
-    const cap = `${handle.replace('@', '')}  ${state.captionTitle || 'New showcase'} — ${state.captionSubtitle || 'Designed for impact.'}`;
     ctx.fillStyle = ink;
     ctx.font = `400 ${Math.round(footH * 0.105)}px "Plus Jakarta Sans", sans-serif`;
-    ctx.fillText(cap, x + pad, fy + footH * 0.67, cw - pad * 2);
+    ctx.fillText(capText, x + pad, fy + footH * 0.67, cw - pad * 2);
 
     ctx.restore();
 
-    ctx.strokeStyle = dark ? 'rgba(255,255,255,0.12)' : 'rgba(0,0,0,0.08)';
-    ctx.lineWidth = 1.4;
-    roundedRect(ctx, x, y, cw, ch, r);
-    ctx.stroke();
+    if (dev !== 'frameless' && !isPhoneWrap) {
+      ctx.strokeStyle = dark ? 'rgba(255,255,255,0.12)' : 'rgba(0,0,0,0.08)';
+      ctx.lineWidth = 1.4;
+      roundedRect(ctx, x, y, cw, ch, r);
+      ctx.stroke();
+    }
     ctx.restore();
   }
 
   function drawIGStory(ctx, w, h, state, images, finish, shadow) {
-    const maxH = h * 0.84;
-    const maxW = w * 0.72;
-    const aspect = 9 / 16;
+    const dev = state.deviceStyle || 'phone';
+    const isFrameless = dev === 'frameless';
+    const isCard = dev === 'card' || finish.id === 'none';
+    const isAndroid = dev === 'android';
+    const isClay = dev === 'clay';
+    const maxH = h * (isFrameless ? 0.94 : (isCard ? 0.86 : 0.83));
+    const maxW = w * (isFrameless ? 0.94 : 0.72);
+    const aspect = isAndroid ? 9 / 20 : 9 / 16;
     let sh = maxH;
     let sw = sh * aspect;
     if (sw > maxW) {
@@ -1542,17 +1778,74 @@ window.StageRenderer = (() => {
       sh = sw / aspect;
     }
 
-    const r = Math.max(12, sw * 0.055);
+    const r = isFrameless ? 0 : (isCard ? Math.max(12, sw * 0.05) : (isAndroid ? Math.max(14, sw * 0.068) : Math.max(18, sw * 0.115)));
     const x = -sw / 2;
     const y = -sh / 2;
-    const bezel = finish.id === 'none' ? 0 : Math.max(8, sw * 0.028);
+    const bezel = (isFrameless || isCard) ? 0 : Math.max(6, sw * (isAndroid ? 0.024 : (isClay ? 0.052 : 0.036)));
+    const frameThick = (isFrameless || isCard) ? 0 : Math.max(3, sw * (isClay ? 0.022 : 0.016));
+    const meta = state.slotMeta?.main || {};
+    const handle = (meta.handle || toHandle(state.captionTitle)).replace(/^@/, '');
 
     ctx.save();
-    applyShadow(ctx, shadow, 0, sh * 0.055, sh * 0.12, 1.05);
-    roundedRect(ctx, x - bezel, y - bezel, sw + bezel * 2, sh + bezel * 2, r + bezel * 0.6);
-    ctx.fillStyle = finish.id === 'none' ? '#111' : finish.body;
-    ctx.fill();
-    clearShadow(ctx);
+    if (!isFrameless) {
+      const ox = x - bezel - frameThick;
+      const oy = y - bezel - frameThick;
+      const ow = sw + (bezel + frameThick) * 2;
+      const oh = sh + (bezel + frameThick) * 2;
+      const outerR = r + bezel * 0.75 + frameThick * 0.6;
+
+      // Hardware side buttons for realistic phone mockups
+      if (!isCard && !isClay) {
+        ctx.fillStyle = finish.edge;
+        if (isAndroid) {
+          roundedRect(ctx, ox + ow - 1, -sh * 0.28, 3.5, sh * 0.12, 2);
+          ctx.fill();
+          roundedRect(ctx, ox + ow - 1, -sh * 0.12, 3.5, sh * 0.06, 2);
+          ctx.fill();
+        } else {
+          roundedRect(ctx, ox - 3, -sh * 0.26, 4, sh * 0.068, 2);
+          ctx.fill();
+          roundedRect(ctx, ox - 3, -sh * 0.17, 4, sh * 0.068, 2);
+          ctx.fill();
+          roundedRect(ctx, ox + ow - 1, -sh * 0.21, 4, sh * 0.1, 2);
+          ctx.fill();
+        }
+      }
+
+      applyShadow(ctx, shadow, 0, sh * 0.055, sh * 0.13, 1.05);
+      if (isCard) {
+        ctx.fillStyle = '#111';
+      } else if (isClay) {
+        ctx.fillStyle = finish.light ? '#ece9e2' : '#26262a';
+      } else {
+        const bandGrad = ctx.createLinearGradient(ox, oy, ox + ow, oy + oh);
+        bandGrad.addColorStop(0, finish.edge);
+        bandGrad.addColorStop(0.35, finish.body);
+        bandGrad.addColorStop(0.7, finish.edge);
+        bandGrad.addColorStop(1, finish.body);
+        ctx.fillStyle = bandGrad;
+      }
+      roundedRect(ctx, ox, oy, ow, oh, outerR);
+      ctx.fill();
+      clearShadow(ctx);
+
+      if (!isCard && !isClay) {
+        // Dark inner glass bezel
+        ctx.fillStyle = finish.bezel;
+        roundedRect(ctx, x - bezel, y - bezel, sw + bezel * 2, sh + bezel * 2, r + bezel * 0.55);
+        ctx.fill();
+        // Specular rim
+        ctx.strokeStyle = 'rgba(255,255,255,0.25)';
+        ctx.lineWidth = 1.4;
+        roundedRect(ctx, ox + 1, oy + 1, ow - 2, oh - 2, outerR - 1);
+        ctx.stroke();
+      } else if (isClay) {
+        ctx.strokeStyle = finish.light ? 'rgba(255,255,255,0.75)' : 'rgba(255,255,255,0.12)';
+        ctx.lineWidth = 1.5;
+        roundedRect(ctx, ox + 1, oy + 1, ow - 2, oh - 2, outerR - 1);
+        ctx.stroke();
+      }
+    }
 
     ctx.save();
     roundedRect(ctx, x, y, sw, sh, r);
@@ -1561,23 +1854,51 @@ window.StageRenderer = (() => {
     drawImageInRect(ctx, images.slots.main, x, y, sw, sh, state.slotMedia.main, '#161618');
 
     // Subtle top/bottom UI readability scrims
-    const topScrim = ctx.createLinearGradient(0, y, 0, y + sh * 0.16);
+    const topScrim = ctx.createLinearGradient(0, y, 0, y + sh * 0.18);
     topScrim.addColorStop(0, 'rgba(0,0,0,0.48)');
     topScrim.addColorStop(1, 'rgba(0,0,0,0)');
     ctx.fillStyle = topScrim;
-    ctx.fillRect(x, y, sw, sh * 0.16);
+    ctx.fillRect(x, y, sw, sh * 0.18);
 
     const botScrim = ctx.createLinearGradient(0, y + sh * 0.82, 0, y + sh);
     botScrim.addColorStop(0, 'rgba(0,0,0,0)');
-    botScrim.addColorStop(1, 'rgba(0,0,0,0.5)');
+    botScrim.addColorStop(1, 'rgba(0,0,0,0.52)');
     ctx.fillStyle = botScrim;
     ctx.fillRect(x, y + sh * 0.82, sw, sh * 0.18);
+
+    // Hardware cutout (Dynamic Island on iPhone / punch-hole on Android)
+    let uiTopShift = 0;
+    if (!isFrameless && !isCard && !isClay) {
+      if (isAndroid) {
+        const camR = Math.max(4, sw * 0.022);
+        ctx.fillStyle = '#09090b';
+        ctx.beginPath();
+        ctx.arc(0, y + sw * 0.044, camR, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#1f2530';
+        ctx.beginPath();
+        ctx.arc(0, y + sw * 0.044, camR * 0.48, 0, Math.PI * 2);
+        ctx.fill();
+        uiTopShift = sh * 0.03;
+      } else {
+        const diW = sw * 0.29;
+        const diH = Math.max(10, sw * 0.072);
+        ctx.fillStyle = '#09090b';
+        roundedRect(ctx, -diW / 2, y + sw * 0.026, diW, diH, diH / 2);
+        ctx.fill();
+        ctx.fillStyle = '#1e222b';
+        ctx.beginPath();
+        ctx.arc(diW * 0.28, y + sw * 0.026 + diH / 2, diH * 0.19, 0, Math.PI * 2);
+        ctx.fill();
+        uiTopShift = sh * 0.045;
+      }
+    }
 
     // Progress bars
     const pPad = sw * 0.05;
     const barGap = sw * 0.015;
     const segW = (sw - pPad * 2 - barGap * 2) / 3;
-    const barY = y + sh * 0.028;
+    const barY = y + sh * 0.028 + uiTopShift;
     for (let i = 0; i < 3; i++) {
       ctx.fillStyle = i === 0 ? 'rgba(255,255,255,0.92)' : 'rgba(255,255,255,0.34)';
       roundedRect(ctx, x + pPad + i * (segW + barGap), barY, segW, Math.max(2.5, sh * 0.004), 2);
@@ -1596,11 +1917,11 @@ window.StageRenderer = (() => {
     ctx.font = `700 ${Math.round(avR * 0.9)}px "Plus Jakarta Sans", sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText((state.captionTitle || 'S').charAt(0).toUpperCase(), avX, avY + 0.5);
+    ctx.fillText((handle || 'S').charAt(0).toUpperCase(), avX, avY + 0.5);
 
     ctx.textAlign = 'left';
     ctx.font = `600 ${Math.round(sw * 0.036)}px "Plus Jakarta Sans", sans-serif`;
-    ctx.fillText(toHandle(state.captionTitle).replace('@', ''), avX + avR + sw * 0.028, avY);
+    ctx.fillText(handle, avX + avR + sw * 0.028, avY);
     ctx.fillStyle = 'rgba(255,255,255,0.72)';
     ctx.font = `400 ${Math.round(sw * 0.032)}px "Plus Jakarta Sans", sans-serif`;
     ctx.fillText('2h', x + sw - pPad - sw * 0.06, avY);
@@ -1618,18 +1939,31 @@ window.StageRenderer = (() => {
     ctx.font = `400 ${Math.round(sw * 0.034)}px "Plus Jakarta Sans", sans-serif`;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
-    ctx.fillText('Send message', x + pPad + pillH * 0.45, pillY + pillH / 2);
+    ctx.fillText(meta.caption || 'Send message', x + pPad + pillH * 0.45, pillY + pillH / 2, pillW - pillH * 0.7);
 
     // Right heart icon
     const rcx = x + sw - pPad - sw * 0.055;
     const rcy = pillY + pillH / 2;
     const hs = sw * 0.034;
-    ctx.strokeStyle = '#fff';
     ctx.beginPath();
     ctx.moveTo(rcx, rcy + hs * 0.5);
     ctx.bezierCurveTo(rcx - hs * 0.78, rcy - hs * 0.12, rcx - hs * 0.4, rcy - hs * 0.68, rcx, rcy - hs * 0.18);
     ctx.bezierCurveTo(rcx + hs * 0.4, rcy - hs * 0.68, rcx + hs * 0.78, rcy - hs * 0.12, rcx, rcy + hs * 0.5);
-    ctx.stroke();
+    if (meta.liked) {
+      ctx.fillStyle = '#ed4956';
+      ctx.fill();
+    } else {
+      ctx.strokeStyle = '#fff';
+      ctx.stroke();
+    }
+
+    // Home indicator bar on phone frames
+    if (!isFrameless && !isCard) {
+      ctx.fillStyle = 'rgba(255,255,255,0.52)';
+      const barW = sw * 0.34;
+      roundedRect(ctx, -barW / 2, y + sh - Math.max(10, sh * 0.018), barW, Math.max(3, sh * 0.0055), 4);
+      ctx.fill();
+    }
 
     // Optional UI safe-zone guides
     if (state.showGuides) {
@@ -1637,7 +1971,7 @@ window.StageRenderer = (() => {
       ctx.fillStyle = 'rgba(212, 124, 84, 0.14)';
       ctx.lineWidth = 2;
       ctx.setLineDash([8, 6]);
-      const topZone = sh * 0.13;
+      const topZone = sh * 0.13 + uiTopShift;
       const botZone = sh * 0.16;
       ctx.fillRect(x, y, sw, topZone);
       ctx.fillRect(x, y + sh - botZone, sw, botZone);
@@ -1690,8 +2024,8 @@ window.StageRenderer = (() => {
     const accent = state.palette?.[0] || '#d47c54';
     const handle = toHandle(state.captionTitle).replace('@', '');
     const slotKeys = ['main', 'secondary', 'tertiary'];
-    const likes = ['1,482 likes', '2,418 likes', '1,904 likes'];
-    const captions = [
+    const defaultLikes = ['1,482 likes', '2,418 likes', '1,904 likes'];
+    const defaultCaptions = [
       `${handle}  ${state.captionTitle || 'New drop'} — swipe to see more`,
       `${handle}  ${state.captionSubtitle || 'Featured highlight'}`,
       `${handle}  Tap save & follow for updates`,
@@ -1701,6 +2035,13 @@ window.StageRenderer = (() => {
       const cx = startX + i * (cw + gap);
       const lift = i === 1 ? -ch * 0.028 : ch * 0.018;
       const cy = baseY + lift;
+      const meta = state.slotMeta?.[slotKey] || {};
+      const cardHandle = (meta.handle || handle).replace(/^@/, '');
+      const cardSubtitle = meta.subtitle ?? state.captionSubtitle ?? 'Featured Post';
+      const cardLikes = meta.likes || defaultLikes[i];
+      const cardCaption = meta.caption || `${cardHandle}  ${(defaultCaptions[i].split('  ').slice(1).join('  '))}`;
+      const isVerified = meta.verified !== undefined ? Boolean(meta.verified) : true;
+      const isLiked = meta.liked !== undefined ? Boolean(meta.liked) : (i === 1);
 
       ctx.save();
       applyShadow(ctx, shadow * (i === 1 ? 1.08 : 0.82), 0, ch * 0.045, ch * 0.1, 1);
@@ -1745,39 +2086,41 @@ window.StageRenderer = (() => {
       ctx.font = `700 ${Math.max(8, Math.round(ringR * 0.72))}px "Plus Jakarta Sans", sans-serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText((state.captionTitle || 'S').charAt(0).toUpperCase(), avX, avY + 0.5);
+      ctx.fillText((cardHandle || 'S').charAt(0).toUpperCase(), avX, avY + 0.5);
 
-      // Handle + verified dot
+      // Handle + optional verified dot
       const textX = avX + ringR + cw * 0.032;
       const nameSize = Math.max(9, Math.round(headH * 0.255));
       ctx.fillStyle = ink;
       ctx.font = `600 ${nameSize}px "Plus Jakarta Sans", sans-serif`;
       ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
-      ctx.fillText(handle, textX, avY - headH * 0.1, cw * 0.5);
+      ctx.fillText(cardHandle, textX, avY - headH * 0.1, cw * 0.5);
 
-      const handleW = Math.min(cw * 0.5, ctx.measureText(handle).width);
-      const badgeR = Math.max(4, nameSize * 0.42);
-      const badgeX = textX + handleW + badgeR + 4;
-      const badgeY = avY - headH * 0.1;
-      ctx.fillStyle = '#0095f6';
-      ctx.beginPath();
-      ctx.arc(badgeX, badgeY, badgeR, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = '#fff';
-      ctx.lineWidth = Math.max(1, badgeR * 0.26);
-      ctx.lineCap = 'round';
-      ctx.lineJoin = 'round';
-      ctx.beginPath();
-      ctx.moveTo(badgeX - badgeR * 0.42, badgeY + badgeR * 0.02);
-      ctx.lineTo(badgeX - badgeR * 0.1, badgeY + badgeR * 0.34);
-      ctx.lineTo(badgeX + badgeR * 0.45, badgeY - badgeR * 0.3);
-      ctx.stroke();
+      if (isVerified) {
+        const handleW = Math.min(cw * 0.5, ctx.measureText(cardHandle).width);
+        const badgeR = Math.max(4, nameSize * 0.42);
+        const badgeX = textX + handleW + badgeR + 4;
+        const badgeY = avY - headH * 0.1;
+        ctx.fillStyle = '#0095f6';
+        ctx.beginPath();
+        ctx.arc(badgeX, badgeY, badgeR, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#fff';
+        ctx.lineWidth = Math.max(1, badgeR * 0.26);
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.beginPath();
+        ctx.moveTo(badgeX - badgeR * 0.42, badgeY + badgeR * 0.02);
+        ctx.lineTo(badgeX - badgeR * 0.1, badgeY + badgeR * 0.34);
+        ctx.lineTo(badgeX + badgeR * 0.45, badgeY - badgeR * 0.3);
+        ctx.stroke();
+      }
 
       // Subtitle / location line
       ctx.fillStyle = muted;
       ctx.font = `400 ${Math.max(7.5, Math.round(headH * 0.185))}px "Plus Jakarta Sans", sans-serif`;
-      ctx.fillText(state.captionSubtitle || 'Featured Post', textX, avY + headH * 0.18, cw * 0.58);
+      ctx.fillText(cardSubtitle, textX, avY + headH * 0.18, cw * 0.58);
 
       // Right menu dots (•••)
       const menuX = cx + cw - pad - cw * 0.02;
@@ -1861,13 +2204,13 @@ window.StageRenderer = (() => {
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
 
-      // Heart (filled red on active center slide like a liked post!)
+      // Heart (filled red if liked)
       const hx = cx + pad + iconS * 0.55;
       ctx.beginPath();
       ctx.moveTo(hx, iconY + iconS * 0.48);
       ctx.bezierCurveTo(hx - iconS * 0.72, iconY - iconS * 0.14, hx - iconS * 0.38, iconY - iconS * 0.66, hx, iconY - iconS * 0.18);
       ctx.bezierCurveTo(hx + iconS * 0.38, iconY - iconS * 0.66, hx + iconS * 0.72, iconY - iconS * 0.14, hx, iconY + iconS * 0.48);
-      if (i === 1) {
+      if (isLiked) {
         ctx.fillStyle = '#ed4956';
         ctx.fill();
       } else {
@@ -1917,11 +2260,11 @@ window.StageRenderer = (() => {
       ctx.textBaseline = 'top';
       ctx.fillStyle = ink;
       ctx.font = `600 ${Math.max(8, Math.round(footH * 0.118))}px "Plus Jakarta Sans", sans-serif`;
-      ctx.fillText(likes[i], cx + pad, fy + footH * 0.5);
+      ctx.fillText(cardLikes, cx + pad, fy + footH * 0.5);
 
       ctx.fillStyle = dark ? '#d4d4d8' : '#262626';
       ctx.font = `400 ${Math.max(7.5, Math.round(footH * 0.102))}px "Plus Jakarta Sans", sans-serif`;
-      ctx.fillText(captions[i], cx + pad, fy + footH * 0.71, cw - pad * 2);
+      ctx.fillText(cardCaption, cx + pad, fy + footH * 0.71, cw - pad * 2);
 
       ctx.restore();
 
@@ -2357,17 +2700,32 @@ window.StageRenderer = (() => {
   // Multi-Element Grid & Free Collage Board Renderers
   // ==========================================================================
 
-  function drawFramedElementContent(ctx, frameType, x, y, w, h, img, media, finish, radius, state, handleOverride) {
+  function drawFramedElementContent(ctx, frameType, x, y, w, h, img, media, finish, radius, state, handleOverride, metaOverride) {
     const r = Math.max(0, Math.min(radius, Math.min(w, h) / 2));
     const dark = !finish.light;
+
+    if (frameType === 'phone') {
+      ctx.save();
+      const phH = h * 0.94;
+      const phW = Math.min(w * 0.88, phH * (9 / 19.3));
+      const actualH = Math.min(phH, phW / (9 / 19.3));
+      drawSinglePhone(ctx, x + w / 2, y + h / 2, actualH, img, media, finish, 0.35, undefined, state.deviceStyle || 'phone');
+      ctx.restore();
+      return;
+    }
 
     if (frameType === 'ig-post') {
       const bg = dark ? '#161618' : '#ffffff';
       const ink = dark ? '#f3f2ee' : '#18181a';
-      const headH = Math.max(22, Math.round(h * 0.11));
-      const footH = Math.max(20, Math.round(h * 0.12));
+      const muted = dark ? '#8e8d93' : '#737373';
+      const headH = Math.max(22, Math.round(h * 0.125));
+      const footH = Math.max(22, Math.round(h * 0.145));
       const imgH = Math.max(20, h - headH - footH);
-      const handleText = (handleOverride || state.captionTitle || 'studio');
+      const meta = metaOverride || {};
+      const handleText = (meta.handle || handleOverride || state.captionTitle || 'studio').replace(/^@/, '');
+      const isLiked = Boolean(meta.liked);
+      const isVerified = meta.verified !== undefined ? Boolean(meta.verified) : false;
+
       roundedRect(ctx, x, y, w, h, r);
       ctx.fillStyle = bg;
       ctx.fill();
@@ -2380,11 +2738,24 @@ window.StageRenderer = (() => {
       ctx.beginPath();
       ctx.arc(x + headH * 0.52, y + headH / 2, avR, 0, Math.PI * 2);
       ctx.fill();
+      const nameFont = Math.max(8, Math.round(headH * 0.33));
       ctx.fillStyle = ink;
-      ctx.font = `600 ${Math.max(8, Math.round(headH * 0.34))}px "Plus Jakarta Sans", sans-serif`;
+      ctx.font = `600 ${nameFont}px "Plus Jakarta Sans", sans-serif`;
       ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
-      ctx.fillText(toHandle(handleText).replace('@', ''), x + headH * 0.95, y + headH / 2 + 0.5, w - headH * 1.9);
+      const cleanHandle = toHandle(handleText).replace('@', '');
+      ctx.fillText(cleanHandle, x + headH * 0.94, y + headH / 2 + 0.5, w - headH * 1.9);
+
+      if (isVerified) {
+        const hw = Math.min(w - headH * 1.9, ctx.measureText(cleanHandle).width);
+        const vr = Math.max(3.5, nameFont * 0.38);
+        const vx = x + headH * 0.94 + hw + vr + 4;
+        const vy = y + headH / 2;
+        ctx.fillStyle = '#0095f6';
+        ctx.beginPath();
+        ctx.arc(vx, vy, vr, 0, Math.PI * 2);
+        ctx.fill();
+      }
       // Clipped artwork
       ctx.save();
       ctx.beginPath();
@@ -2392,13 +2763,33 @@ window.StageRenderer = (() => {
       ctx.clip();
       drawImageInRect(ctx, img, x, y + headH, w, imgH, media, dark ? '#1d1d20' : '#f1ede5');
       ctx.restore();
-      // Footer line & mini hearts
+      // Footer line & heart/likes
       const fy = y + headH + imgH;
       ctx.fillStyle = bg;
       ctx.fillRect(x, fy, w, footH);
-      ctx.fillStyle = dark ? 'rgba(255,255,255,0.45)' : 'rgba(20,20,22,0.5)';
-      ctx.font = `600 ${Math.max(8, Math.round(footH * 0.36))}px "Plus Jakarta Sans", sans-serif`;
-      ctx.fillText('♡  ○  ↗', x + headH * 0.36, fy + footH / 2 + 0.5);
+      ctx.fillStyle = dark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.06)';
+      ctx.fillRect(x, fy, w, 1);
+
+      const heartX = x + headH * 0.48;
+      const heartY = fy + footH * 0.48;
+      const hs = Math.max(4, footH * 0.22);
+      ctx.beginPath();
+      ctx.moveTo(heartX, heartY + hs * 0.5);
+      ctx.bezierCurveTo(heartX - hs * 0.72, heartY - hs * 0.14, heartX - hs * 0.38, heartY - hs * 0.65, heartX, heartY - hs * 0.18);
+      ctx.bezierCurveTo(heartX + hs * 0.38, heartY - hs * 0.65, heartX + hs * 0.72, heartY - hs * 0.14, heartX, heartY + hs * 0.5);
+      if (isLiked) {
+        ctx.fillStyle = '#ed4956';
+        ctx.fill();
+      } else {
+        ctx.strokeStyle = ink;
+        ctx.lineWidth = 1.4;
+        ctx.stroke();
+      }
+      ctx.fillStyle = muted;
+      ctx.font = `500 ${Math.max(7.5, Math.round(footH * 0.31))}px "Plus Jakarta Sans", sans-serif`;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(meta.likes || '○  ↗', heartX + hs * 1.9, fy + footH * 0.5, w - headH * 1.3);
       ctx.restore();
       return;
     }
@@ -2465,7 +2856,7 @@ window.StageRenderer = (() => {
     const startX = -areaW / 2;
     const startY = -areaH / 2;
     const r = Math.max(0, state.radius * (Math.min(w, h) / 1100));
-    const frameStyle = state.gridFrame || 'card';
+    const defaultFrameStyle = state.gridFrame || 'card';
     const bWidth = state.borderWidth || 0;
     const bColor = state.borderColor || 'rgba(255,255,255,0.2)';
 
@@ -2477,16 +2868,20 @@ window.StageRenderer = (() => {
       const img = images.slots[slot.id] || images.slots.main;
       const media = state.slotMedia[slot.id] || { fit: 'cover', zoom: 100, panX: 0, panY: 0 };
       const handleLabel = images.slotLabels?.[slot.id] || state.captionTitle;
+      const frameStyle = state.slotFrames?.[slot.id] || defaultFrameStyle;
+      const meta = state.slotMeta?.[slot.id] || null;
 
       ctx.save();
-      applyShadow(ctx, shadow * 0.78, 0, Math.min(20, cellH * 0.04), Math.min(44, cellH * 0.095), 0.92);
-      roundedRect(ctx, cx, cy, cellW, cellH, frameStyle === 'poster' ? 2 : r);
-      ctx.fillStyle = finish.light ? '#ffffff' : '#18181b';
-      ctx.fill();
-      clearShadow(ctx);
+      if (frameStyle !== 'phone') {
+        applyShadow(ctx, shadow * 0.78, 0, Math.min(20, cellH * 0.04), Math.min(44, cellH * 0.095), 0.92);
+        roundedRect(ctx, cx, cy, cellW, cellH, frameStyle === 'poster' ? 2 : r);
+        ctx.fillStyle = finish.light ? '#ffffff' : '#18181b';
+        ctx.fill();
+        clearShadow(ctx);
+      }
 
       currentHitSlot = slot.id;
-      drawFramedElementContent(ctx, frameStyle, cx, cy, cellW, cellH, img, media, finish, r, state, handleLabel);
+      drawFramedElementContent(ctx, frameStyle, cx, cy, cellW, cellH, img, media, finish, r, state, handleLabel, meta);
 
       // Optional item numbering badge placed cleanly away from avatars & poster headings
       if (state.showGridNumbers) {
@@ -2495,7 +2890,7 @@ window.StageRenderer = (() => {
         const bh = badgeSize * 0.8;
         const bx = cx + cellW - bw - 10;
         const by = frameStyle === 'ig-post'
-          ? cy + Math.max(4, (Math.max(22, cellH * 0.11) - bh) / 2)
+          ? cy + Math.max(4, (Math.max(22, cellH * 0.125) - bh) / 2)
           : cy + cellH - bh - 10;
         roundedRect(ctx, bx, by, bw, bh, 99);
         ctx.fillStyle = 'rgba(14, 14, 16, 0.78)';
@@ -2508,7 +2903,7 @@ window.StageRenderer = (() => {
       }
 
       // Optional crisp border outline
-      if (bWidth > 0) {
+      if (bWidth > 0 && frameStyle !== 'phone') {
         ctx.strokeStyle = bColor;
         ctx.lineWidth = bWidth;
         roundedRect(ctx, cx, cy, cellW, cellH, frameStyle === 'poster' ? 2 : r);
@@ -2655,7 +3050,9 @@ window.StageRenderer = (() => {
   // ==========================================================================
 
   function render(canvas, state, images, opts = {}) {
-    const ratioSpec = window.StageTemplates.RATIOS[state.ratio] || window.StageTemplates.RATIOS['16:9'];
+    const ratioSpec = state.ratio === 'custom' && state.customWidth && state.customHeight
+      ? { width: Math.max(200, Math.min(4096, Number(state.customWidth))), height: Math.max(200, Math.min(4096, Number(state.customHeight))) }
+      : (window.StageTemplates.RATIOS[state.ratio] || window.StageTemplates.RATIOS['16:9']);
     const scale = opts.scale || 1;
     const width = opts.width || Math.round(ratioSpec.width * scale);
     const height = opts.height || Math.round(ratioSpec.height * scale);
@@ -2669,11 +3066,12 @@ window.StageRenderer = (() => {
     const shouldRecord = Boolean(opts.recordHits) && !isExport;
     activeExport = isExport;
     activeDraft = Boolean(opts.isDraft) && !isExport;
+    activeShadowStyle = state.shadowStyle || 'ambient';
+    activeShadowColor = state.shadowColor || '#0a0908';
     recordingHits = shouldRecord;
     currentHitSlot = null;
     if (shouldRecord) {
       lastSlotHits = [];
-      lastCanvasRef = canvas;
     }
 
     try {
@@ -2686,9 +3084,10 @@ window.StageRenderer = (() => {
       // 2. Mockup Scene centered with scale, tilt & caption clearance
       const finish = window.StageTemplates.getFinish(state.finish);
       const shadow = (state.shadow ?? 68) / 100;
+      const capPos = state.captionPos || (state.captionStyle === 'corner' ? 'corner' : 'bottom');
       const scaleFactor = ((state.scale ?? 100) / 100) * (state.showCaption ? 0.88 : 1);
       const captionShiftY = state.showCaption
-        ? (state.captionStyle === 'corner' ? height * 0.032 : -height * 0.036)
+        ? (capPos === 'top' || capPos === 'corner' ? height * 0.036 : -height * 0.036)
         : 0;
       const rad = ((state.angle || 0) * Math.PI) / 180;
 
@@ -2731,6 +3130,11 @@ window.StageRenderer = (() => {
       ctx.restore();
       currentHitSlot = null;
 
+      // Store exact recorded slot hit-boxes per canvas instance for multi-page editing
+      if (shouldRecord) {
+        hitBoxesByCanvas.set(canvas, lastSlotHits.slice());
+      }
+
       // 3. Subtle Vignette & Film/Paper Grain
       drawAtmosphere(ctx, width, height, state);
 
@@ -2739,13 +3143,14 @@ window.StageRenderer = (() => {
 
       // 5. Interactive Hover / Selected Block Highlight (preview only, never exported)
       if (shouldRecord && renderState.templateId !== 'free-board') {
+        const boxes = hitBoxesByCanvas.get(canvas) || [];
         if (opts.selectedSlot) {
-          const selBoxes = lastSlotHits.filter((b) => b.slotId === opts.selectedSlot);
-          selBoxes.forEach((b) => drawSlotPolygon(ctx, b, '#d47c54', 'rgba(212, 124, 84, 0.06)', false));
+          boxes.filter((b) => b.slotId === opts.selectedSlot)
+            .forEach((b) => drawSlotPolygon(ctx, b, '#d47c54', 'rgba(212, 124, 84, 0.06)', false));
         }
         if (opts.hoveredSlot && opts.hoveredSlot !== opts.selectedSlot) {
-          const hovBoxes = lastSlotHits.filter((b) => b.slotId === opts.hoveredSlot);
-          hovBoxes.forEach((b) => drawSlotPolygon(ctx, b, 'rgba(255, 255, 255, 0.85)', 'rgba(255, 255, 255, 0.08)', true));
+          boxes.filter((b) => b.slotId === opts.hoveredSlot)
+            .forEach((b) => drawSlotPolygon(ctx, b, 'rgba(255, 255, 255, 0.85)', 'rgba(255, 255, 255, 0.08)', true));
         }
       }
     } finally {
@@ -2756,5 +3161,5 @@ window.StageRenderer = (() => {
     }
   }
 
-  return { render, hitTestBoardElement, hitTestSlot };
+  return { render, hitTestBoardElement, hitTestSlot, sampleEdgeColor };
 })();
