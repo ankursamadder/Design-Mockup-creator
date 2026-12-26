@@ -228,11 +228,66 @@
               <div class="stage-drop-pill">Drop to place in <strong id="drop-slot-name">active slot</strong></div>
             </div>
           </div>
+
+          <!-- Hover tooltip for canvas blocks -->
+          <div class="block-hover-tip" id="block-hover-tip" hidden>Click to edit</div>
+
+          <!-- Floating Block Quick-Edit Popover -->
+          <div class="block-popover" id="block-popover" role="dialog" aria-label="Edit selected block" hidden>
+            <div class="popover-header">
+              <div class="popover-title-wrap">
+                <span class="popover-dot"></span>
+                <strong id="popover-slot-title">Screen</strong>
+              </div>
+              <button type="button" class="icon-btn popover-close" id="popover-close-btn" aria-label="Close block editor">×</button>
+            </div>
+
+            <div class="popover-section">
+              <div class="control-row">
+                <span class="popover-label">Swap Image</span>
+                <button type="button" class="text-btn subtle-btn" id="popover-upload-btn">+ Upload</button>
+              </div>
+              <div class="popover-asset-grid" id="popover-asset-grid"></div>
+            </div>
+
+            <div class="popover-section popover-row">
+              <div class="segmented" id="popover-fit-switcher">
+                <button type="button" class="seg-btn active" data-pfit="cover">Fill</button>
+                <button type="button" class="seg-btn" data-pfit="contain">Fit</button>
+              </div>
+              <button type="button" class="text-btn" id="popover-reset-btn">Reset Fit</button>
+            </div>
+
+            <div class="popover-section">
+              <div class="control-row">
+                <span class="popover-label">Zoom</span>
+                <span class="control-val" id="popover-zoom-val">100%</span>
+              </div>
+              <input type="range" id="popover-zoom-slider" class="studio-slider" min="100" max="200" value="100" />
+            </div>
+
+            <div class="popover-section" id="popover-frame-section" hidden>
+              <span class="popover-label" style="display:block;margin-bottom:5px;">Card Frame</span>
+              <div class="segmented seg-wrap" id="popover-frame-switcher">
+                <button type="button" class="seg-btn" data-pframe="card">Card</button>
+                <button type="button" class="seg-btn" data-pframe="ig-post">IG Post</button>
+                <button type="button" class="seg-btn" data-pframe="browser">Web</button>
+                <button type="button" class="seg-btn" data-pframe="poster">Print</button>
+              </div>
+            </div>
+
+            <div class="popover-section popover-board-actions" id="popover-board-actions" hidden>
+              <button type="button" class="mini-action-btn" id="popover-back-btn">Back</button>
+              <button type="button" class="mini-action-btn" id="popover-front-btn">Front</button>
+              <button type="button" class="mini-action-btn" id="popover-dup-btn">Copy</button>
+              <button type="button" class="mini-action-btn danger-hover" id="popover-del-btn">Delete</button>
+            </div>
+          </div>
         </div>
 
-        <!-- Bottom Dock: Active Slots + Smart Quick Actions -->
+        <!-- Bottom Dock: Minimal Click-Canvas Hint + Smart Quick Actions -->
         <div class="stage-dock">
-          <div class="slot-strip" id="slot-strip" aria-label="Active page items"></div>
+          <div class="slot-strip" id="slot-strip" aria-label="Active block status"></div>
           <div class="stage-meta">
             <span class="mono-meta" id="canvas-dim-badge">1920 × 1080</span>
             <span class="meta-dot">·</span>

@@ -9,6 +9,63 @@ window.StageRenderer = (() => {
   let backdropCache = { key: '', canvas: null };
   let activeDraft = false;
   let activeExport = false;
+  let recordingHits = false;
+  let lastSlotHits = [];
+  let lastCanvasRef = null;
+
+  function registerSlotHit(ctx, slotId, x, y, w, h) {
+    if (!recordingHits || !slotId) return;
+    lastSlotHits.push({
+      slotId,
+      matrix: ctx.getTransform(),
+      x, y, w, h,
+    });
+  }
+
+  function hitTestSlot(normX, normY, canvasW, canvasH) {
+    const px = normX * canvasW;
+    const py = normY * canvasH;
+    // Reverse order so top-most overlapping layer wins (e.g., front phone over laptop)
+    for (let i = lastSlotHits.length - 1; i >= 0; i--) {
+      const box = lastSlotHits[i];
+      try {
+        const inv = box.matrix.inverse();
+        const pt = inv.transformPoint(new DOMPoint(px, py));
+        if (pt.x >= box.x && pt.x <= box.x + box.w && pt.y >= box.y && pt.y <= box.y + box.h) {
+          return { slotId: box.slotId, box };
+        }
+      } catch {
+        // Skip degenerate matrix
+      }
+    }
+    return null;
+  }
+
+  function drawSlotPolygon(ctx, box, stroke, fill, dashed = false) {
+    const m = box.matrix;
+    const corners = [
+      new DOMPoint(box.x, box.y),
+      new DOMPoint(box.x + box.w, box.y),
+      new DOMPoint(box.x + box.w, box.y + box.h),
+      new DOMPoint(box.x, box.y + box.h),
+    ].map((p) => m.transformPoint(p));
+
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.beginPath();
+    ctx.moveTo(corners[0].x, corners[0].y);
+    for (let i = 1; i < 4; i++) ctx.lineTo(corners[i].x, corners[i].y);
+    ctx.closePath();
+    if (fill) {
+      ctx.fillStyle = fill;
+      ctx.fill();
+    }
+    ctx.strokeStyle = stroke;
+    ctx.lineWidth = 2.5;
+    if (dashed) ctx.setLineDash([7, 5]);
+    ctx.stroke();
+    ctx.restore();
+  }
 
   function getGrainCanvas() {
     if (grainCanvas) return grainCanvas;
@@ -138,10 +195,15 @@ window.StageRenderer = (() => {
     }
   }
 
+  let currentHitSlot = null;
+
   /**
    * Draws an image into a rectangular slot with cover/contain, zoom, and pan.
    */
   function drawImageInRect(ctx, img, x, y, w, h, media = {}, bgFill = '#1b1b1d') {
+    if (recordingHits && currentHitSlot) {
+      registerSlotHit(ctx, currentHitSlot, x, y, w, h);
+    }
     ctx.fillStyle = bgFill;
     ctx.fillRect(x, y, w, h);
 
@@ -730,6 +792,7 @@ window.StageRenderer = (() => {
     ctx.save();
     ctx.translate(-gap * 0.92, -phH * 0.03);
     ctx.rotate(-0.08);
+    currentHitSlot = 'secondary';
     drawSinglePhone(ctx, 0, 0, phH * 0.93, images.slots.secondary || images.slots.main, state.slotMedia.secondary, finish, shadow * 0.85);
     ctx.restore();
 
@@ -737,6 +800,7 @@ window.StageRenderer = (() => {
     ctx.save();
     ctx.translate(gap * 0.88, phH * 0.03);
     ctx.rotate(0.06);
+    currentHitSlot = 'main';
     drawSinglePhone(ctx, 0, 0, phH, images.slots.main, state.slotMedia.main, finish, shadow * 1.1);
     ctx.restore();
   }
@@ -747,6 +811,7 @@ window.StageRenderer = (() => {
     // 1. Back-center laptop
     ctx.save();
     ctx.translate(0, -h * 0.03);
+    currentHitSlot = 'main';
     drawMacBook(ctx, w * 0.92, h * 0.92, state, images, finish, shadow * 0.82);
     ctx.restore();
 
@@ -774,6 +839,7 @@ window.StageRenderer = (() => {
     const pad = finish.id === 'none' ? 0 : tb;
     roundedRect(ctx, -tabW / 2 + pad, -tabH / 2 + pad, tabW - pad * 2, tabH - pad * 2, Math.max(8, tr - pad * 0.6));
     ctx.clip();
+    currentHitSlot = 'tertiary';
     drawImageInRect(ctx, images.slots.tertiary || images.slots.main, -tabW / 2 + pad, -tabH / 2 + pad, tabW - pad * 2, tabH - pad * 2, state.slotMedia.tertiary);
     drawGlassSheen(ctx, -tabW / 2 + pad, -tabH / 2 + pad, tabW - pad * 2, tabH - pad * 2, 0.08);
     ctx.restore();
@@ -784,6 +850,7 @@ window.StageRenderer = (() => {
     ctx.save();
     ctx.translate(w * 0.305, h * 0.165);
     ctx.rotate(0.055);
+    currentHitSlot = 'secondary';
     drawSinglePhone(ctx, 0, 0, phH, images.slots.secondary || images.slots.main, state.slotMedia.secondary, finish, shadow * 1.15);
     ctx.restore();
   }
@@ -840,6 +907,7 @@ window.StageRenderer = (() => {
     const edgeColor = finish.light ? '#e9e3d8' : '#2a2b2d';
 
     // Secondary back card angled behind
+    currentHitSlot = 'secondary';
     drawThickCard(
       ctx,
       cw * 0.25,
@@ -854,6 +922,7 @@ window.StageRenderer = (() => {
     );
 
     // Primary front card angled forward
+    currentHitSlot = 'main';
     drawThickCard(
       ctx,
       -cw * 0.2,
@@ -1011,6 +1080,7 @@ window.StageRenderer = (() => {
     ctx.save();
     roundedRect(ctx, x, y, col1W, topH, cardRadius);
     ctx.clip();
+    currentHitSlot = 'main';
     drawImageInRect(ctx, images.slots.main, x, y, col1W, topH, state.slotMedia.main);
     ctx.restore();
 
@@ -1019,6 +1089,7 @@ window.StageRenderer = (() => {
     ctx.save();
     roundedRect(ctx, col2X, y, col2W, rightTopH, cardRadius);
     ctx.clip();
+    currentHitSlot = 'tertiary';
     drawImageInRect(ctx, images.slots.tertiary || images.slots.main, col2X, y, col2W, rightTopH, state.slotMedia.tertiary);
     ctx.restore();
 
@@ -1028,6 +1099,7 @@ window.StageRenderer = (() => {
     ctx.save();
     roundedRect(ctx, x, botY, subCardW, botH, cardRadius);
     ctx.clip();
+    currentHitSlot = 'secondary';
     drawImageInRect(ctx, images.slots.secondary || images.slots.main, x, botY, subCardW, botH, state.slotMedia.secondary);
     ctx.restore();
 
@@ -1123,6 +1195,7 @@ window.StageRenderer = (() => {
     ctx.beginPath();
     ctx.rect(x, y, pageW, pageH);
     ctx.clip();
+    currentHitSlot = 'main';
     drawImageInRect(ctx, images.slots.main, x, y, pageW, pageH, state.slotMedia.main, '#f3efe6');
     // Left gutter curl shadow
     const leftGrad = ctx.createLinearGradient(x + pageW - pageW * 0.22, 0, x + pageW, 0);
@@ -1138,6 +1211,7 @@ window.StageRenderer = (() => {
     ctx.beginPath();
     ctx.rect(x + pageW, y, pageW, pageH);
     ctx.clip();
+    currentHitSlot = 'secondary';
     drawImageInRect(ctx, images.slots.secondary || images.slots.main, x + pageW, y, pageW, pageH, state.slotMedia.secondary, '#f3efe6');
     // Right gutter curl shadow + light ridge
     const rightGrad = ctx.createLinearGradient(x + pageW, 0, x + pageW + pageW * 0.26, 0);
@@ -1188,6 +1262,7 @@ window.StageRenderer = (() => {
       roundedRect(ctx, cell.cx, cell.cy, cell.cw, cell.ch, r);
       ctx.clip();
       const img = images.slots[cell.slot] || images.slots.main;
+      currentHitSlot = cell.slot;
       drawImageInRect(ctx, img, cell.cx, cell.cy, cell.cw, cell.ch, state.slotMedia[cell.slot]);
       ctx.restore();
 
@@ -1724,6 +1799,7 @@ window.StageRenderer = (() => {
       ctx.rect(cx, iy, cw, imgH);
       ctx.clip();
       const img = images.slots[slotKey] || images.slots.main;
+      currentHitSlot = slotKey;
       drawImageInRect(ctx, img, cx, iy, cw, imgH, state.slotMedia[slotKey], dark ? '#1b1b1e' : '#f4f4f4');
 
       // Subtle 1/3, 2/3, 3/3 translucent IG counter pill
@@ -2409,6 +2485,7 @@ window.StageRenderer = (() => {
       ctx.fill();
       clearShadow(ctx);
 
+      currentHitSlot = slot.id;
       drawFramedElementContent(ctx, frameStyle, cx, cy, cellW, cellH, img, media, finish, r, state, handleLabel);
 
       // Optional item numbering badge placed cleanly away from avatars & poster headings
@@ -2589,8 +2666,15 @@ window.StageRenderer = (() => {
     }
 
     const isExport = Boolean(opts.isExport);
+    const shouldRecord = Boolean(opts.recordHits) && !isExport;
     activeExport = isExport;
     activeDraft = Boolean(opts.isDraft) && !isExport;
+    recordingHits = shouldRecord;
+    currentHitSlot = null;
+    if (shouldRecord) {
+      lastSlotHits = [];
+      lastCanvasRef = canvas;
+    }
 
     try {
       const ctx = canvas.getContext('2d');
@@ -2609,6 +2693,7 @@ window.StageRenderer = (() => {
       const rad = ((state.angle || 0) * Math.PI) / 180;
 
       const renderState = isExport ? { ...state, showGuides: false } : state;
+      currentHitSlot = renderState.templateId === 'free-board' ? null : 'main';
       ctx.save();
       ctx.translate(width / 2, height / 2 + captionShiftY);
       if (renderState.templateId !== 'free-board') {
@@ -2644,17 +2729,32 @@ window.StageRenderer = (() => {
         default:                drawMacBook(ctx, width, height, renderState, images, finish, shadow);
       }
       ctx.restore();
+      currentHitSlot = null;
 
       // 3. Subtle Vignette & Film/Paper Grain
       drawAtmosphere(ctx, width, height, state);
 
       // 4. Optional Editorial Portfolio Caption
       drawCaptionOverlay(ctx, width, height, state);
+
+      // 5. Interactive Hover / Selected Block Highlight (preview only, never exported)
+      if (shouldRecord && renderState.templateId !== 'free-board') {
+        if (opts.selectedSlot) {
+          const selBoxes = lastSlotHits.filter((b) => b.slotId === opts.selectedSlot);
+          selBoxes.forEach((b) => drawSlotPolygon(ctx, b, '#d47c54', 'rgba(212, 124, 84, 0.06)', false));
+        }
+        if (opts.hoveredSlot && opts.hoveredSlot !== opts.selectedSlot) {
+          const hovBoxes = lastSlotHits.filter((b) => b.slotId === opts.hoveredSlot);
+          hovBoxes.forEach((b) => drawSlotPolygon(ctx, b, 'rgba(255, 255, 255, 0.85)', 'rgba(255, 255, 255, 0.08)', true));
+        }
+      }
     } finally {
       activeDraft = false;
       activeExport = false;
+      recordingHits = false;
+      currentHitSlot = null;
     }
   }
 
-  return { render, hitTestBoardElement };
+  return { render, hitTestBoardElement, hitTestSlot };
 })();

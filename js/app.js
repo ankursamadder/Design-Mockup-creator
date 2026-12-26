@@ -97,6 +97,9 @@
   let settleTimer = null;
   let toastTimer = null;
   let dragState = null;
+  let hoveredSlot = null;
+  let popoverOpen = false;
+  let uploadTargetSlot = null;
 
   const $ = (sel) => document.querySelector(sel);
   const $$ = (sel) => Array.from(document.querySelectorAll(sel));
@@ -107,6 +110,10 @@
     stageViewport: $('#stage-viewport'),
     stageDropOverlay: $('#stage-drop-overlay'),
     dropSlotName: $('#drop-slot-name'),
+    hoverTip: $('#block-hover-tip'),
+    popover: $('#block-popover'),
+    popoverTitle: $('#popover-slot-title'),
+    popoverAssetGrid: $('#popover-asset-grid'),
     boardToolbar: $('#board-toolbar'),
     assetGrid: $('#asset-grid'),
     templateList: $('#template-list'),
@@ -284,6 +291,9 @@
         scale: getPreviewScale(draft),
         isExport: false,
         isDraft: draft,
+        recordHits: true,
+        hoveredSlot,
+        selectedSlot: popoverOpen ? state.activeSlot : null,
       });
     });
   }
@@ -326,6 +336,9 @@
 
   function switchPage(idx) {
     if (idx < 0 || idx >= pages.length) return;
+    popoverOpen = false;
+    els.popover.hidden = true;
+    hoveredSlot = null;
     activePageIndex = idx;
     state = pages[activePageIndex];
     renderPagesBar();
@@ -546,6 +559,115 @@
     });
   }
 
+  function getSlotLabel(slotId) {
+    const tpl = getTemplate(state.templateId);
+    const obj = tpl.slots.find((s) => s.id === slotId);
+    return obj ? obj.label : slotId;
+  }
+
+  function closeBlockPopover() {
+    if (!popoverOpen && els.popover.hidden) return;
+    popoverOpen = false;
+    els.popover.hidden = true;
+    scheduleRender();
+  }
+
+  function positionPopoverNear(clientX, clientY) {
+    const vpRect = els.stageViewport.getBoundingClientRect();
+    const popW = 248;
+    const popH = Math.min(340, els.popover.offsetHeight || 290);
+    let left = clientX - vpRect.left + 16;
+    let top = clientY - vpRect.top - popH * 0.3;
+
+    if (left + popW > vpRect.width - 12) {
+      left = clientX - vpRect.left - popW - 16;
+    }
+    left = Math.max(12, Math.min(vpRect.width - popW - 12, left));
+    top = Math.max(12, Math.min(vpRect.height - popH - 12, top));
+
+    els.popover.style.left = `${Math.round(left)}px`;
+    els.popover.style.top = `${Math.round(top)}px`;
+  }
+
+  function renderPopoverContents() {
+    const tpl = getTemplate(state.templateId);
+    const isBoard = Boolean(tpl.isBoard);
+    const selEl = isBoard ? getSelectedElement() : null;
+
+    if (isBoard && selEl) {
+      els.popoverTitle.textContent = selEl.type === 'text' ? 'Text Block' : selEl.type === 'palette' ? 'Palette Bar' : (selEl.frame || 'Card');
+      $('#popover-frame-section').hidden = selEl.type !== 'image';
+      $('#popover-board-actions').hidden = false;
+      $$('#popover-frame-switcher .seg-btn').forEach((b) => {
+        b.classList.toggle('active', b.dataset.pframe === (selEl.frame || 'card'));
+      });
+    } else {
+      els.popoverTitle.textContent = getSlotLabel(state.activeSlot);
+      $('#popover-frame-section').hidden = !tpl.isMulti;
+      $('#popover-board-actions').hidden = true;
+      if (tpl.isMulti) {
+        $$('#popover-frame-switcher .seg-btn').forEach((b) => {
+          b.classList.toggle('active', b.dataset.pframe === (state.gridFrame || 'card'));
+        });
+      }
+    }
+
+    // Populate swap image thumbnails inside popover
+    const activeAssetId = isBoard && selEl?.type === 'image' ? selEl.assetId : state.slots[state.activeSlot];
+    els.popoverAssetGrid.innerHTML = '';
+    const imgSection = els.popoverAssetGrid.parentElement;
+    if (isBoard && selEl && selEl.type !== 'image') {
+      imgSection.hidden = true;
+    } else {
+      imgSection.hidden = false;
+      assets.forEach((asset) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = `popover-thumb${asset.id === activeAssetId ? ' active' : ''}`;
+        b.title = asset.name;
+        const im = document.createElement('img');
+        im.src = asset.src;
+        im.alt = asset.name;
+        b.appendChild(im);
+        b.addEventListener('click', () => {
+          if (isBoard && selEl && selEl.type === 'image') {
+            selEl.assetId = asset.id;
+            loadImage(asset.src).then(() => {
+              refreshPaletteFromActiveSlot();
+              renderAssets();
+              renderPopoverContents();
+              scheduleRender();
+            });
+          } else {
+            assignAssetToSlot(asset.id, state.activeSlot);
+            setTimeout(() => renderPopoverContents(), 30);
+          }
+        });
+        els.popoverAssetGrid.appendChild(b);
+      });
+    }
+
+    // Sync Fit & Zoom inside popover
+    const media = isBoard && selEl
+      ? { fit: selEl.fit || 'cover', zoom: 100 }
+      : (state.slotMedia[state.activeSlot] || DEFAULT_SLOT_MEDIA());
+    $$('#popover-fit-switcher .seg-btn').forEach((b) => {
+      b.classList.toggle('active', b.dataset.pfit === media.fit);
+    });
+    const zoomRow = $('#popover-zoom-slider').parentElement;
+    zoomRow.hidden = isBoard;
+    $('#popover-zoom-slider').value = media.zoom;
+    $('#popover-zoom-val').textContent = `${media.zoom}%`;
+  }
+
+  function openBlockPopover(clientX, clientY) {
+    popoverOpen = true;
+    renderPopoverContents();
+    els.popover.hidden = false;
+    positionPopoverNear(clientX, clientY);
+    scheduleRender();
+  }
+
   function renderSlots() {
     const tpl = getTemplate(state.templateId);
     const isBoard = Boolean(tpl.isBoard);
@@ -558,43 +680,29 @@
 
     els.slotStrip.innerHTML = '';
     if (isBoard) {
-      (state.elements || []).forEach((el, idx) => {
-        const pill = document.createElement('button');
-        pill.type = 'button';
-        pill.className = `slot-pill${el.id === state.selectedElementId ? ' active' : ''}`;
-        const label = el.type === 'text' ? 'Text' : el.type === 'palette' ? 'Palette' : (el.frame || 'Card');
-        pill.innerHTML = `<span class="page-pill-num">${idx + 1}</span><span>${label}</span>`;
-        pill.addEventListener('click', () => {
-          state.selectedElementId = el.id;
-          renderSlots();
-          renderAssets();
-          syncElementControls();
-          scheduleRender();
-        });
-        els.slotStrip.appendChild(pill);
-      });
+      const selEl = getSelectedElement();
+      const label = selEl
+        ? (selEl.type === 'text' ? 'Text Block' : selEl.type === 'palette' ? 'Palette' : (selEl.frame || 'Card'))
+        : 'None';
+      els.slotStrip.innerHTML = `
+        <span class="canvas-hint-text">
+          <span>Click &amp; drag items · Double-click to edit</span>
+          <span class="canvas-hint-badge"><span class="popover-dot"></span>${label}</span>
+        </span>
+      `;
       els.canvas.style.cursor = 'grab';
     } else {
       els.canvas.style.cursor = 'default';
       if (!tpl.slots.some((s) => s.id === state.activeSlot)) {
         state.activeSlot = tpl.slots[0].id;
       }
-      tpl.slots.forEach((slot) => {
-        const asset = getAssetById(state.slots[slot.id]);
-        const pill = document.createElement('button');
-        pill.type = 'button';
-        pill.className = `slot-pill${slot.id === state.activeSlot ? ' active' : ''}`;
-        pill.innerHTML = `${asset ? `<img class="slot-pill-thumb" src="${asset.src}" alt="" />` : ''}<span>${slot.label}</span>`;
-        pill.addEventListener('click', () => {
-          state.activeSlot = slot.id;
-          syncMediaControls();
-          renderSlots();
-          renderAssets();
-          refreshPaletteFromActiveSlot();
-        });
-        els.slotStrip.appendChild(pill);
-      });
       const currentSlotObj = tpl.slots.find((s) => s.id === state.activeSlot) || tpl.slots[0];
+      els.slotStrip.innerHTML = `
+        <span class="canvas-hint-text">
+          <span>Click any block on canvas to swap &amp; edit</span>
+          <span class="canvas-hint-badge"><span class="popover-dot"></span>${currentSlotObj.label}</span>
+        </span>
+      `;
       $('#active-slot-label').textContent = currentSlotObj.label;
       $('#drop-slot-name').textContent = currentSlotObj.label;
     }
@@ -762,6 +870,9 @@
   // ==========================================================================
 
   function applyTemplate(templateId, opts = {}) {
+    popoverOpen = false;
+    els.popover.hidden = true;
+    hoveredSlot = null;
     const prevAssetId = state.slots[state.activeSlot];
     const tpl = getTemplate(templateId);
     state.templateId = tpl.id;
@@ -1255,8 +1366,8 @@
 
   function bindBoardPointerEvents() {
     els.canvas.addEventListener('pointerdown', (e) => {
-      if (state.templateId !== 'free-board') return;
       const pos = getCanvasNormCoords(e);
+      if (state.templateId !== 'free-board') return;
       const hit = Renderer.hitTestBoardElement(state, pos.x, pos.y, els.canvas.width, els.canvas.height);
       if (hit) {
         state.selectedElementId = hit.element.id;
@@ -1269,15 +1380,18 @@
           origY: hit.element.y,
           origW: hit.element.w,
           origH: hit.element.h,
+          moved: false,
         };
         els.canvas.setPointerCapture(e.pointerId);
         els.canvas.style.cursor = hit.mode === 'resize' ? 'nwse-resize' : 'grabbing';
+        if (popoverOpen) closeBlockPopover();
         renderSlots();
         renderAssets();
         syncElementControls();
         scheduleRender(true);
       } else {
         state.selectedElementId = null;
+        closeBlockPopover();
         renderSlots();
         syncElementControls();
         scheduleRender();
@@ -1285,36 +1399,151 @@
     });
 
     els.canvas.addEventListener('pointermove', (e) => {
-      if (state.templateId !== 'free-board') return;
       const pos = getCanvasNormCoords(e);
-      if (!dragState) {
-        const hover = Renderer.hitTestBoardElement(state, pos.x, pos.y, els.canvas.width, els.canvas.height);
-        els.canvas.style.cursor = hover ? (hover.mode === 'resize' ? 'nwse-resize' : 'grab') : 'default';
+      if (state.templateId === 'free-board') {
+        els.hoverTip.hidden = true;
+        if (!dragState) {
+          const hover = Renderer.hitTestBoardElement(state, pos.x, pos.y, els.canvas.width, els.canvas.height);
+          els.canvas.style.cursor = hover ? (hover.mode === 'resize' ? 'nwse-resize' : 'grab') : 'default';
+          return;
+        }
+        const el = (state.elements || []).find((it) => it.id === dragState.id);
+        if (!el) return;
+        const dx = pos.x - dragState.startX;
+        const dy = pos.y - dragState.startY;
+        if (Math.abs(dx) + Math.abs(dy) > 0.008) dragState.moved = true;
+        if (dragState.mode === 'move') {
+          el.x = Math.max(0.05, Math.min(0.95, dragState.origX + dx));
+          el.y = Math.max(0.05, Math.min(0.95, dragState.origY + dy));
+        } else {
+          const factor = Math.max(0.25, 1 + (dx + dy) * 1.45);
+          el.w = Math.max(0.1, Math.min(0.9, dragState.origW * factor));
+          el.h = Math.max(0.08, Math.min(0.9, dragState.origH * factor));
+        }
+        scheduleRender(true);
         return;
       }
-      const el = (state.elements || []).find((it) => it.id === dragState.id);
-      if (!el) return;
-      const dx = pos.x - dragState.startX;
-      const dy = pos.y - dragState.startY;
-      if (dragState.mode === 'move') {
-        el.x = Math.max(0.05, Math.min(0.95, dragState.origX + dx));
-        el.y = Math.max(0.05, Math.min(0.95, dragState.origY + dy));
+
+      // Universal hover highlight & tooltip for all mockup & grid scenes
+      const hit = Renderer.hitTestSlot(pos.x, pos.y, els.canvas.width, els.canvas.height);
+      const nextSlot = hit ? hit.slotId : null;
+      if (hit) {
+        const vpRect = els.stageViewport.getBoundingClientRect();
+        els.hoverTip.textContent = `Click to edit · ${getSlotLabel(hit.slotId)}`;
+        els.hoverTip.style.left = `${Math.round(e.clientX - vpRect.left)}px`;
+        els.hoverTip.style.top = `${Math.round(e.clientY - vpRect.top)}px`;
+        els.hoverTip.hidden = popoverOpen;
+        els.canvas.style.cursor = 'pointer';
       } else {
-        const factor = Math.max(0.25, 1 + (dx + dy) * 1.45);
-        el.w = Math.max(0.1, Math.min(0.9, dragState.origW * factor));
-        el.h = Math.max(0.08, Math.min(0.9, dragState.origH * factor));
+        els.hoverTip.hidden = true;
+        els.canvas.style.cursor = 'default';
       }
-      scheduleRender(true);
+      if (nextSlot !== hoveredSlot) {
+        hoveredSlot = nextSlot;
+        scheduleRender();
+      }
     });
 
-    const endDrag = () => {
+    els.canvas.addEventListener('pointerleave', () => {
+      els.hoverTip.hidden = true;
+      if (hoveredSlot !== null) {
+        hoveredSlot = null;
+        scheduleRender();
+      }
+    });
+
+    els.canvas.addEventListener('click', (e) => {
+      if (state.templateId === 'free-board') return;
+      const pos = getCanvasNormCoords(e);
+      const hit = Renderer.hitTestSlot(pos.x, pos.y, els.canvas.width, els.canvas.height);
+      if (hit) {
+        state.activeSlot = hit.slotId;
+        els.hoverTip.hidden = true;
+        syncMediaControls();
+        renderSlots();
+        renderAssets();
+        refreshPaletteFromActiveSlot();
+        openBlockPopover(e.clientX, e.clientY);
+      } else {
+        closeBlockPopover();
+      }
+    });
+
+    const endDrag = (e) => {
       if (!dragState) return;
+      const wasClick = !dragState.moved;
       dragState = null;
       els.canvas.style.cursor = 'grab';
       scheduleRender(false);
+      if (wasClick && e?.clientX) {
+        openBlockPopover(e.clientX, e.clientY);
+      }
     };
     els.canvas.addEventListener('pointerup', endDrag);
     els.canvas.addEventListener('pointercancel', endDrag);
+
+    // Popover controls
+    $('#popover-close-btn').addEventListener('click', closeBlockPopover);
+    $('#popover-upload-btn').addEventListener('click', () => {
+      const selEl = getSelectedElement();
+      uploadTargetSlot = state.templateId === 'free-board' && selEl ? null : state.activeSlot;
+      $('#file-input').click();
+    });
+    $$('#popover-fit-switcher .seg-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const selEl = getSelectedElement();
+        if (state.templateId === 'free-board' && selEl) {
+          selEl.fit = btn.dataset.pfit;
+        } else {
+          const media = state.slotMedia[state.activeSlot] || DEFAULT_SLOT_MEDIA();
+          media.fit = btn.dataset.pfit;
+          state.slotMedia[state.activeSlot] = media;
+          syncMediaControls();
+          renderAnalysisCard();
+        }
+        renderPopoverContents();
+        scheduleRender();
+      });
+    });
+    $('#popover-zoom-slider').addEventListener('input', (e) => {
+      const media = state.slotMedia[state.activeSlot] || DEFAULT_SLOT_MEDIA();
+      media.zoom = Number(e.target.value);
+      state.slotMedia[state.activeSlot] = media;
+      $('#popover-zoom-val').textContent = `${media.zoom}%`;
+      syncMediaControls();
+      scheduleRender(true);
+    });
+    $('#popover-reset-btn').addEventListener('click', () => {
+      const selEl = getSelectedElement();
+      if (state.templateId === 'free-board' && selEl) {
+        selEl.fit = 'cover';
+      } else {
+        state.slotMedia[state.activeSlot] = DEFAULT_SLOT_MEDIA();
+        syncMediaControls();
+        renderAnalysisCard();
+      }
+      renderPopoverContents();
+      scheduleRender();
+    });
+    $$('#popover-frame-switcher .seg-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const selEl = getSelectedElement();
+        if (state.templateId === 'free-board' && selEl && selEl.type === 'image') {
+          selEl.frame = btn.dataset.pframe;
+          syncElementControls();
+        } else {
+          state.gridFrame = btn.dataset.pframe;
+          $$('#grid-frame-switcher .seg-btn').forEach((b) => b.classList.toggle('active', b.dataset.gframe === state.gridFrame));
+        }
+        renderPopoverContents();
+        renderSlots();
+        scheduleRender();
+      });
+    });
+    $('#popover-back-btn').addEventListener('click', () => $('#el-back-btn').click());
+    $('#popover-front-btn').addEventListener('click', () => $('#el-front-btn').click());
+    $('#popover-dup-btn').addEventListener('click', () => { $('#el-dup-btn').click(); renderPopoverContents(); });
+    $('#popover-del-btn').addEventListener('click', () => { $('#el-del-btn').click(); closeBlockPopover(); });
   }
 
   // ==========================================================================
@@ -1511,7 +1740,8 @@
     $('#upload-trigger-btn').addEventListener('click', () => fileInput.click());
     dropzone.addEventListener('click', () => fileInput.click());
     fileInput.addEventListener('change', (e) => {
-      handleUploadedFiles(e.target.files);
+      handleUploadedFiles(e.target.files, uploadTargetSlot);
+      uploadTargetSlot = null;
       fileInput.value = '';
     });
     ['dragenter', 'dragover'].forEach((ev) => dropzone.addEventListener(ev, (e) => { e.preventDefault(); dropzone.classList.add('drag-over'); }));
@@ -1715,6 +1945,7 @@
         els.exportMenu.hidden = true;
         els.moreRatioMenu.hidden = true;
         els.packModal.hidden = true;
+        closeBlockPopover();
       }
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
         e.preventDefault();
