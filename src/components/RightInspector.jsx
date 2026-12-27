@@ -45,8 +45,251 @@ function RangeRow({ id, label, value, min, max, display, onChange }) {
   );
 }
 
+const ALIGN_BTNS = [
+  ['left', 'L', 'Align Left'],
+  ['centerH', 'CH', 'Center Horizontally'],
+  ['right', 'R', 'Align Right'],
+  ['top', 'T', 'Align Top'],
+  ['centerV', 'CV', 'Center Vertically'],
+  ['bottom', 'B', 'Align Bottom'],
+  ['distH', '⇔', 'Distribute Horizontally (3+ unlocked)'],
+  ['distV', '⇕', 'Distribute Vertically (3+ unlocked)'],
+];
+
+function ItemEditorFields({
+  item,
+  assets,
+  idPrefix,
+  scope,
+  onChange,
+  onAction,
+  onAlignItems,
+}) {
+  const locked = Boolean(item.locked);
+  return (
+    <>
+      {item.type === 'image' && (
+        <div className="control-block">
+          <label className="control-label">Frame Style</label>
+          <div className="segmented seg-wrap" id={`${idPrefix}-frame-switcher`}>
+            {FRAME_OPTS.map((f) => (
+              <button
+                key={f.id}
+                type="button"
+                className={`seg-btn${(item.frame || 'card') === f.id ? ' active' : ''}`}
+                onClick={() => onChange({ frame: f.id })}
+              >
+                {f.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {item.type === 'watermark' && (
+        <>
+          <div className="control-block">
+            <label className="control-label" htmlFor={`${idPrefix}-wm-asset`}>Logo / Image</label>
+            <select
+              id={`${idPrefix}-wm-asset`}
+              className="studio-input"
+              value={item.assetId || ''}
+              onChange={(e) => onChange({ assetId: e.target.value })}
+            >
+              {assets.map((a) => (
+                <option key={a.id} value={a.id}>{a.name}</option>
+              ))}
+            </select>
+          </div>
+          <div className="control-block">
+            <label className="control-label">Fit</label>
+            <div className="segmented">
+              {[['contain', 'Contain'], ['cover', 'Cover']].map(([id, label]) => (
+                <button key={id} type="button" className={`seg-btn${(item.fit || 'contain') === id ? ' active' : ''}`} onClick={() => onChange({ fit: id })}>{label}</button>
+              ))}
+            </div>
+          </div>
+        </>
+      )}
+
+      {(item.type === 'text' || item.type === 'badge') && (
+        <>
+          <div className="control-block">
+            <label className="control-label" htmlFor={`${idPrefix}-text-input`}>Text</label>
+            {item.type === 'text' ? (
+              <textarea
+                id={`${idPrefix}-text-input`}
+                className="studio-textarea"
+                rows="2"
+                value={item.text || ''}
+                onChange={(e) => onChange({ text: e.target.value }, true)}
+              />
+            ) : (
+              <input
+                type="text"
+                id={`${idPrefix}-text-input`}
+                className="studio-input"
+                value={item.text || ''}
+                onChange={(e) => onChange({ text: e.target.value }, true)}
+              />
+            )}
+          </div>
+          <div className="control-grid-2">
+            <div className="control-block">
+              <label className="control-label">Font</label>
+              <div className="segmented seg-wrap">
+                {[['serif', 'Ser'], ['sans', 'San'], ['mono', 'Mon']].map(([f, lbl]) => (
+                  <button
+                    key={f}
+                    type="button"
+                    className={`seg-btn${(item.font || (item.type === 'badge' ? 'mono' : 'serif')) === f ? ' active' : ''}`}
+                    onClick={() => onChange({ font: f })}
+                  >
+                    {lbl}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="control-block">
+              <label className="control-label">Weight</label>
+              <div className="segmented seg-wrap">
+                {[400, 600, 700].map((w) => (
+                  <button
+                    key={w}
+                    type="button"
+                    className={`seg-btn${(item.fontWeight || (item.type === 'badge' ? 700 : 600)) === w ? ' active' : ''}`}
+                    onClick={() => onChange({ fontWeight: w })}
+                  >
+                    {w}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+          <div className="control-grid-2">
+            <RangeRow id={`${idPrefix}-font-size`} label="Size" value={item.fontSize || (item.type === 'badge' ? 18 : 42)} min={10} max={110} display={String(item.fontSize || (item.type === 'badge' ? 18 : 42))} onChange={(v) => onChange({ fontSize: v }, true)} />
+            <RangeRow id={`${idPrefix}-tracking`} label="Track" value={item.letterSpacing ?? 0} min={-2} max={12} display={`${item.letterSpacing ?? 0}`} onChange={(v) => onChange({ letterSpacing: v }, true)} />
+          </div>
+          {item.type === 'text' && (
+            <div className="control-grid-2">
+              <div className="control-block">
+                <label className="control-label">Align</label>
+                <div className="segmented">
+                  {[['left', 'L'], ['center', 'C'], ['right', 'R']].map(([al, lbl]) => (
+                    <button key={al} type="button" className={`seg-btn${(item.align || 'center') === al ? ' active' : ''}`} onClick={() => onChange({ align: al })}>{lbl}</button>
+                  ))}
+                </div>
+              </div>
+              <div className="control-block">
+                <label className="control-label">BG Pill</label>
+                <div className="segmented">
+                  {[['none', 'Off'], ['pill', 'Pill'], ['bar', 'Box']].map(([bm, lbl]) => (
+                    <button key={bm} type="button" className={`seg-btn${(item.bgMode || 'none') === bm ? ' active' : ''}`} onClick={() => onChange({ bgMode: bm })}>{lbl}</button>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
+          <div className="control-grid-2">
+            <div className="control-block color-custom-row-stack">
+              <label className="control-label" htmlFor={`${idPrefix}-text-color`}>Text Color</label>
+              <input type="color" id={`${idPrefix}-text-color`} className="mini-color" value={/^#[0-9a-f]{6}$/i.test(item.color) ? item.color : '#f3f2ee'} onChange={(e) => onChange({ color: e.target.value }, true)} />
+            </div>
+            {(item.type === 'badge' || (item.bgMode && item.bgMode !== 'none')) && (
+              <div className="control-block color-custom-row-stack">
+                <label className="control-label" htmlFor={`${idPrefix}-bg-color`}>BG Color</label>
+                <input type="color" id={`${idPrefix}-bg-color`} className="mini-color" value={/^#[0-9a-f]{6}$/i.test(item.bgColor) ? item.bgColor : '#d47c54'} onChange={(e) => onChange({ bgColor: e.target.value }, true)} />
+              </div>
+            )}
+          </div>
+        </>
+      )}
+
+      {item.type === 'divider' && (
+        <div className="control-grid-2">
+          <RangeRow id={`${idPrefix}-thick`} label="Thickness" value={item.thickness ?? 2} min={1} max={14} display={`${item.thickness ?? 2}px`} onChange={(v) => onChange({ thickness: v }, true)} />
+          <div className="control-block color-custom-row-stack">
+            <div className="control-row" style={{ marginBottom: 3 }}>
+              <label className="control-label" htmlFor={`${idPrefix}-div-color`}>Color</label>
+              <button
+                type="button"
+                className="text-btn subtle-btn"
+                style={{ padding: 0, fontSize: 10 }}
+                onClick={() => onChange({ vertical: !item.vertical, w: item.vertical ? 0.62 : 0.04, h: item.vertical ? 0.03 : 0.62 })}
+              >
+                {item.vertical ? 'Horiz' : 'Vert'}
+              </button>
+            </div>
+            <input type="color" id={`${idPrefix}-div-color`} className="mini-color" value={/^#[0-9a-f]{6}$/i.test(item.color) ? item.color : '#ffffff'} onChange={(e) => onChange({ color: e.target.value }, true)} />
+          </div>
+        </div>
+      )}
+
+      {item.type === 'shape' && (
+        <>
+          <div className="control-block">
+            <div className="control-row">
+              <label className="control-label" htmlFor={`${idPrefix}-glass`}>Frosted Glass</label>
+              <label className="toggle-switch">
+                <input id={`${idPrefix}-glass`} type="checkbox" checked={Boolean(item.glass)} onChange={(e) => onChange({ glass: e.target.checked })} />
+                <span className="toggle-track" />
+              </label>
+            </div>
+          </div>
+          <div className="control-grid-2">
+            <div className="control-block color-custom-row-stack">
+              <label className="control-label" htmlFor={`${idPrefix}-shape-bg`}>Fill</label>
+              <input type="color" id={`${idPrefix}-shape-bg`} className="mini-color" value={/^#[0-9a-f]{6}$/i.test(item.bgColor) ? item.bgColor : '#ffffff'} onChange={(e) => onChange({ bgColor: e.target.value }, true)} />
+            </div>
+            <div className="control-block color-custom-row-stack">
+              <label className="control-label" htmlFor={`${idPrefix}-shape-border`}>Border Col</label>
+              <input type="color" id={`${idPrefix}-shape-border`} className="mini-color" value={/^#[0-9a-f]{6}$/i.test(item.borderColor) ? item.borderColor : '#ffffff'} onChange={(e) => onChange({ borderColor: e.target.value }, true)} />
+            </div>
+          </div>
+        </>
+      )}
+
+      <div className="control-grid-2">
+        <RangeRow id={`${idPrefix}-rotation`} label="Tilt" value={item.rotation || 0} min={-45} max={45} display={`${item.rotation || 0}°`} onChange={(v) => onChange({ rotation: v }, true)} />
+        <RangeRow id={`${idPrefix}-opacity`} label="Opacity" value={item.opacity ?? 100} min={10} max={100} display={`${item.opacity ?? 100}%`} onChange={(v) => onChange({ opacity: v }, true)} />
+      </div>
+
+      {item.type !== 'divider' && (
+        <div className="control-grid-2">
+          <RangeRow id={`${idPrefix}-radius`} label="Corners" value={item.radius ?? 14} min={0} max={48} display={String(item.radius ?? 14)} onChange={(v) => onChange({ radius: v }, true)} />
+          <RangeRow id={`${idPrefix}-border`} label="Border" value={item.borderWidth ?? 0} min={0} max={10} display={String(item.borderWidth ?? 0)} onChange={(v) => onChange({ borderWidth: v }, true)} />
+        </div>
+      )}
+
+      {onAlignItems && (
+        <div className="control-block">
+          <label className="control-label">Align &amp; Distribute</label>
+          <div className="align-grid">
+            {ALIGN_BTNS.map(([mode, lbl, title]) => (
+              <button key={mode} type="button" className="mini-action-btn align-btn" title={title} onClick={() => onAlignItems(mode, scope)}>
+                {lbl}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      <div className="element-actions-row element-actions-5">
+        <button type="button" className={`mini-action-btn lock-btn${locked ? ' active' : ''}`} title={locked ? 'Unlock item' : 'Lock item'} onClick={() => onAction('lock')}>
+          {locked ? 'Unlock' : 'Lock'}
+        </button>
+        <button type="button" className="mini-action-btn" onClick={() => onAction('back')}>Back</button>
+        <button type="button" className="mini-action-btn" onClick={() => onAction('front')}>Front</button>
+        <button type="button" className="mini-action-btn" onClick={() => onAction('dup')}>Copy</button>
+        <button type="button" className="mini-action-btn danger-hover" disabled={locked} onClick={() => onAction('del')}>Del</button>
+      </div>
+    </>
+  );
+}
+
 export default function RightInspector({
   activePage,
+  assets = [],
   onPatchPage,
   onApplyPreset,
   onMediaChange,
@@ -55,8 +298,15 @@ export default function RightInspector({
   onFlipH,
   onFlipV,
   onIGMetaChange,
+  onSlotStyleChange,
+  onResetSlotStyle,
   onElementChange,
   onBoardAction,
+  onAddOverlay,
+  onSelectOverlay,
+  onOverlayChange,
+  onOverlayAction,
+  onAlignItems,
   onUploadBackdrop,
   onPickPaletteColor,
 }) {
@@ -64,9 +314,13 @@ export default function RightInspector({
   const tpl = Templates.getById(activePage.templateId);
   const isBoard = Boolean(tpl.isBoard);
   const selEl = isBoard ? (activePage.elements || []).find((e) => e.id === activePage.selectedElementId) : null;
+  const overlays = activePage.overlays || [];
+  const selOv = activePage.selectedOverlayId ? overlays.find((o) => o.id === activePage.selectedOverlayId) : null;
   const media = { ...DEFAULT_SLOT_MEDIA(), ...(activePage.slotMedia[activePage.activeSlot] || {}) };
   const showDevice = supportsDeviceStyle(activePage);
   const showIG = isIGSceneOrCell(activePage, activePage.activeSlot);
+  const showCardStyle = !isBoard && (tpl.isMulti || activePage.templateId === 'ig-carousel' || activePage.templateId === 'ig-post');
+  const cardStyle = activePage.slotStyle?.[activePage.activeSlot] || {};
   const igMeta = activePage.slotMeta?.[activePage.activeSlot] || {};
   const defaultLiked = activePage.templateId === 'ig-carousel' && activePage.activeSlot === 'secondary';
   const curSlotLabel = getSlotLabel(activePage, activePage.activeSlot);
@@ -109,97 +363,103 @@ export default function RightInspector({
             <summary className="group-summary">
               <span className="section-title">Selected Item</span>
               <span className="mono-hint" id="selected-el-label">
-                {selEl ? (selEl.type === 'text' ? 'Text' : selEl.type === 'palette' ? 'Palette' : (selEl.frame || 'Card')) : 'None'}
+                {selEl ? (selEl.type === 'text' ? 'Text' : selEl.type === 'palette' ? 'Palette' : (selEl.frame || selEl.type || 'Card')) : 'None'}
               </span>
             </summary>
             {selEl && (
               <div className="group-body">
-                {selEl.type === 'image' && (
-                  <div className="control-block">
-                    <label className="control-label">Frame Style</label>
-                    <div className="segmented seg-wrap" id="el-frame-switcher">
-                      {FRAME_OPTS.map((f) => (
-                        <button
-                          key={f.id}
-                          type="button"
-                          className={`seg-btn${(selEl.frame || 'card') === f.id ? ' active' : ''}`}
-                          onClick={() => onElementChange({ frame: f.id })}
-                        >
-                          {f.label}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-                {selEl.type === 'text' && (
-                  <>
-                    <div className="control-block">
-                      <label className="control-label" htmlFor="el-text-input">Text</label>
-                      <textarea
-                        id="el-text-input"
-                        className="studio-textarea"
-                        rows="2"
-                        value={selEl.text || ''}
-                        onChange={(e) => onElementChange({ text: e.target.value }, true)}
-                      />
-                    </div>
-                    <div className="control-grid-2">
-                      <div className="control-block">
-                        <label className="control-label">Font</label>
-                        <div className="segmented">
-                          {['serif', 'sans', 'mono'].map((f) => (
-                            <button
-                              key={f}
-                              type="button"
-                              className={`seg-btn${(selEl.font || 'serif') === f ? ' active' : ''}`}
-                              onClick={() => onElementChange({ font: f })}
-                            >
-                              {f.charAt(0).toUpperCase() + f.slice(1)}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                      <div className="control-block color-custom-row-stack">
-                        <label className="control-label" htmlFor="el-text-color">Color</label>
-                        <input
-                          type="color"
-                          id="el-text-color"
-                          className="mini-color"
-                          value={selEl.color || '#181715'}
-                          onChange={(e) => onElementChange({ color: e.target.value }, true)}
-                        />
-                      </div>
-                    </div>
-                    <RangeRow
-                      id="el-font-size"
-                      label="Text Size"
-                      value={selEl.fontSize || 42}
-                      min={18}
-                      max={110}
-                      display={String(selEl.fontSize || 42)}
-                      onChange={(v) => onElementChange({ fontSize: v }, true)}
-                    />
-                  </>
-                )}
-
-                <div className="control-grid-2">
-                  <RangeRow id="el-rotation" label="Tilt" value={selEl.rotation || 0} min={-35} max={35} display={`${selEl.rotation || 0}°`} onChange={(v) => onElementChange({ rotation: v }, true)} />
-                  <RangeRow id="el-opacity" label="Opacity" value={selEl.opacity ?? 100} min={20} max={100} display={`${selEl.opacity ?? 100}%`} onChange={(v) => onElementChange({ opacity: v }, true)} />
-                </div>
-                <div className="control-grid-2">
-                  <RangeRow id="el-radius" label="Corners" value={selEl.radius ?? 14} min={0} max={36} display={String(selEl.radius ?? 14)} onChange={(v) => onElementChange({ radius: v }, true)} />
-                  <RangeRow id="el-border" label="Border" value={selEl.borderWidth ?? 0} min={0} max={10} display={String(selEl.borderWidth ?? 0)} onChange={(v) => onElementChange({ borderWidth: v }, true)} />
-                </div>
-
-                <div className="element-actions-row">
-                  <button type="button" className="mini-action-btn" onClick={() => onBoardAction('back')}>Back</button>
-                  <button type="button" className="mini-action-btn" onClick={() => onBoardAction('front')}>Front</button>
-                  <button type="button" className="mini-action-btn" onClick={() => onBoardAction('dup')}>Copy</button>
-                  <button type="button" className="mini-action-btn danger-hover" onClick={() => onBoardAction('del')}>Delete</button>
-                </div>
+                <ItemEditorFields
+                  item={selEl}
+                  assets={assets}
+                  idPrefix="el"
+                  scope="element"
+                  onChange={onElementChange}
+                  onAction={onBoardAction}
+                  onAlignItems={onAlignItems}
+                />
               </div>
             )}
+          </details>
+        )}
+
+        {/* 2b. Addable Elements & Floating Overlays (ALL pages) */}
+        <details className="inspector-group" id="overlays-group" open={Boolean(selOv || overlays.length)}>
+          <summary className="group-summary">
+            <span className="section-title">Add Elements</span>
+            <span className="mono-hint">{overlays.length} Added</span>
+          </summary>
+          <div className="group-body">
+            <div className="overlay-chips-row">
+              {[['text', '+ Text'], ['badge', '+ Badge'], ['divider', '+ Divider'], ['shape', '+ Glass'], ['watermark', '+ Logo']].map(([kind, lbl]) => (
+                <button key={kind} type="button" className="mini-action-btn" onClick={() => onAddOverlay(kind)}>
+                  {lbl}
+                </button>
+              ))}
+            </div>
+            {overlays.length > 0 && (
+              <div className="overlay-list">
+                {overlays.map((ov, i) => (
+                  <button
+                    key={ov.id}
+                    type="button"
+                    className={`overlay-pill${ov.id === activePage.selectedOverlayId ? ' active' : ''}`}
+                    onClick={() => onSelectOverlay(ov.id === activePage.selectedOverlayId ? null : ov.id)}
+                  >
+                    <span>{i + 1}. {ov.type}{ov.text ? `: ${String(ov.text).slice(0, 12)}` : ''}</span>
+                    {ov.locked && <span className="lock-tag">LOCK</span>}
+                  </button>
+                ))}
+              </div>
+            )}
+            {selOv && (
+              <div className="overlay-editor-wrap">
+                <ItemEditorFields
+                  item={selOv}
+                  assets={assets}
+                  idPrefix="ov"
+                  scope="overlay"
+                  onChange={onOverlayChange}
+                  onAction={onOverlayAction}
+                  onAlignItems={onAlignItems}
+                />
+              </div>
+            )}
+          </div>
+        </details>
+
+        {/* 2c. Per-Card Style (IG Carousel, IG Post, Multi-Grids) */}
+        {showCardStyle && onSlotStyleChange && (
+          <details className="inspector-group" id="card-style-group">
+            <summary className="group-summary">
+              <span className="section-title">Card Style</span>
+              <span className="mono-hint">{curSlotLabel}</span>
+            </summary>
+            <div className="group-body">
+              <div className="control-grid-2">
+                <RangeRow id="cs-tilt" label="Tilt" value={cardStyle.tilt || 0} min={-18} max={18} display={`${cardStyle.tilt || 0}°`} onChange={(v) => onSlotStyleChange({ tilt: v }, true)} />
+                <RangeRow id="cs-radius" label="Corners" value={cardStyle.radius ?? activePage.radius} min={0} max={36} display={`${cardStyle.radius ?? activePage.radius}px`} onChange={(v) => onSlotStyleChange({ radius: v }, true)} />
+              </div>
+              <div className="control-grid-2">
+                <RangeRow id="cs-shadow" label="Shadow" value={cardStyle.shadow ?? activePage.shadow} min={0} max={100} display={`${cardStyle.shadow ?? activePage.shadow}%`} onChange={(v) => onSlotStyleChange({ shadow: v }, true)} />
+                <RangeRow id="cs-border" label="Border" value={cardStyle.borderWidth ?? activePage.borderWidth} min={0} max={10} display={`${cardStyle.borderWidth ?? activePage.borderWidth}px`} onChange={(v) => onSlotStyleChange({ borderWidth: v }, true)} />
+              </div>
+              <div className="card-style-tint-row">
+                <label className="mini-color-chip">
+                  <span>Border</span>
+                  <input type="color" className="mini-color mini-color-inline" value={/^#[0-9a-f]{6}$/i.test(cardStyle.borderColor) ? cardStyle.borderColor : '#d47c54'} onChange={(e) => onSlotStyleChange({ borderColor: e.target.value, borderWidth: Math.max(1, cardStyle.borderWidth ?? 2) }, true)} />
+                </label>
+                <label className="mini-color-chip">
+                  <span>Tint</span>
+                  <input type="color" className="mini-color mini-color-inline" value={/^#[0-9a-f]{6}$/i.test(cardStyle.tint) ? cardStyle.tint : '#d47c54'} onChange={(e) => onSlotStyleChange({ tint: e.target.value }, true)} />
+                </label>
+                {cardStyle.tint && (
+                  <button type="button" className="text-btn subtle-btn" style={{ padding: '0 4px', fontSize: 10 }} onClick={() => onSlotStyleChange({ tint: '' })}>Clear</button>
+                )}
+              </div>
+              <div className="control-block" style={{ textAlign: 'right', marginTop: 6 }}>
+                <button type="button" className="text-btn subtle-btn" onClick={onResetSlotStyle}>Reset This Card Style</button>
+              </div>
+            </div>
           </details>
         )}
 
@@ -620,7 +880,7 @@ export default function RightInspector({
               <div className="control-block">
                 <label className="control-label">Position</label>
                 <div className="segmented" id="caption-pos-switcher">
-                  {[['bottom', 'Bottom'], ['top', 'Top'], ['corner', 'Corner']].map(([id, label]) => (
+                  {[['bottom', 'Bot'], ['top', 'Top'], ['corner', 'Cor'], ['free', 'Free']].map(([id, label]) => (
                     <button key={id} type="button" className={`seg-btn${(activePage.captionPos || 'bottom') === id ? ' active' : ''}`} onClick={() => onPatchPage({ captionPos: id })}>
                       {label}
                     </button>
@@ -630,13 +890,57 @@ export default function RightInspector({
               <div className="control-block">
                 <label className="control-label">Font</label>
                 <div className="segmented" id="caption-font-switcher">
-                  {[['serif', 'Serif'], ['sans', 'Sans'], ['mono', 'Mono']].map(([id, label]) => (
+                  {[['serif', 'Ser'], ['sans', 'San'], ['mono', 'Mon']].map(([id, label]) => (
                     <button key={id} type="button" className={`seg-btn${(activePage.captionFont || 'serif') === id ? ' active' : ''}`} onClick={() => onPatchPage({ captionFont: id })}>
                       {label}
                     </button>
                   ))}
                 </div>
               </div>
+            </div>
+
+            {activePage.captionPos === 'free' && (
+              <div className="control-grid-2">
+                <RangeRow id="caption-x-slider" label="Free X" value={Math.round((activePage.captionX ?? 0.5) * 100)} min={5} max={95} display={`${Math.round((activePage.captionX ?? 0.5) * 100)}%`} onChange={(v) => onPatchPage({ captionX: v / 100 }, true)} />
+                <RangeRow id="caption-y-slider" label="Free Y" value={Math.round((activePage.captionY ?? 0.9) * 100)} min={5} max={95} display={`${Math.round((activePage.captionY ?? 0.9) * 100)}%`} onChange={(v) => onPatchPage({ captionY: v / 100 }, true)} />
+              </div>
+            )}
+
+            <div className="control-grid-2">
+              <div className="control-block">
+                <label className="control-label">Weight</label>
+                <div className="segmented" id="caption-weight-switcher">
+                  {[400, 600, 700].map((w) => (
+                    <button key={w} type="button" className={`seg-btn${(activePage.captionWeight || 400) === w ? ' active' : ''}`} onClick={() => onPatchPage({ captionWeight: w })}>
+                      {w}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="control-block">
+                <label className="control-label">Align</label>
+                <div className="segmented" id="caption-align-switcher">
+                  {[['left', 'L'], ['center', 'C'], ['right', 'R']].map(([id, label]) => (
+                    <button key={id} type="button" className={`seg-btn${(activePage.captionAlign || 'left') === id ? ' active' : ''}`} onClick={() => onPatchPage({ captionAlign: id })}>
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            <div className="control-grid-2">
+              <div className="control-block">
+                <label className="control-label">BG Style</label>
+                <div className="segmented" id="caption-bg-switcher">
+                  {[['none', 'Off'], ['pill', 'Pill'], ['bar', 'Bar']].map(([id, label]) => (
+                    <button key={id} type="button" className={`seg-btn${(activePage.captionBg || 'none') === id ? ' active' : ''}`} onClick={() => onPatchPage({ captionBg: id })}>
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <RangeRow id="caption-tracking-slider" label="Track" value={activePage.captionTracking ?? 0} min={-2} max={12} display={`${activePage.captionTracking ?? 0}px`} onChange={(v) => onPatchPage({ captionTracking: v }, true)} />
             </div>
 
             <div className="control-block">
@@ -667,12 +971,22 @@ export default function RightInspector({
               </div>
               <div className="control-block color-custom-row-stack">
                 <div className="control-row" style={{ marginBottom: 3 }}>
-                  <label className="control-label" htmlFor="caption-color">Color</label>
+                  <label className="control-label" htmlFor="caption-color">Text Col</label>
                   <button type="button" className="text-btn subtle-btn" style={{ padding: '0 3px', fontSize: 10 }} onClick={() => onPatchPage({ captionColor: '' })}>Auto</button>
                 </div>
                 <input type="color" id="caption-color" className="mini-color" value={/^#[0-9a-f]{6}$/i.test(activePage.captionColor) ? activePage.captionColor : '#f3f2ee'} onChange={(e) => onPatchPage({ captionColor: e.target.value }, true)} />
               </div>
             </div>
+
+            {activePage.captionBg && activePage.captionBg !== 'none' && (
+              <div className="control-block color-custom-row-stack">
+                <div className="control-row" style={{ marginBottom: 3 }}>
+                  <label className="control-label" htmlFor="caption-bg-color">BG Color</label>
+                  <button type="button" className="text-btn subtle-btn" style={{ padding: '0 3px', fontSize: 10 }} onClick={() => onPatchPage({ captionBgColor: '' })}>Auto</button>
+                </div>
+                <input type="color" id="caption-bg-color" className="mini-color" value={/^#[0-9a-f]{6}$/i.test(activePage.captionBgColor) ? activePage.captionBgColor : '#141416'} onChange={(e) => onPatchPage({ captionBgColor: e.target.value }, true)} />
+              </div>
+            )}
 
             <div className="control-block">
               <div className="control-row">

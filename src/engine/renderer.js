@@ -1662,23 +1662,40 @@ window.StageRenderer = (() => {
   // Portfolio Editorial Caption Overlay
   // ==========================================================================
 
+  function drawTrackedText(ctx, text, x, y, tracking = 0, maxWidth = undefined) {
+    if (!tracking || typeof ctx.letterSpacing === 'string') {
+      if (tracking) ctx.letterSpacing = `${tracking}px`;
+      if (maxWidth !== undefined) ctx.fillText(text, x, y, maxWidth);
+      else ctx.fillText(text, x, y);
+      if (tracking) ctx.letterSpacing = '0px';
+      return;
+    }
+    if (maxWidth !== undefined) ctx.fillText(text, x, y, maxWidth);
+    else ctx.fillText(text, x, y);
+  }
+
   function drawCaptionOverlay(ctx, w, h, state) {
     if (!state.showCaption) return;
     const lightBg = isBackdropLight(state);
     const customCol = (state.captionColor || '').trim();
     const ink = customCol || (lightBg ? 'rgba(20, 18, 16, 0.94)' : 'rgba(246, 244, 238, 0.96)');
     const muted = customCol
-      ? (window.StagePalette.isLightColor(customCol) ? 'rgba(246,244,238,0.72)' : 'rgba(20,18,16,0.72)')
+      ? (window.StagePalette.isLightColor(customCol) ? 'rgba(246,244,238,0.74)' : 'rgba(20,18,16,0.74)')
       : (lightBg ? 'rgba(20, 18, 16, 0.72)' : 'rgba(246, 244, 238, 0.74)');
     const rule = lightBg ? 'rgba(20, 18, 16, 0.18)' : 'rgba(246, 244, 238, 0.22)';
 
     const fontMap = {
-      serif: { fam: '"Instrument Serif", Georgia, serif', weight: 400, sizeMul: 0.046 },
-      sans: { fam: '"Plus Jakarta Sans", sans-serif', weight: 600, sizeMul: 0.026 },
-      mono: { fam: '"JetBrains Mono", monospace', weight: 500, sizeMul: 0.022 },
+      serif: { fam: '"Instrument Serif", Georgia, serif', defaultW: 400, sizeMul: 0.046 },
+      sans: { fam: '"Plus Jakarta Sans", sans-serif', defaultW: 600, sizeMul: 0.026 },
+      mono: { fam: '"JetBrains Mono", monospace', defaultW: 500, sizeMul: 0.022 },
     };
     const chosenFont = state.captionFont || (state.captionStyle === 'minimal' ? 'sans' : 'serif');
     const fSpec = fontMap[chosenFont] || fontMap.serif;
+    const weight = state.captionWeight || fSpec.defaultW;
+    const tracking = state.captionTracking || 0;
+    const align = state.captionAlign || 'left';
+    const bgMode = state.captionBg || 'none';
+    const bgColor = state.captionBgColor || (lightBg ? 'rgba(255,255,255,0.82)' : 'rgba(18,18,20,0.76)');
     const pos = state.captionPos || (state.captionStyle === 'corner' ? 'corner' : 'bottom');
 
     const padX = Math.round(w * 0.048);
@@ -1688,19 +1705,68 @@ window.StageRenderer = (() => {
     const subtitle = (state.captionSubtitle || '').trim();
     const year = (state.captionYear || '').trim();
     const chips = state.showPaletteChips && state.palette?.length ? state.palette : [];
+    const rightText = [subtitle, year].filter(Boolean).join('  ·  ').toUpperCase();
 
     ctx.save();
+
+    // Free placement or pill mode
+    if (pos === 'free' || bgMode === 'pill') {
+      const fx = pos === 'free' ? w * (state.captionX ?? 0.5) : (align === 'left' ? padX + 12 : align === 'right' ? w - padX - 12 : w / 2);
+      const fy = pos === 'free' ? h * (state.captionY ?? 0.9) : (pos === 'top' || pos === 'corner' ? padY + 26 : h - padY - 26);
+      const titleSize = Math.round(base * fSpec.sizeMul * 0.85);
+      const subSize = Math.round(base * 0.013);
+      ctx.font = `${weight} ${titleSize}px ${fSpec.fam}`;
+      const tw = ctx.measureText(title).width + Math.abs(tracking) * title.length * 0.5;
+      ctx.font = `500 ${subSize}px "JetBrains Mono", monospace`;
+      const sw = rightText ? ctx.measureText(rightText).width : 0;
+      const boxW = Math.max(tw, sw) + 42;
+      const boxH = titleSize + (rightText ? subSize + 14 : 0) + 22;
+      const anchorX = pos === 'free'
+        ? fx - boxW / 2
+        : (align === 'left' ? padX : align === 'right' ? w - padX - boxW : w / 2 - boxW / 2);
+      const anchorY = fy - boxH / 2;
+
+      if (bgMode !== 'none') {
+        roundedRect(ctx, anchorX, anchorY, boxW, boxH, bgMode === 'pill' ? 99 : 10);
+        ctx.fillStyle = bgColor;
+        ctx.fill();
+        ctx.strokeStyle = rule;
+        ctx.lineWidth = 1;
+        ctx.stroke();
+      }
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'top';
+      ctx.fillStyle = ink;
+      ctx.font = `${weight} ${titleSize}px ${fSpec.fam}`;
+      drawTrackedText(ctx, title, anchorX + boxW / 2, anchorY + 11, tracking);
+      if (rightText) {
+        ctx.fillStyle = muted;
+        ctx.font = `500 ${subSize}px "JetBrains Mono", monospace`;
+        drawTrackedText(ctx, rightText, anchorX + boxW / 2, anchorY + 15 + titleSize, 0.8);
+      }
+      ctx.restore();
+      return;
+    }
+
+    // Optional full-width background bar
+    const barHeight = Math.round(base * 0.115);
+    if (bgMode === 'bar') {
+      const by = (pos === 'top' || pos === 'corner') ? 0 : h - barHeight;
+      ctx.fillStyle = bgColor;
+      ctx.fillRect(0, by, w, barHeight);
+      ctx.fillStyle = rule;
+      ctx.fillRect(0, (pos === 'top' || pos === 'corner') ? barHeight - 1 : by, w, 1);
+    }
 
     if (pos === 'corner') {
       ctx.textAlign = 'left';
       ctx.textBaseline = 'top';
       ctx.fillStyle = ink;
-      ctx.font = `${fSpec.weight} ${Math.round(base * (fSpec.sizeMul * 0.9))}px ${fSpec.fam}`;
-      ctx.fillText(title, padX, padY);
-
+      ctx.font = `${weight} ${Math.round(base * (fSpec.sizeMul * 0.9))}px ${fSpec.fam}`;
+      drawTrackedText(ctx, title, padX, padY, tracking);
       ctx.fillStyle = muted;
       ctx.font = `500 ${Math.round(base * 0.0155)}px "JetBrains Mono", monospace`;
-      ctx.fillText([subtitle, year].filter(Boolean).join('  ·  ').toUpperCase(), padX, padY + Math.round(base * 0.05));
+      drawTrackedText(ctx, rightText, padX, padY + Math.round(base * 0.052), 0.6);
 
       if (chips.length) {
         const dotR = Math.max(5, Math.round(base * 0.008));
@@ -1723,41 +1789,43 @@ window.StageRenderer = (() => {
     const rowY = isTop ? padY : h - padY;
     const ruleY = isTop ? padY + Math.round(base * 0.068) : h - padY - Math.round(base * 0.072);
 
-    if (state.captionStyle === 'editorial') {
+    if (state.captionStyle === 'editorial' && bgMode !== 'bar') {
       ctx.fillStyle = rule;
       ctx.fillRect(padX, ruleY, w - padX * 2, 1.5);
     }
 
-    ctx.textAlign = 'left';
+    const titleX = align === 'center' ? w / 2 : (align === 'right' ? w - padX : padX);
+    ctx.textAlign = align;
     ctx.textBaseline = isTop ? 'top' : 'bottom';
     ctx.fillStyle = ink;
-    ctx.font = `${fSpec.weight} ${Math.round(base * fSpec.sizeMul)}px ${fSpec.fam}`;
-    ctx.fillText(title, padX, isTop ? rowY : rowY + (chosenFont === 'serif' ? 4 : 0));
+    ctx.font = `${weight} ${Math.round(base * fSpec.sizeMul)}px ${fSpec.fam}`;
+    drawTrackedText(ctx, title, titleX, isTop ? rowY : rowY + (chosenFont === 'serif' ? 4 : 0), tracking);
 
-    const rightText = [subtitle, year].filter(Boolean).join('  —  ').toUpperCase();
-    ctx.textAlign = 'right';
-    ctx.fillStyle = muted;
-    ctx.font = `500 ${Math.round(base * 0.015)}px "JetBrains Mono", monospace`;
+    if (align === 'left') {
+      ctx.textAlign = 'right';
+      ctx.fillStyle = muted;
+      ctx.font = `500 ${Math.round(base * 0.015)}px "JetBrains Mono", monospace`;
 
-    let textRight = w - padX;
-    if (chips.length) {
-      const chipSize = Math.max(11, Math.round(base * 0.0145));
-      const chipGap = 5;
-      const groupW = chips.length * chipSize + (chips.length - 1) * chipGap;
-      chips.forEach((hex, idx) => {
-        const cx = w - padX - groupW + idx * (chipSize + chipGap);
-        const cy = isTop ? rowY + 4 : rowY - chipSize - 1;
-        roundedRect(ctx, cx, cy, chipSize, chipSize, 3);
-        ctx.fillStyle = hex;
-        ctx.fill();
-        ctx.strokeStyle = rule;
-        ctx.lineWidth = 1;
-        ctx.stroke();
-      });
-      textRight = w - padX - groupW - 18;
+      let textRight = w - padX;
+      if (chips.length) {
+        const chipSize = Math.max(11, Math.round(base * 0.0145));
+        const chipGap = 5;
+        const groupW = chips.length * chipSize + (chips.length - 1) * chipGap;
+        chips.forEach((hex, idx) => {
+          const cx = w - padX - groupW + idx * (chipSize + chipGap);
+          const cy = isTop ? rowY + 4 : rowY - chipSize - 1;
+          roundedRect(ctx, cx, cy, chipSize, chipSize, 3);
+          ctx.fillStyle = hex;
+          ctx.fill();
+          ctx.strokeStyle = rule;
+          ctx.lineWidth = 1;
+          ctx.stroke();
+        });
+        textRight = w - padX - groupW - 18;
+      }
+      ctx.fillStyle = muted;
+      drawTrackedText(ctx, rightText, textRight, isTop ? rowY + 4 : rowY - 1, 0.5);
     }
-    ctx.fillStyle = muted;
-    ctx.fillText(rightText, textRight, isTop ? rowY + 4 : rowY - 1);
 
     ctx.restore();
   }
@@ -1786,13 +1854,22 @@ window.StageRenderer = (() => {
       ch = cw / cardAspect;
     }
 
-    const r = dev === 'frameless' ? 0 : Math.max(10, Math.min(26, cw * (isPhoneWrap ? 0.095 : 0.036)));
+    const dark = !finish.light;
+    const cs = state.slotStyle?.main || {};
+    const r = dev === 'frameless'
+      ? 0
+      : (cs.radius !== undefined && cs.radius !== null
+          ? Math.max(0, cs.radius)
+          : Math.max(10, Math.min(26, cw * (isPhoneWrap ? 0.095 : 0.036))));
+    const cardShadow = cs.shadow !== undefined && cs.shadow !== null ? cs.shadow / 100 : shadow;
+    const cardBorderW = cs.borderWidth !== undefined && cs.borderWidth !== null ? cs.borderWidth : (state.borderWidth || 0);
+    const cardBorderC = cs.borderColor || (dark ? 'rgba(255,255,255,0.12)' : 'rgba(0,0,0,0.08)');
+    const tiltRad = ((cs.tilt || 0) * Math.PI) / 180;
     const headH = Math.round(cw * 0.125);
     const footH = Math.round(cw * 0.245);
     const imgH = ch - headH - footH;
     const x = -cw / 2;
     const y = -ch / 2;
-    const dark = !finish.light;
     const bg = dark ? '#161618' : '#ffffff';
     const ink = dark ? '#f3f2ee' : '#141416';
     const muted = dark ? '#8e8d88' : '#6e6d69';
@@ -1806,11 +1883,12 @@ window.StageRenderer = (() => {
     const capText = meta.caption || `${handle}  ${state.captionTitle || 'New showcase'} — ${subText}`;
 
     ctx.save();
+    if (tiltRad) ctx.rotate(tiltRad);
     if (isPhoneWrap) {
       const bezel = Math.max(4, cw * (dev === 'clay' ? 0.022 : 0.015));
       const rail = Math.max(2, cw * 0.01);
       const outerR = r + bezel + rail * 0.65;
-      applyShadow(ctx, shadow, 0, ch * 0.048, ch * 0.13, 1.0);
+      applyShadow(ctx, cardShadow, 0, ch * 0.048, ch * 0.13, 1.0);
       if (dev === 'clay') {
         const clayGrad = ctx.createLinearGradient(x - bezel - rail, y - bezel - rail, x + cw + bezel + rail, y + ch + bezel + rail);
         clayGrad.addColorStop(0, finish.light ? '#ffffff' : '#3a3b42');
@@ -1835,7 +1913,7 @@ window.StageRenderer = (() => {
       roundedRect(ctx, x - bezel - rail + 0.5, y - bezel - rail + 0.5, cw + (bezel + rail) * 2 - 1, ch + (bezel + rail) * 2 - 1, outerR - 0.5);
       ctx.stroke();
     } else if (dev !== 'frameless') {
-      applyShadow(ctx, shadow, 0, ch * 0.055, ch * 0.13, 1.05);
+      applyShadow(ctx, cardShadow, 0, ch * 0.055, ch * 0.13, 1.05);
       roundedRect(ctx, x, y, cw, ch, r);
       ctx.fillStyle = bg;
       ctx.fill();
@@ -1978,11 +2056,24 @@ window.StageRenderer = (() => {
     ctx.font = `400 ${Math.round(footH * 0.105)}px "Plus Jakarta Sans", sans-serif`;
     ctx.fillText(capText, x + pad, fy + footH * 0.67, cw - pad * 2);
 
+    if (cs.tint) {
+      ctx.save();
+      ctx.globalAlpha = 0.16;
+      ctx.fillStyle = cs.tint;
+      ctx.fillRect(x, y, cw, ch);
+      ctx.restore();
+    }
+
     ctx.restore();
 
     if (dev !== 'frameless' && !isPhoneWrap) {
-      ctx.strokeStyle = dark ? 'rgba(255,255,255,0.12)' : 'rgba(0,0,0,0.08)';
-      ctx.lineWidth = 1.4;
+      ctx.strokeStyle = cardBorderC;
+      ctx.lineWidth = cardBorderW > 0 ? cardBorderW : 1.4;
+      roundedRect(ctx, x, y, cw, ch, r);
+      ctx.stroke();
+    } else if (cardBorderW > 0 && isPhoneWrap) {
+      ctx.strokeStyle = cardBorderC;
+      ctx.lineWidth = cardBorderW;
       roundedRect(ctx, x, y, cw, ch, r);
       ctx.stroke();
     }
@@ -2176,16 +2267,27 @@ window.StageRenderer = (() => {
       const cardCaption = meta.caption || `${cardHandle}  ${(defaultCaptions[i].split('  ').slice(1).join('  '))}`;
       const isVerified = meta.verified !== undefined ? Boolean(meta.verified) : true;
       const isLiked = meta.liked !== undefined ? Boolean(meta.liked) : (i === 1);
+      const cs = state.slotStyle?.[slotKey] || {};
+      const cardR = cs.radius !== undefined && cs.radius !== null ? Math.max(0, cs.radius) : r;
+      const cardShadow = cs.shadow !== undefined && cs.shadow !== null ? cs.shadow / 100 : shadow * (i === 1 ? 1.08 : 0.82);
+      const cardBorderW = cs.borderWidth !== undefined && cs.borderWidth !== null ? cs.borderWidth : (state.borderWidth || 0);
+      const cardBorderC = cs.borderColor || (dark ? 'rgba(255,255,255,0.12)' : 'rgba(0,0,0,0.08)');
+      const tiltRad = ((cs.tilt || 0) * Math.PI) / 180;
 
       ctx.save();
-      applyShadow(ctx, shadow * (i === 1 ? 1.08 : 0.82), 0, ch * 0.045, ch * 0.1, 1);
-      roundedRect(ctx, cx, cy, cw, ch, r);
+      if (tiltRad) {
+        ctx.translate(cx + cw / 2, cy + ch / 2);
+        ctx.rotate(tiltRad);
+        ctx.translate(-(cx + cw / 2), -(cy + ch / 2));
+      }
+      applyShadow(ctx, cardShadow, 0, ch * 0.045, ch * 0.1, 1);
+      roundedRect(ctx, cx, cy, cw, ch, cardR);
       ctx.fillStyle = bg;
       ctx.fill();
       clearShadow(ctx);
 
       ctx.save();
-      roundedRect(ctx, cx, cy, cw, ch, r);
+      roundedRect(ctx, cx, cy, cw, ch, cardR);
       ctx.clip();
 
       // --- Instagram Header Bar ---
@@ -2400,12 +2502,20 @@ window.StageRenderer = (() => {
       ctx.font = `400 ${Math.max(7.5, Math.round(footH * 0.102))}px "Plus Jakarta Sans", sans-serif`;
       ctx.fillText(cardCaption, cx + pad, fy + footH * 0.71, cw - pad * 2);
 
+      if (cs.tint) {
+        ctx.save();
+        ctx.globalAlpha = 0.16;
+        ctx.fillStyle = cs.tint;
+        ctx.fillRect(cx, cy, cw, ch);
+        ctx.restore();
+      }
+
       ctx.restore();
 
-      // Crisp subtle border around IG card
-      ctx.strokeStyle = dark ? 'rgba(255,255,255,0.12)' : 'rgba(0,0,0,0.08)';
-      ctx.lineWidth = 1.2;
-      roundedRect(ctx, cx, cy, cw, ch, r);
+      // Crisp subtle or custom border around IG card
+      ctx.strokeStyle = cardBorderC;
+      ctx.lineWidth = cardBorderW > 0 ? cardBorderW : 1.2;
+      roundedRect(ctx, cx, cy, cw, ch, cardR);
       ctx.stroke();
       ctx.restore();
     });
@@ -2989,10 +3099,10 @@ window.StageRenderer = (() => {
     const cellH = (areaH - gapPx * (rows - 1)) / rows;
     const startX = -areaW / 2;
     const startY = -areaH / 2;
-    const r = Math.max(0, state.radius * (Math.min(w, h) / 1100));
+    const defaultR = Math.max(0, state.radius * (Math.min(w, h) / 1100));
     const defaultFrameStyle = state.gridFrame || 'card';
-    const bWidth = state.borderWidth || 0;
-    const bColor = state.borderColor || 'rgba(255,255,255,0.2)';
+    const defBorderW = state.borderWidth || 0;
+    const defBorderC = state.borderColor || 'rgba(255,255,255,0.2)';
 
     tpl.slots.forEach((slot, idx) => {
       const col = idx % cols;
@@ -3004,20 +3114,42 @@ window.StageRenderer = (() => {
       const handleLabel = images.slotLabels?.[slot.id] || state.captionTitle;
       const frameStyle = state.slotFrames?.[slot.id] || defaultFrameStyle;
       const meta = state.slotMeta?.[slot.id] || null;
+      const cs = state.slotStyle?.[slot.id] || {};
+      const cellR = cs.radius !== undefined && cs.radius !== null ? Math.max(0, cs.radius * (Math.min(w, h) / 1100)) : defaultR;
+      const cellShadow = cs.shadow !== undefined && cs.shadow !== null ? cs.shadow / 100 : shadow * 0.78;
+      const cellBorderW = cs.borderWidth !== undefined && cs.borderWidth !== null ? cs.borderWidth : defBorderW;
+      const cellBorderC = cs.borderColor || defBorderC;
+      const tiltRad = ((cs.tilt || 0) * Math.PI) / 180;
 
       ctx.save();
+      if (tiltRad) {
+        ctx.translate(cx + cellW / 2, cy + cellH / 2);
+        ctx.rotate(tiltRad);
+        ctx.translate(-(cx + cellW / 2), -(cy + cellH / 2));
+      }
+
       if (frameStyle !== 'phone') {
-        applyShadow(ctx, shadow * 0.78, 0, Math.min(20, cellH * 0.04), Math.min(44, cellH * 0.095), 0.92);
-        roundedRect(ctx, cx, cy, cellW, cellH, frameStyle === 'poster' ? 2 : r);
+        applyShadow(ctx, cellShadow, 0, Math.min(20, cellH * 0.04), Math.min(44, cellH * 0.095), 0.92);
+        roundedRect(ctx, cx, cy, cellW, cellH, frameStyle === 'poster' ? 2 : cellR);
         ctx.fillStyle = finish.light ? '#ffffff' : '#18181b';
         ctx.fill();
         clearShadow(ctx);
       }
 
       currentHitSlot = slot.id;
-      drawFramedElementContent(ctx, frameStyle, cx, cy, cellW, cellH, img, media, finish, r, state, handleLabel, meta);
+      drawFramedElementContent(ctx, frameStyle, cx, cy, cellW, cellH, img, media, finish, cellR, state, handleLabel, meta);
 
-      // Optional item numbering badge placed cleanly away from avatars & poster headings
+      // Optional per-card translucent color tint
+      if (cs.tint && frameStyle !== 'phone') {
+        ctx.save();
+        roundedRect(ctx, cx, cy, cellW, cellH, frameStyle === 'poster' ? 2 : cellR);
+        ctx.clip();
+        ctx.globalAlpha = 0.16;
+        ctx.fillStyle = cs.tint;
+        ctx.fillRect(cx, cy, cellW, cellH);
+        ctx.restore();
+      }
+
       if (state.showGridNumbers) {
         const badgeSize = Math.max(18, Math.min(30, Math.min(cellW, cellH) * 0.1));
         const bw = badgeSize * 1.18;
@@ -3036,11 +3168,10 @@ window.StageRenderer = (() => {
         ctx.fillText(String(idx + 1).padStart(2, '0'), bx + bw / 2, by + bh / 2 + 0.5);
       }
 
-      // Optional crisp border outline
-      if (bWidth > 0 && frameStyle !== 'phone') {
-        ctx.strokeStyle = bColor;
-        ctx.lineWidth = bWidth;
-        roundedRect(ctx, cx, cy, cellW, cellH, frameStyle === 'poster' ? 2 : r);
+      if (cellBorderW > 0 && frameStyle !== 'phone') {
+        ctx.strokeStyle = cellBorderC;
+        ctx.lineWidth = cellBorderW;
+        roundedRect(ctx, cx, cy, cellW, cellH, frameStyle === 'poster' ? 2 : cellR);
         ctx.stroke();
       }
       ctx.restore();
@@ -3049,7 +3180,7 @@ window.StageRenderer = (() => {
 
   function getElementBounds(el, w, h) {
     const ew = (el.w || 0.28) * w;
-    const eh = (el.h || 0.34) * h;
+    const eh = (el.h || 0.14) * h;
     const cx = ((el.x ?? 0.5) - 0.5) * w;
     const cy = ((el.y ?? 0.5) - 0.5) * h;
     return { cx, cy, ew, eh };
@@ -3060,22 +3191,32 @@ window.StageRenderer = (() => {
     const rad = ((el.rotation || 0) * Math.PI) / 180;
     const r = Math.max(0, (el.radius ?? 14) * (Math.min(w, h) / 1080));
     const elShadow = shadow * ((el.shadow ?? 70) / 100);
+    const fontMap = {
+      serif: '"Instrument Serif", Georgia, serif',
+      sans: '"Plus Jakarta Sans", sans-serif',
+      mono: '"JetBrains Mono", monospace',
+    };
 
     ctx.save();
     ctx.translate(cx, cy);
     ctx.rotate(rad);
-    ctx.globalAlpha = Math.max(0.1, Math.min(1, (el.opacity ?? 100) / 100));
+    ctx.globalAlpha = Math.max(0.08, Math.min(1, (el.opacity ?? 100) / 100));
 
     if (el.type === 'text') {
-      const fontMap = {
-        serif: '"Instrument Serif", Georgia, serif',
-        sans: '"Plus Jakarta Sans", sans-serif',
-        mono: '"JetBrains Mono", monospace',
-      };
       const family = fontMap[el.font || 'serif'];
-      const fSize = Math.max(14, Math.round((el.fontSize || 42) * (Math.min(w, h) / 900)));
+      const fSize = Math.max(12, Math.round((el.fontSize || 42) * (Math.min(w, h) / 900)));
+      const weight = el.fontWeight || (el.font === 'serif' ? 400 : 700);
       const align = el.align || 'center';
-      ctx.font = `${el.font === 'serif' ? 400 : 700} ${fSize}px ${family}`;
+      const tracking = el.letterSpacing || 0;
+      const bgMode = el.bgMode || 'none';
+      if (bgMode !== 'none') {
+        applyShadow(ctx, elShadow * 0.5, 0, eh * 0.08, eh * 0.2, 0.8);
+        roundedRect(ctx, -ew / 2, -eh / 2, ew, eh, bgMode === 'pill' ? 99 : Math.max(8, r));
+        ctx.fillStyle = el.bgColor || 'rgba(18,18,20,0.82)';
+        ctx.fill();
+        clearShadow(ctx);
+      }
+      ctx.font = `${weight} ${fSize}px ${family}`;
       ctx.textAlign = align;
       ctx.textBaseline = 'middle';
       ctx.fillStyle = el.color || (isBackdropLight(state) ? '#181715' : '#f3f2ee');
@@ -3083,8 +3224,58 @@ window.StageRenderer = (() => {
       const lines = String(el.text || 'Your Headline').split('\n');
       const lh = fSize * 1.15;
       const startY = -((lines.length - 1) * lh) / 2;
-      const tx = align === 'left' ? -ew / 2 + 8 : (align === 'right' ? ew / 2 - 8 : 0);
-      lines.forEach((line, i) => ctx.fillText(line, tx, startY + i * lh, ew));
+      const tx = align === 'left' ? -ew / 2 + 12 : (align === 'right' ? ew / 2 - 12 : 0);
+      lines.forEach((line, i) => drawTrackedText(ctx, line, tx, startY + i * lh, tracking, ew - 16));
+    } else if (el.type === 'badge') {
+      applyShadow(ctx, elShadow * 0.7, 0, eh * 0.1, eh * 0.24, 0.85);
+      roundedRect(ctx, -ew / 2, -eh / 2, ew, eh, Math.min(eh / 2, r + 40));
+      ctx.fillStyle = el.bgColor || '#d47c54';
+      ctx.fill();
+      clearShadow(ctx);
+      if ((el.borderWidth || 0) > 0) {
+        ctx.strokeStyle = el.borderColor || 'rgba(255,255,255,0.4)';
+        ctx.lineWidth = el.borderWidth;
+        roundedRect(ctx, -ew / 2, -eh / 2, ew, eh, Math.min(eh / 2, r + 40));
+        ctx.stroke();
+      }
+      const fSize = Math.max(10, Math.round((el.fontSize || 18) * (Math.min(w, h) / 900)));
+      ctx.font = `${el.fontWeight || 700} ${fSize}px ${fontMap[el.font || 'mono']}`;
+      ctx.fillStyle = el.color || '#ffffff';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      drawTrackedText(ctx, String(el.text || 'NEW').toUpperCase(), 0, 0.5, el.letterSpacing ?? 2, ew - 16);
+    } else if (el.type === 'divider') {
+      const thick = Math.max(1, el.thickness || 2);
+      ctx.fillStyle = el.color || (isBackdropLight(state) ? '#181715' : '#f3f2ee');
+      if (el.vertical) ctx.fillRect(-thick / 2, -eh / 2, thick, eh);
+      else ctx.fillRect(-ew / 2, -thick / 2, ew, thick);
+    } else if (el.type === 'shape') {
+      applyShadow(ctx, elShadow * 0.75, 0, eh * 0.08, eh * 0.22, 0.9);
+      roundedRect(ctx, -ew / 2, -eh / 2, ew, eh, r);
+      if (el.glass) {
+        const gGrad = ctx.createLinearGradient(-ew / 2, -eh / 2, ew / 2, eh / 2);
+        const rgb = window.StagePalette.hexToRgb(el.bgColor || '#ffffff');
+        gGrad.addColorStop(0, `rgba(${rgb.r},${rgb.g},${rgb.b},0.28)`);
+        gGrad.addColorStop(1, `rgba(${rgb.r},${rgb.g},${rgb.b},0.10)`);
+        ctx.fillStyle = gGrad;
+      } else {
+        ctx.fillStyle = el.bgColor || '#ffffff';
+      }
+      ctx.fill();
+      clearShadow(ctx);
+      ctx.strokeStyle = el.borderColor || 'rgba(255,255,255,0.42)';
+      ctx.lineWidth = Math.max(el.glass ? 1.2 : 0, el.borderWidth ?? 1.2);
+      if (ctx.lineWidth > 0) {
+        roundedRect(ctx, -ew / 2, -eh / 2, ew, eh, r);
+        ctx.stroke();
+      }
+    } else if (el.type === 'watermark') {
+      const img = images.byAssetId?.[el.assetId] || images.slots.main;
+      ctx.save();
+      roundedRect(ctx, -ew / 2, -eh / 2, ew, eh, r);
+      ctx.clip();
+      drawImageInRect(ctx, img, -ew / 2, -eh / 2, ew, eh, { fit: el.fit || 'contain', zoom: 100 }, 'transparent');
+      ctx.restore();
     } else if (el.type === 'palette') {
       const pal = state.palette || ['#242423', '#6b655c', '#c8b8a6', '#e7dfd3', '#d47c54'];
       applyShadow(ctx, elShadow * 0.7, 0, eh * 0.08, eh * 0.22, 0.9);
@@ -3105,7 +3296,7 @@ window.StageRenderer = (() => {
       const img = images.byAssetId?.[el.assetId] || images.slots.main;
       const media = { fit: el.fit || 'cover', zoom: 100, panX: 0, panY: 0 };
       if (el.frame === 'phone') {
-        drawSinglePhone(ctx, 0, 0, eh, img, media, finish, elShadow);
+        drawSinglePhone(ctx, 0, 0, eh, img, media, finish, elShadow, undefined, state.deviceStyle || 'phone');
       } else {
         applyShadow(ctx, elShadow, 0, eh * 0.045, eh * 0.1, 0.95);
         roundedRect(ctx, -ew / 2, -eh / 2, ew, eh, el.frame === 'poster' ? 2 : r);
@@ -3122,54 +3313,90 @@ window.StageRenderer = (() => {
       }
     }
 
-    // Selection bounding box & resize corner handle (live editor only)
+    // Selection bounding box, resize handle & lock badge (live editor only)
     if (isSelected && !isExport) {
       ctx.globalAlpha = 1;
-      ctx.strokeStyle = '#d47c54';
+      ctx.strokeStyle = el.locked ? '#888a92' : '#d47c54';
       ctx.lineWidth = 2;
-      ctx.setLineDash([6, 4]);
+      ctx.setLineDash(el.locked ? [3, 4] : [6, 4]);
       ctx.strokeRect(-ew / 2 - 4, -eh / 2 - 4, ew + 8, eh + 8);
       ctx.setLineDash([]);
-      const hs = Math.max(9, Math.min(14, Math.min(w, h) * 0.015));
-      ctx.fillStyle = '#ffffff';
-      ctx.strokeStyle = '#d47c54';
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.arc(ew / 2 + 4, eh / 2 + 4, hs * 0.55, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
+      if (el.locked) {
+        ctx.fillStyle = '#141416';
+        roundedRect(ctx, -ew / 2 - 4, -eh / 2 - 22, 46, 16, 4);
+        ctx.fill();
+        ctx.fillStyle = '#f3f2ee';
+        ctx.font = '600 9px "JetBrains Mono", monospace';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('LOCK', -ew / 2 + 19, -eh / 2 - 14);
+      } else {
+        const hs = Math.max(9, Math.min(13, Math.min(w, h) * 0.015));
+        ctx.fillStyle = '#ffffff';
+        ctx.strokeStyle = '#d47c54';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(ew / 2 + 4, eh / 2 + 4, hs * 0.55, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
     }
 
     ctx.restore();
   }
 
   function drawFreeBoard(ctx, w, h, state, images, finish, shadow, isExport) {
-    const els = state.elements || [];
-    els.forEach((el) => {
+    (state.elements || []).forEach((el) => {
       drawBoardElement(ctx, el, w, h, state, images, finish, shadow, el.id === state.selectedElementId, isExport);
     });
   }
 
-  /**
-   * Returns { element, mode: 'move' | 'resize' } in normalized canvas coords (0..1).
-   */
-  function hitTestBoardElement(state, normX, normY, canvasW, canvasH) {
-    if (state.templateId !== 'free-board') return null;
-    const els = state.elements || [];
+  function drawOverlays(ctx, w, h, state, images, finish, shadow, isExport) {
+    const ovs = state.overlays || [];
+    if (!ovs.length) return;
+    ctx.save();
+    ctx.translate(w / 2, h / 2);
+    ovs.forEach((el) => {
+      drawBoardElement(ctx, el, w, h, state, images, finish, shadow, el.id === state.selectedOverlayId, isExport);
+    });
+    ctx.restore();
+  }
+
+  function drawSnapGuides(ctx, w, h, guides) {
+    if (!guides) return;
+    ctx.save();
+    ctx.strokeStyle = '#ff7e4d';
+    ctx.lineWidth = 1.25;
+    ctx.setLineDash([5, 4]);
+    (guides.x || []).forEach((gx) => {
+      const px = Math.round(gx * w) + 0.5;
+      ctx.beginPath();
+      ctx.moveTo(px, 0);
+      ctx.lineTo(px, h);
+      ctx.stroke();
+    });
+    (guides.y || []).forEach((gy) => {
+      const py = Math.round(gy * h) + 0.5;
+      ctx.beginPath();
+      ctx.moveTo(0, py);
+      ctx.lineTo(w, py);
+      ctx.stroke();
+    });
+    ctx.restore();
+  }
+
+  function hitTestItems(list, normX, normY, canvasW, canvasH) {
     const px = (normX - 0.5) * canvasW;
     const py = (normY - 0.5) * canvasH;
-
-    for (let i = els.length - 1; i >= 0; i--) {
-      const el = els[i];
+    for (let i = list.length - 1; i >= 0; i--) {
+      const el = list[i];
       const { cx, cy, ew, eh } = getElementBounds(el, canvasW, canvasH);
       const rad = -((el.rotation || 0) * Math.PI) / 180;
       const dx = px - cx;
       const dy = py - cy;
       const lx = dx * Math.cos(rad) - dy * Math.sin(rad);
       const ly = dx * Math.sin(rad) + dy * Math.cos(rad);
-
-      // Resize corner handle hit test (bottom-right)
-      if (Math.hypot(lx - (ew / 2 + 4), ly - (eh / 2 + 4)) <= Math.max(18, Math.min(canvasW, canvasH) * 0.032)) {
+      if (!el.locked && Math.hypot(lx - (ew / 2 + 4), ly - (eh / 2 + 4)) <= Math.max(18, Math.min(canvasW, canvasH) * 0.034)) {
         return { element: el, mode: 'resize' };
       }
       if (lx >= -ew / 2 - 6 && lx <= ew / 2 + 6 && ly >= -eh / 2 - 6 && ly <= eh / 2 + 6) {
@@ -3177,6 +3404,16 @@ window.StageRenderer = (() => {
       }
     }
     return null;
+  }
+
+  function hitTestBoardElement(state, normX, normY, canvasW, canvasH) {
+    if (state.templateId !== 'free-board') return null;
+    return hitTestItems(state.elements || [], normX, normY, canvasW, canvasH);
+  }
+
+  function hitTestOverlay(state, normX, normY, canvasW, canvasH) {
+    if (!(state.overlays || []).length) return null;
+    return hitTestItems(state.overlays, normX, normY, canvasW, canvasH);
   }
 
   // ==========================================================================
@@ -3219,8 +3456,8 @@ window.StageRenderer = (() => {
       const finish = window.StageTemplates.getFinish(state.finish);
       const shadow = (state.shadow ?? 68) / 100;
       const capPos = state.captionPos || (state.captionStyle === 'corner' ? 'corner' : 'bottom');
-      const scaleFactor = ((state.scale ?? 100) / 100) * (state.showCaption ? 0.88 : 1);
-      const captionShiftY = state.showCaption
+      const scaleFactor = ((state.scale ?? 100) / 100) * (state.showCaption && capPos !== 'free' ? 0.88 : 1);
+      const captionShiftY = state.showCaption && capPos !== 'free'
         ? (capPos === 'top' || capPos === 'corner' ? height * 0.036 : -height * 0.036)
         : 0;
       const rad = ((state.angle || 0) * Math.PI) / 180;
@@ -3264,7 +3501,6 @@ window.StageRenderer = (() => {
       ctx.restore();
       currentHitSlot = null;
 
-      // Store exact recorded slot hit-boxes per canvas instance for multi-page editing
       if (shouldRecord) {
         hitBoxesByCanvas.set(canvas, lastSlotHits.slice());
       }
@@ -3275,8 +3511,16 @@ window.StageRenderer = (() => {
       // 4. Optional Editorial Portfolio Caption
       drawCaptionOverlay(ctx, width, height, state);
 
-      // 5. Interactive Hover / Selected Block Highlight (preview only, never exported)
-      if (shouldRecord && renderState.templateId !== 'free-board') {
+      // 5. Floating Addable Overlays (Badges, Dividers, Glass Cards, Logos, Text on ANY page)
+      drawOverlays(ctx, width, height, renderState, images, finish, shadow, isExport);
+
+      // 6. Magnetic Snap Guides (live drag only, never exported)
+      if (!isExport && opts.snapGuides) {
+        drawSnapGuides(ctx, width, height, opts.snapGuides);
+      }
+
+      // 7. Interactive Hover / Selected Block Highlight (preview only, never exported)
+      if (shouldRecord && renderState.templateId !== 'free-board' && !renderState.selectedOverlayId) {
         const boxes = hitBoxesByCanvas.get(canvas) || [];
         if (opts.selectedSlot) {
           boxes.filter((b) => b.slotId === opts.selectedSlot)
@@ -3295,5 +3539,5 @@ window.StageRenderer = (() => {
     }
   }
 
-  return { render, hitTestBoardElement, hitTestSlot, sampleEdgeColor };
+  return { render, hitTestBoardElement, hitTestOverlay, hitTestSlot, sampleEdgeColor };
 })();

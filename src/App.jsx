@@ -11,6 +11,7 @@ import {
   sanitizeFilename,
   triggerDownload,
 } from './state/studioTypes.js';
+import { createOverlayItem } from './state/snapHelper.js';
 import {
   analysisCache,
   backdropImages,
@@ -475,6 +476,22 @@ export default function App() {
     }, draft);
   }, [updateActivePage]);
 
+  const handleSlotStyleChange = useCallback((patch, draft = false) => {
+    updateActivePage((p) => {
+      const cur = p.slotStyle?.[p.activeSlot] || {};
+      return { ...p, slotStyle: { ...(p.slotStyle || {}), [p.activeSlot]: { ...cur, ...patch } } };
+    }, draft);
+  }, [updateActivePage]);
+
+  const handleResetSlotStyle = useCallback(() => {
+    updateActivePage((p) => {
+      const next = { ...(p.slotStyle || {}) };
+      delete next[p.activeSlot];
+      return { ...p, slotStyle: next };
+    });
+    showToast('Card style reset');
+  }, [showToast, updateActivePage]);
+
   const handleElementChange = useCallback((patch, draft = false) => {
     updateActivePage((p) => ({
       ...p,
@@ -482,35 +499,55 @@ export default function App() {
     }), draft);
   }, [updateActivePage]);
 
+  const applyListAction = useCallback((list, selId, action, idPrefix) => {
+    const arr = [...(list || [])];
+    const idx = arr.findIndex((e) => e.id === selId);
+    if (idx === -1) return { list: arr, selId, blocked: false, closed: false };
+    const item = arr[idx];
+    if (action === 'lock') {
+      arr[idx] = { ...item, locked: !item.locked };
+      return { list: arr, selId, blocked: false, closed: false, lockedNow: arr[idx].locked };
+    }
+    if (action === 'back' && idx > 0) {
+      const [moved] = arr.splice(idx, 1);
+      arr.splice(idx - 1, 0, moved);
+      return { list: arr, selId, blocked: false, closed: false };
+    }
+    if (action === 'front' && idx < arr.length - 1) {
+      const [moved] = arr.splice(idx, 1);
+      arr.splice(idx + 1, 0, moved);
+      return { list: arr, selId, blocked: false, closed: false };
+    }
+    if (action === 'dup') {
+      const copy = {
+        ...JSON.parse(JSON.stringify(item)),
+        id: `${idPrefix}-${Date.now()}-${Math.floor(Math.random() * 99)}`,
+        locked: false,
+        x: Math.min(0.92, (item.x ?? 0.5) + 0.04),
+        y: Math.min(0.92, (item.y ?? 0.5) + 0.04),
+      };
+      arr.push(copy);
+      return { list: arr, selId: copy.id, blocked: false, closed: false };
+    }
+    if (action === 'del') {
+      if (item.locked) return { list: arr, selId, blocked: true, closed: false };
+      arr.splice(idx, 1);
+      return { list: arr, selId: arr[arr.length - 1]?.id || null, blocked: false, closed: true };
+    }
+    return { list: arr, selId, blocked: false, closed: false };
+  }, []);
+
   const handleBoardAction = useCallback((action) => {
+    let feedback = null;
     updateActivePage((p) => {
-      const els = [...(p.elements || [])];
-      const idx = els.findIndex((e) => e.id === p.selectedElementId);
-      if (idx === -1) return p;
-      if (action === 'back' && idx > 0) {
-        const [item] = els.splice(idx, 1);
-        els.splice(idx - 1, 0, item);
-        return { ...p, elements: els };
-      }
-      if (action === 'front' && idx < els.length - 1) {
-        const [item] = els.splice(idx, 1);
-        els.splice(idx + 1, 0, item);
-        return { ...p, elements: els };
-      }
-      if (action === 'dup') {
-        const src = els[idx];
-        const copy = { ...JSON.parse(JSON.stringify(src)), id: `el-${Date.now()}`, x: Math.min(0.9, src.x + 0.04), y: Math.min(0.9, src.y + 0.04) };
-        els.push(copy);
-        return { ...p, elements: els, selectedElementId: copy.id };
-      }
-      if (action === 'del') {
-        els.splice(idx, 1);
-        setPopoverOpen(false);
-        return { ...p, elements: els, selectedElementId: els[els.length - 1]?.id || null };
-      }
-      return p;
+      const res = applyListAction(p.elements, p.selectedElementId, action, 'el');
+      if (res.blocked) { feedback = 'Item is locked — unlock first'; return p; }
+      if (res.lockedNow !== undefined) feedback = res.lockedNow ? 'Item locked' : 'Item unlocked';
+      if (res.closed) setPopoverOpen(false);
+      return { ...p, elements: res.list, selectedElementId: res.selId };
     });
-  }, [updateActivePage]);
+    if (feedback) showToast(feedback);
+  }, [applyListAction, showToast, updateActivePage]);
 
   const handleAddBoardElement = useCallback((kind) => {
     const id = `el-${Date.now()}`;
@@ -519,19 +556,120 @@ export default function App() {
       const offset = ((els.length % 5) - 2) * 0.04;
       const defAsset = assets[els.length % assets.length]?.id || 'sample-poster';
       let item;
-      if (kind === 'text') {
-        item = { id, type: 'text', text: 'New Headline', font: 'serif', fontSize: 44, color: Palette.isLightColor(p.customBgColor || '#e9e3d8') ? '#181715' : '#f3f2ee', align: 'center', x: 0.5 + offset, y: 0.5 + offset, w: 0.42, h: 0.12, rotation: 0, opacity: 100 };
+      if (['badge', 'divider', 'shape', 'watermark', 'text'].includes(kind)) {
+        item = { ...createOverlayItem(kind, assets, p.palette, els.length), id };
+        if (kind === 'text') {
+          item.color = Palette.isLightColor(p.customBgColor || '#e9e3d8') ? '#181715' : '#f3f2ee';
+          item.y = 0.5 + offset;
+        }
       } else if (kind === 'palette') {
-        item = { id, type: 'palette', x: 0.5, y: 0.84, w: 0.44, h: 0.12, rotation: 0, radius: 12, shadow: 55, opacity: 100 };
+        item = { id, type: 'palette', x: 0.5, y: 0.84, w: 0.44, h: 0.12, rotation: 0, radius: 12, shadow: 55, opacity: 100, locked: false };
       } else if (kind === 'phone') {
-        item = { id, type: 'image', frame: 'phone', assetId: defAsset, x: 0.5 + offset, y: 0.5 + offset, w: 0.2, h: 0.62, rotation: 0, radius: 18, shadow: 85, opacity: 100, borderWidth: 0, fit: 'cover' };
+        item = { id, type: 'image', frame: 'phone', assetId: defAsset, x: 0.5 + offset, y: 0.5 + offset, w: 0.2, h: 0.62, rotation: 0, radius: 18, shadow: 85, opacity: 100, borderWidth: 0, fit: 'cover', locked: false };
       } else {
-        item = { id, type: 'image', frame: kind, assetId: defAsset, x: 0.5 + offset, y: 0.5 + offset, w: kind === 'ig-post' ? 0.28 : 0.34, h: kind === 'ig-post' ? 0.48 : 0.42, rotation: 0, radius: 14, shadow: 75, opacity: 100, borderWidth: 1, borderColor: 'rgba(255,255,255,0.18)', fit: 'cover' };
+        item = { id, type: 'image', frame: kind, assetId: defAsset, x: 0.5 + offset, y: 0.5 + offset, w: kind === 'ig-post' ? 0.28 : 0.34, h: kind === 'ig-post' ? 0.48 : 0.42, rotation: 0, radius: 14, shadow: 75, opacity: 100, borderWidth: 1, borderColor: 'rgba(255,255,255,0.18)', fit: 'cover', locked: false };
       }
-      return { ...p, elements: [...els, item], selectedElementId: id };
+      return { ...p, elements: [...els, item], selectedElementId: id, selectedOverlayId: null };
     });
     showToast(`Added ${kind}`);
   }, [assets, showToast, updateActivePage]);
+
+  // Floating page overlays (work on ANY page)
+  const handleAddOverlay = useCallback((kind) => {
+    updateActivePage((p) => {
+      const ovs = [...(p.overlays || [])];
+      const item = createOverlayItem(kind, assets, p.palette, ovs.length);
+      if (kind === 'text' || kind === 'divider') {
+        const light = p.backdrop === 'custom-color'
+          ? Palette.isLightColor(p.customBgColor)
+          : (String(p.backdrop || '').startsWith('smart-')
+              ? (Palette.getSmartBackdropSchemes(p.palette).find((s) => s.id === p.backdrop)?.isLight ?? false)
+              : (Templates.getBackdrop(p.backdrop)?.isLight ?? false));
+        item.color = light ? '#181715' : '#f3f2ee';
+      }
+      return { ...p, overlays: [...ovs, item], selectedOverlayId: item.id };
+    });
+    setPopoverOpen(false);
+    showToast(`Added ${kind} overlay`);
+  }, [assets, showToast, updateActivePage]);
+
+  const handleSelectOverlay = useCallback((pgIdx, ovId) => {
+    setPages((prev) => prev.map((p, i) => (
+      i === pgIdx ? { ...p, selectedOverlayId: ovId, ...(ovId ? { selectedElementId: null } : {}) } : p
+    )));
+    if (ovId) setPopoverOpen(false);
+  }, []);
+
+  const handleUpdateOverlay = useCallback((pgIdx, ovId, patch, draft = true) => {
+    if (draft) markDraft();
+    setPages((prev) => prev.map((p, i) => (
+      i === pgIdx ? { ...p, overlays: (p.overlays || []).map((o) => (o.id === ovId ? { ...o, ...patch } : o)) } : p
+    )));
+  }, [markDraft]);
+
+  const handleOverlayChange = useCallback((patch, draft = false) => {
+    updateActivePage((p) => ({
+      ...p,
+      overlays: (p.overlays || []).map((o) => (o.id === p.selectedOverlayId ? { ...o, ...patch } : o)),
+    }), draft);
+  }, [updateActivePage]);
+
+  const handleOverlayAction = useCallback((action) => {
+    let feedback = null;
+    updateActivePage((p) => {
+      const res = applyListAction(p.overlays, p.selectedOverlayId, action, 'ov');
+      if (res.blocked) { feedback = 'Overlay is locked — unlock first'; return p; }
+      if (res.lockedNow !== undefined) feedback = res.lockedNow ? 'Overlay locked' : 'Overlay unlocked';
+      return { ...p, overlays: res.list, selectedOverlayId: res.selId };
+    });
+    if (feedback) showToast(feedback);
+  }, [applyListAction, showToast, updateActivePage]);
+
+  const handleAlignItems = useCallback((mode, scope = 'auto') => {
+    let feedback = null;
+    updateActivePage((p) => {
+      const useOverlay = scope === 'overlay' || (scope === 'auto' && Boolean(p.selectedOverlayId));
+      const key = useOverlay ? 'overlays' : 'elements';
+      const selKey = useOverlay ? 'selectedOverlayId' : 'selectedElementId';
+      const list = [...(p[key] || [])];
+      if (!list.length) return p;
+
+      if (mode === 'distH' || mode === 'distV') {
+        const unlocked = list.map((it, idx) => ({ it, idx })).filter((x) => !x.it.locked);
+        if (unlocked.length < 3) {
+          feedback = 'Need 3+ unlocked items to distribute';
+          return p;
+        }
+        const axis = mode === 'distH' ? 'x' : 'y';
+        unlocked.sort((a, b) => (a.it[axis] ?? 0.5) - (b.it[axis] ?? 0.5));
+        const minV = unlocked[0].it[axis] ?? 0.15;
+        const maxV = unlocked[unlocked.length - 1].it[axis] ?? 0.85;
+        const step = (maxV - minV) / (unlocked.length - 1);
+        unlocked.forEach((u, i) => {
+          list[u.idx] = { ...u.it, [axis]: minV + step * i };
+        });
+        return { ...p, [key]: list };
+      }
+
+      const selId = p[selKey];
+      const idx = list.findIndex((it) => it.id === selId);
+      if (idx === -1) return p;
+      const item = list[idx];
+      if (item.locked) { feedback = 'Item is locked — unlock first'; return p; }
+      const halfW = (item.w || 0.28) / 2;
+      const halfH = (item.h || 0.12) / 2;
+      const patch = {};
+      if (mode === 'left') patch.x = Math.min(0.95, 0.05 + halfW);
+      if (mode === 'centerH') patch.x = 0.5;
+      if (mode === 'right') patch.x = Math.max(0.05, 0.95 - halfW);
+      if (mode === 'top') patch.y = Math.min(0.95, 0.05 + halfH);
+      if (mode === 'centerV') patch.y = 0.5;
+      if (mode === 'bottom') patch.y = Math.max(0.05, 0.95 - halfH);
+      list[idx] = { ...item, ...patch };
+      return { ...p, [key]: list };
+    });
+    if (feedback) showToast(feedback);
+  }, [showToast, updateActivePage]);
 
   // Exports
   const exportRender = useCallback(async (format = 'png', scale = 2) => {
@@ -647,26 +785,81 @@ export default function App() {
   // Global keyboard shortcuts
   useEffect(() => {
     const onKey = (e) => {
-      const inInput = ['INPUT', 'TEXTAREA'].includes(document.activeElement?.tagName);
+      const tag = document.activeElement?.tagName;
+      const inInput = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
       if (e.key === 'Escape') {
         setPopoverOpen(false);
         setPackOpen(false);
+        return;
       }
       if ((e.metaKey || e.ctrlKey) && !inInput && e.key.toLowerCase() === 'z') {
         e.preventDefault();
         if (e.shiftKey) handleRedo();
         else handleUndo();
-      } else if ((e.metaKey || e.ctrlKey) && !inInput && e.key.toLowerCase() === 'y') {
+        return;
+      }
+      if ((e.metaKey || e.ctrlKey) && !inInput && e.key.toLowerCase() === 'y') {
         e.preventDefault();
         handleRedo();
-      } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
+        return;
+      }
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
         e.preventDefault();
         exportRender('png', 2);
+        return;
+      }
+      if (inInput) return;
+
+      const hasOv = Boolean(activePage.selectedOverlayId && (activePage.overlays || []).some((o) => o.id === activePage.selectedOverlayId));
+      const hasBoardEl = activePage.templateId === 'free-board' && Boolean(activePage.selectedElementId && (activePage.elements || []).some((el) => el.id === activePage.selectedElementId));
+      if (!hasOv && !hasBoardEl) return;
+
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'd') {
+        e.preventDefault();
+        if (hasOv) handleOverlayAction('dup');
+        else handleBoardAction('dup');
+        return;
+      }
+      if (e.key === 'Delete' || e.key === 'Backspace') {
+        e.preventDefault();
+        if (hasOv) handleOverlayAction('del');
+        else handleBoardAction('del');
+        return;
+      }
+      if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)) {
+        e.preventDefault();
+        const step = e.shiftKey ? 0.025 : 0.005;
+        const dx = e.key === 'ArrowLeft' ? -step : (e.key === 'ArrowRight' ? step : 0);
+        const dy = e.key === 'ArrowUp' ? -step : (e.key === 'ArrowDown' ? step : 0);
+        const list = hasOv ? (activePage.overlays || []) : (activePage.elements || []);
+        const targetId = hasOv ? activePage.selectedOverlayId : activePage.selectedElementId;
+        const item = list.find((it) => it.id === targetId);
+        if (!item) return;
+        if (item.locked) {
+          showToast('Item is locked — unlock first');
+          return;
+        }
+        const patch = {
+          x: Math.max(0.02, Math.min(0.98, (item.x ?? 0.5) + dx)),
+          y: Math.max(0.02, Math.min(0.98, (item.y ?? 0.5) + dy)),
+        };
+        if (hasOv) handleOverlayChange(patch, true);
+        else handleElementChange(patch, true);
       }
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [exportRender, handleRedo, handleUndo]);
+  }, [
+    activePage,
+    exportRender,
+    handleBoardAction,
+    handleElementChange,
+    handleOverlayAction,
+    handleOverlayChange,
+    handleRedo,
+    handleUndo,
+    showToast,
+  ]);
 
   return (
     <div className="app-shell" id="app-shell">
@@ -760,12 +953,17 @@ export default function App() {
           }}
           onClosePopover={() => setPopoverOpen(false)}
           onSelectElement={(pgIdx, elId) => {
-            setPages((prev) => prev.map((p, i) => (i === pgIdx ? { ...p, selectedElementId: elId } : p)));
+            setPages((prev) => prev.map((p, i) => (
+              i === pgIdx ? { ...p, selectedElementId: elId, ...(elId ? { selectedOverlayId: null } : {}) } : p
+            )));
           }}
           onUpdateElement={(pgIdx, elId, patch) => {
             markDraft();
             setPages((prev) => prev.map((p, i) => (i === pgIdx ? { ...p, elements: (p.elements || []).map((e) => (e.id === elId ? { ...e, ...patch } : e)) } : p)));
           }}
+          onAddOverlay={handleAddOverlay}
+          onSelectOverlay={handleSelectOverlay}
+          onUpdateOverlay={handleUpdateOverlay}
           onBoardDragEnd={() => setIsDraft(false)}
           onSmartMatch={() => {
             if (!analysis) return;
@@ -803,6 +1001,8 @@ export default function App() {
             else updateActivePage((p) => ({ ...p, slotFrames: { ...(p.slotFrames || {}), [p.activeSlot]: frame } }));
           }}
           onIGMetaChange={handleIGMetaChange}
+          onSlotStyleChange={handleSlotStyleChange}
+          onResetSlotStyle={handleResetSlotStyle}
           onBoardAction={handleBoardAction}
           scrollTargetId={scrollTargetId}
           onScrollHandled={() => setScrollTargetId(null)}
@@ -810,6 +1010,7 @@ export default function App() {
 
         <RightInspector
           activePage={activePage}
+          assets={assets}
           onPatchPage={patchActivePage}
           onApplyPreset={(pr) => {
             patchActivePage({
@@ -828,8 +1029,15 @@ export default function App() {
           onFlipH={() => handleMediaChange({ flipH: !activePage.slotMedia[activePage.activeSlot]?.flipH })}
           onFlipV={() => handleMediaChange({ flipV: !activePage.slotMedia[activePage.activeSlot]?.flipV })}
           onIGMetaChange={handleIGMetaChange}
+          onSlotStyleChange={handleSlotStyleChange}
+          onResetSlotStyle={handleResetSlotStyle}
           onElementChange={handleElementChange}
           onBoardAction={handleBoardAction}
+          onAddOverlay={handleAddOverlay}
+          onSelectOverlay={(ovId) => handleSelectOverlay(activePageIndex, ovId)}
+          onOverlayChange={handleOverlayChange}
+          onOverlayAction={handleOverlayAction}
+          onAlignItems={handleAlignItems}
           onUploadBackdrop={(file) => {
             const reader = new FileReader();
             reader.onload = async (ev) => {

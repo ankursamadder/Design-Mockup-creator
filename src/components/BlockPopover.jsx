@@ -26,6 +26,8 @@ export default function BlockPopover({
   onFlipV,
   onFrameChange,
   onIGMetaChange,
+  onSlotStyleChange,
+  onResetSlotStyle,
   onBoardAction,
 }) {
   if (!open) return null;
@@ -39,12 +41,14 @@ export default function BlockPopover({
     : { ...DEFAULT_SLOT_MEDIA(), ...(activePage.slotMedia[activePage.activeSlot] || {}) };
 
   const title = isBoard && selEl
-    ? (selEl.type === 'text' ? 'Text Block' : selEl.type === 'palette' ? 'Palette Bar' : (selEl.frame || 'Card'))
+    ? (selEl.type === 'text' ? 'Text Block' : selEl.type === 'palette' ? 'Palette Bar' : (selEl.frame || selEl.type || 'Card'))
     : `${getSlotLabel(activePage, activePage.activeSlot)} · Page ${activePageIndex + 1}`;
 
   const showFrame = (isBoard && selEl?.type === 'image') || (!isBoard && tpl.isMulti);
   const curFrame = isBoard && selEl ? (selEl.frame || 'card') : (activePage.slotFrames?.[activePage.activeSlot] || activePage.gridFrame || 'card');
   const showIG = !isBoard && isIGSceneOrCell(activePage, activePage.activeSlot);
+  const showCardStyle = !isBoard && (tpl.isMulti || activePage.templateId === 'ig-carousel' || activePage.templateId === 'ig-post');
+  const cardStyle = activePage.slotStyle?.[activePage.activeSlot] || {};
   const igMeta = activePage.slotMeta?.[activePage.activeSlot] || {};
   const defaultLiked = activePage.templateId === 'ig-carousel' && activePage.activeSlot === 'secondary';
 
@@ -67,7 +71,7 @@ export default function BlockPopover({
         </button>
       </div>
 
-      {(!isBoard || !selEl || selEl.type === 'image') && (
+      {(!isBoard || !selEl || selEl.type === 'image' || selEl.type === 'watermark') && (
         <div className="popover-section">
           <div className="control-row">
             <span className="popover-label">Swap Image</span>
@@ -193,12 +197,55 @@ export default function BlockPopover({
         </div>
       )}
 
+      {showCardStyle && onSlotStyleChange && (
+        <div className="popover-section" id="popover-card-style-section">
+          <div className="control-row" style={{ marginBottom: 4 }}>
+            <span className="popover-label">Card Style</span>
+            <button type="button" className="text-btn subtle-btn" style={{ padding: 0, fontSize: 10 }} onClick={onResetSlotStyle}>Reset</button>
+          </div>
+          <div className="control-grid-2" style={{ marginBottom: 4 }}>
+            <div>
+              <div className="control-row"><span className="popover-label">Tilt</span><span className="control-val">{cardStyle.tilt || 0}°</span></div>
+              <input type="range" className="studio-slider" min="-18" max="18" value={cardStyle.tilt || 0} onChange={(e) => onSlotStyleChange({ tilt: Number(e.target.value) }, true)} />
+            </div>
+            <div>
+              <div className="control-row"><span className="popover-label">Corners</span><span className="control-val">{cardStyle.radius ?? activePage.radius}px</span></div>
+              <input type="range" className="studio-slider" min="0" max="36" value={cardStyle.radius ?? activePage.radius} onChange={(e) => onSlotStyleChange({ radius: Number(e.target.value) }, true)} />
+            </div>
+          </div>
+          <div className="control-grid-2" style={{ marginBottom: 4 }}>
+            <div>
+              <div className="control-row"><span className="popover-label">Shadow</span><span className="control-val">{cardStyle.shadow ?? activePage.shadow}%</span></div>
+              <input type="range" className="studio-slider" min="0" max="100" value={cardStyle.shadow ?? activePage.shadow} onChange={(e) => onSlotStyleChange({ shadow: Number(e.target.value) }, true)} />
+            </div>
+            <div>
+              <div className="control-row"><span className="popover-label">Border</span><span className="control-val">{cardStyle.borderWidth ?? activePage.borderWidth}px</span></div>
+              <input type="range" className="studio-slider" min="0" max="10" value={cardStyle.borderWidth ?? activePage.borderWidth} onChange={(e) => onSlotStyleChange({ borderWidth: Number(e.target.value) }, true)} />
+            </div>
+          </div>
+          <div className="card-style-tint-row">
+            <label className="mini-color-chip" title="Border color">
+              <span>Line</span>
+              <input type="color" className="mini-color mini-color-inline" value={/^#[0-9a-f]{6}$/i.test(cardStyle.borderColor) ? cardStyle.borderColor : '#d47c54'} onChange={(e) => onSlotStyleChange({ borderColor: e.target.value, borderWidth: Math.max(1, cardStyle.borderWidth ?? 2) }, true)} />
+            </label>
+            <label className="mini-color-chip" title="Card color tint">
+              <span>Tint</span>
+              <input type="color" className="mini-color mini-color-inline" value={/^#[0-9a-f]{6}$/i.test(cardStyle.tint) ? cardStyle.tint : '#d47c54'} onChange={(e) => onSlotStyleChange({ tint: e.target.value }, true)} />
+            </label>
+            {cardStyle.tint && (
+              <button type="button" className="text-btn subtle-btn" style={{ padding: '0 4px', fontSize: 10 }} onClick={() => onSlotStyleChange({ tint: '' })}>No Tint</button>
+            )}
+          </div>
+        </div>
+      )}
+
       {isBoard && selEl && (
         <div className="popover-section popover-board-actions" id="popover-board-actions">
+          <button type="button" className={`mini-action-btn lock-btn${selEl.locked ? ' active' : ''}`} onClick={() => onBoardAction('lock')}>{selEl.locked ? 'Unlock' : 'Lock'}</button>
           <button type="button" className="mini-action-btn" onClick={() => onBoardAction('back')}>Back</button>
           <button type="button" className="mini-action-btn" onClick={() => onBoardAction('front')}>Front</button>
           <button type="button" className="mini-action-btn" onClick={() => onBoardAction('dup')}>Copy</button>
-          <button type="button" className="mini-action-btn danger-hover" onClick={() => onBoardAction('del')}>Delete</button>
+          <button type="button" className="mini-action-btn danger-hover" disabled={Boolean(selEl.locked)} onClick={() => onBoardAction('del')}>Del</button>
         </div>
       )}
     </div>
