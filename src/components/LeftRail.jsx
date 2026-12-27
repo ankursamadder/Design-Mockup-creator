@@ -77,7 +77,7 @@ export default function LeftRail({
               onClick={() => onSelectAsset(asset.id)}
               onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onSelectAsset(asset.id); } }}
             >
-              <img src={asset.src} alt={asset.name} loading="lazy" crossOrigin="anonymous" />
+              <img src={asset.thumbSrc || asset.src} alt={asset.name} loading="lazy" crossOrigin="anonymous" />
               <span className="asset-thumb-tag">{asset.name}</span>
               {!asset.isSample && (
                 <button

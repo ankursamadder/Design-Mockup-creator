@@ -4,29 +4,284 @@ import { ALL_SLOT_KEYS } from './studioTypes.js';
 export const imageCache = new Map();
 export const analysisCache = new Map();
 export const paletteCache = new Map();
+export const originalBlobStore = new Map();
+export const thumbBlobStore = new Map();
+export const previewBlobStore = new Map();
+export const assetUrlStore = new Map(); // assetId -> { thumbUrl, previewUrl, isSvg }
 export const backdropImages = {};
 export let customBackdropImg = null;
+let customBackdropUrl = null;
 
-export function setCustomBackdropImg(img) {
+const PREVIEW_MAX_EDGE = 2048;
+const THUMB_MAX_EDGE = 320;
+
+const yieldToMain = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+export function setCustomBackdropImg(img, objectUrl = null) {
+  if (customBackdropUrl && customBackdropUrl !== objectUrl && customBackdropUrl.startsWith('blob:')) {
+    try { URL.revokeObjectURL(customBackdropUrl); } catch {}
+  }
   customBackdropImg = img;
+  customBackdropUrl = objectUrl;
 }
 
-export function loadImage(src) {
-  if (!src) return Promise.resolve(null);
+export async function loadImage(src) {
+  if (!src) return null;
   if (imageCache.has(src)) {
     const existing = imageCache.get(src);
-    if (existing.complete) return Promise.resolve(existing);
+    if (existing.complete && existing.naturalWidth > 0) return existing;
   }
-  return new Promise((resolve) => {
-    const img = new Image();
-    img.crossOrigin = 'anonymous';
-    img.onload = () => {
-      imageCache.set(src, img);
-      resolve(img);
-    };
-    img.onerror = () => resolve(null);
-    img.src = src;
+  const img = new Image();
+  img.crossOrigin = 'anonymous';
+  img.src = src;
+  try {
+    if (typeof img.decode === 'function') {
+      await img.decode();
+    } else {
+      await new Promise((resolve, reject) => {
+        img.onload = resolve;
+        img.onerror = reject;
+      });
+    }
+    imageCache.set(src, img);
+    return img;
+  } catch {
+    // Fallback for SVGs or images where decode() rejects before load completes
+    return new Promise((resolve) => {
+      if (img.complete && img.naturalWidth > 0) {
+        imageCache.set(src, img);
+        resolve(img);
+        return;
+      }
+      img.onload = () => {
+        imageCache.set(src, img);
+        resolve(img);
+      };
+      img.onerror = () => resolve(null);
+    });
+  }
+}
+
+async function loadBlobAsImage(blob, revokeAfterDecode = false) {
+  const url = URL.createObjectURL(blob);
+  const img = new Image();
+  img.crossOrigin = 'anonymous';
+  img.src = url;
+  try {
+    if (typeof img.decode === 'function') {
+      await img.decode();
+    } else {
+      await new Promise((resolve, reject) => {
+        img.onload = resolve;
+        img.onerror = reject;
+      });
+    }
+    return { img, url };
+  } catch {
+    return new Promise((resolve, reject) => {
+      if (img.complete && img.naturalWidth > 0) {
+        resolve({ img, url });
+        return;
+      }
+      img.onload = () => resolve({ img, url });
+      img.onerror = () => {
+        if (revokeAfterDecode) try { URL.revokeObjectURL(url); } catch {}
+        reject(new Error('Image decode failed'));
+      };
+    });
+  }
+}
+
+function fitWithin(w, h, maxEdge) {
+  const longEdge = Math.max(w, h);
+  if (longEdge <= maxEdge) return { w, h, scaled: false };
+  const s = maxEdge / longEdge;
+  return { w: Math.max(1, Math.round(w * s)), h: Math.max(1, Math.round(h * s)), scaled: true };
+}
+
+function canvasToBlob(canvas, mime, quality) {
+  return new Promise((resolve, reject) => {
+    canvas.toBlob((blob) => {
+      if (blob) resolve(blob);
+      else reject(new Error('Canvas encoding failed'));
+    }, mime, quality);
   });
+}
+
+function quickHasTransparency(canvas) {
+  const s = 64;
+  const probe = document.createElement('canvas');
+  probe.width = s;
+  probe.height = s;
+  const ctx = probe.getContext('2d', { willReadFrequently: true });
+  ctx.drawImage(canvas, 0, 0, s, s);
+  const data = ctx.getImageData(0, 0, s, s).data;
+  for (let i = 3; i < data.length; i += 4) {
+    if (data[i] < 245) return true;
+  }
+  return false;
+}
+
+/**
+ * Processes an uploaded File/Blob off the main thread where supported:
+ * - Preserves original Blob untouched for full-res exports
+ * - Preserves EXIF orientation via imageOrientation: 'from-image'
+ * - Preserves alpha transparency (uses WebP/PNG)
+ * - Generates ~320px thumbnail and <=2048px preview proxy
+ * - Runs Analyzer & Palette once on the small thumbnail copy, reporting original WxH
+ */
+export async function processUploadedFile(file, existingId = null) {
+  const id = existingId || `upload-${Date.now()}-${Math.floor(Math.random() * 9999)}`;
+  const rawName = (file.name || 'Design').replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' ').trim() || 'Design';
+  const isSvg = file.type === 'image/svg+xml' || /\.svg$/i.test(file.name || '');
+
+  if (isSvg) {
+    const svgBlob = file.type === 'image/svg+xml' ? file : new Blob([file], { type: 'image/svg+xml' });
+    const url = URL.createObjectURL(svgBlob);
+    const { img } = await loadBlobAsImage(svgBlob);
+    const origW = img.naturalWidth || 1000;
+    const origH = img.naturalHeight || 1000;
+
+    originalBlobStore.set(id, svgBlob);
+    thumbBlobStore.set(id, svgBlob);
+    previewBlobStore.set(id, svgBlob);
+    assetUrlStore.set(id, { thumbUrl: url, previewUrl: url, isSvg: true });
+    imageCache.set(url, img);
+
+    const asset = {
+      id,
+      name: rawName.slice(0, 14),
+      subtitle: 'Uploaded SVG',
+      src: url,
+      thumbSrc: url,
+      previewSrc: url,
+      isSample: false,
+      isSvg: true,
+      mimeType: 'image/svg+xml',
+      origWidth: origW,
+      origHeight: origH,
+      fileSize: file.size || svgBlob.size,
+      suggestedTitle: rawName,
+      suggestedSubtitle: 'Brand & Design Showcase',
+    };
+
+    const analysis = Analyzer.analyze(img, asset);
+    const palette = Palette.extract(img, 5);
+    if (analysis) analysisCache.set(id, analysis);
+    paletteCache.set(id, palette);
+    return { asset, analysis, palette };
+  }
+
+  // Raster path: decode off-thread with EXIF orientation honored
+  let origW = 0;
+  let origH = 0;
+  let thumbBlob;
+  let previewBlob;
+  let thumbCanvas;
+
+  if (typeof createImageBitmap === 'function') {
+    const fullBmp = await createImageBitmap(file, { imageOrientation: 'from-image' });
+    try {
+      origW = fullBmp.width;
+      origH = fullBmp.height;
+      if (!origW || !origH) throw new Error('Invalid image dimensions');
+
+      const tSize = fitWithin(origW, origH, THUMB_MAX_EDGE);
+      thumbCanvas = document.createElement('canvas');
+      thumbCanvas.width = tSize.w;
+      thumbCanvas.height = tSize.h;
+      const tctx = thumbCanvas.getContext('2d');
+      tctx.drawImage(fullBmp, 0, 0, tSize.w, tSize.h);
+
+      const hasAlpha = quickHasTransparency(thumbCanvas);
+      const thumbMime = hasAlpha ? 'image/webp' : 'image/jpeg';
+      thumbBlob = await canvasToBlob(thumbCanvas, thumbMime, hasAlpha ? 0.86 : 0.82);
+
+      await yieldToMain();
+
+      const pSize = fitWithin(origW, origH, PREVIEW_MAX_EDGE);
+      if (pSize.scaled) {
+        const pCanvas = document.createElement('canvas');
+        pCanvas.width = pSize.w;
+        pCanvas.height = pSize.h;
+        const pctx = pCanvas.getContext('2d');
+        pctx.drawImage(fullBmp, 0, 0, pSize.w, pSize.h);
+        const prevMime = hasAlpha ? 'image/webp' : 'image/jpeg';
+        previewBlob = await canvasToBlob(pCanvas, prevMime, hasAlpha ? 0.9 : 0.88);
+      } else {
+        previewBlob = file;
+      }
+    } finally {
+      fullBmp.close();
+    }
+  } else {
+    // Fallback for environments without createImageBitmap
+    const { img: fullImg, url: tempUrl } = await loadBlobAsImage(file, true);
+    try {
+      origW = fullImg.naturalWidth;
+      origH = fullImg.naturalHeight;
+      const tSize = fitWithin(origW, origH, THUMB_MAX_EDGE);
+      thumbCanvas = document.createElement('canvas');
+      thumbCanvas.width = tSize.w;
+      thumbCanvas.height = tSize.h;
+      thumbCanvas.getContext('2d').drawImage(fullImg, 0, 0, tSize.w, tSize.h);
+      const hasAlpha = quickHasTransparency(thumbCanvas);
+      thumbBlob = await canvasToBlob(thumbCanvas, hasAlpha ? 'image/webp' : 'image/jpeg', 0.84);
+      const pSize = fitWithin(origW, origH, PREVIEW_MAX_EDGE);
+      if (pSize.scaled) {
+        const pCanvas = document.createElement('canvas');
+        pCanvas.width = pSize.w;
+        pCanvas.height = pSize.h;
+        pCanvas.getContext('2d').drawImage(fullImg, 0, 0, pSize.w, pSize.h);
+        previewBlob = await canvasToBlob(pCanvas, hasAlpha ? 'image/webp' : 'image/jpeg', 0.88);
+      } else {
+        previewBlob = file;
+      }
+    } finally {
+      try { URL.revokeObjectURL(tempUrl); } catch {}
+    }
+  }
+
+  await yieldToMain();
+
+  const thumbUrl = URL.createObjectURL(thumbBlob);
+  const previewUrl = previewBlob === file ? URL.createObjectURL(previewBlob) : URL.createObjectURL(previewBlob);
+
+  // Decode lightweight preview copy asynchronously for live canvas rendering
+  const previewImg = await loadImage(previewUrl);
+  // Decode tiny thumbnail copy for fast one-time analysis & palette extraction
+  const thumbImg = await loadImage(thumbUrl);
+
+  originalBlobStore.set(id, file);
+  thumbBlobStore.set(id, thumbBlob);
+  previewBlobStore.set(id, previewBlob);
+  assetUrlStore.set(id, { thumbUrl, previewUrl, isSvg: false });
+
+  const asset = {
+    id,
+    name: rawName.slice(0, 14),
+    subtitle: 'Uploaded Design',
+    src: previewUrl,
+    thumbSrc: thumbUrl,
+    previewSrc: previewUrl,
+    isSample: false,
+    isSvg: false,
+    mimeType: file.type || 'image/png',
+    origWidth: origW,
+    origHeight: origH,
+    fileSize: file.size,
+    suggestedTitle: rawName,
+    suggestedSubtitle: 'Brand & Design Showcase',
+  };
+
+  // Run analysis & palette ONCE on the small thumbnail bitmap, passing original WxH
+  const analysisSource = thumbImg || previewImg;
+  const analysis = analysisSource ? Analyzer.analyze(analysisSource, asset) : null;
+  const palette = analysisSource ? Palette.extract(analysisSource, 5) : null;
+  if (analysis) analysisCache.set(id, analysis);
+  if (palette) paletteCache.set(id, palette);
+
+  return { asset, analysis, palette };
 }
 
 export function getAssetById(assets, id) {
@@ -38,21 +293,91 @@ export function getResolvedImages(pageState, assets) {
   const slotLabels = {};
   ALL_SLOT_KEYS.forEach((slotId) => {
     const asset = getAssetById(assets, pageState.slots[slotId]);
-    slots[slotId] = asset ? imageCache.get(asset.src) || null : null;
+    const key = asset ? (asset.previewSrc || asset.src) : null;
+    slots[slotId] = key ? imageCache.get(key) || null : null;
     slotLabels[slotId] = asset?.suggestedTitle || asset?.name || '';
   });
   const byAssetId = {};
   assets.forEach((a) => {
-    const img = imageCache.get(a.src);
+    const key = a.previewSrc || a.src;
+    const img = imageCache.get(key);
     if (img) byAssetId[a.id] = img;
   });
   return { slots, slotLabels, byAssetId, backdrops: backdropImages, customBackdrop: customBackdropImg };
 }
 
+/**
+ * Resolves full-resolution ORIGINAL blobs into temporary decoded HTMLImageElements
+ * strictly for export (PNG/JPG/WebP, Copy, PDF, Pack, Batch Export).
+ * Always call the returned `cleanup()` after rendering to release memory/URLs.
+ */
+export async function getResolvedImagesForExport(pageState, assets) {
+  const base = getResolvedImages(pageState, assets);
+  const tempUrls = [];
+  const loadedByAssetId = new Map();
+
+  const resolveAssetOriginal = async (asset) => {
+    if (!asset) return null;
+    if (loadedByAssetId.has(asset.id)) return loadedByAssetId.get(asset.id);
+    const origBlob = originalBlobStore.get(asset.id);
+    if (!origBlob) {
+      const fallback = imageCache.get(asset.previewSrc || asset.src) || await loadImage(asset.src);
+      loadedByAssetId.set(asset.id, fallback);
+      return fallback;
+    }
+    try {
+      const { img, url } = await loadBlobAsImage(origBlob, true);
+      tempUrls.push(url);
+      loadedByAssetId.set(asset.id, img);
+      return img;
+    } catch {
+      const fallback = imageCache.get(asset.previewSrc || asset.src) || null;
+      loadedByAssetId.set(asset.id, fallback);
+      return fallback;
+    }
+  };
+
+  const neededIds = new Set();
+  ALL_SLOT_KEYS.forEach((slotId) => {
+    const asset = getAssetById(assets, pageState.slots[slotId]);
+    if (asset) neededIds.add(asset.id);
+  });
+  (pageState.elements || []).forEach((el) => {
+    if (el.assetId) neededIds.add(el.assetId);
+  });
+  (pageState.overlays || []).forEach((ov) => {
+    if (ov.assetId) neededIds.add(ov.assetId);
+  });
+
+  await Promise.all(Array.from(neededIds).map((id) => resolveAssetOriginal(assets.find((a) => a.id === id))));
+
+  const slots = { ...base.slots };
+  ALL_SLOT_KEYS.forEach((slotId) => {
+    const asset = getAssetById(assets, pageState.slots[slotId]);
+    if (asset && loadedByAssetId.get(asset.id)) slots[slotId] = loadedByAssetId.get(asset.id);
+  });
+
+  const byAssetId = { ...base.byAssetId };
+  loadedByAssetId.forEach((img, id) => {
+    if (img) byAssetId[id] = img;
+  });
+
+  const cleanup = () => {
+    tempUrls.forEach((u) => {
+      try { URL.revokeObjectURL(u); } catch {}
+    });
+  };
+
+  return {
+    images: { ...base, slots, byAssetId },
+    cleanup,
+  };
+}
+
 export function getAnalysisForAsset(asset) {
   if (!asset) return null;
   if (analysisCache.has(asset.id)) return analysisCache.get(asset.id);
-  const img = imageCache.get(asset.src);
+  const img = imageCache.get(asset.thumbSrc || asset.src);
   if (!img || !img.complete) return null;
   const result = Analyzer.analyze(img, asset);
   if (result) analysisCache.set(asset.id, result);
@@ -62,7 +387,7 @@ export function getAnalysisForAsset(asset) {
 export function getPaletteForAsset(asset) {
   if (!asset) return null;
   if (paletteCache.has(asset.id)) return paletteCache.get(asset.id);
-  const img = imageCache.get(asset.src);
+  const img = imageCache.get(asset.thumbSrc || asset.src);
   if (!img || !img.complete) return null;
   const extracted = Palette.extract(img, 5);
   paletteCache.set(asset.id, extracted);

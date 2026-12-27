@@ -86,7 +86,7 @@ export default function BlockPopover({
                 title={asset.name}
                 onClick={() => onAssignAsset(asset.id)}
               >
-                <img src={asset.src} alt={asset.name} crossOrigin="anonymous" decoding="async" />
+                <img src={asset.thumbSrc || asset.src} alt={asset.name} crossOrigin="anonymous" decoding="async" />
               </button>
             ))}
           </div>

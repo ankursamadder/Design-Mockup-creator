@@ -14,7 +14,7 @@ function SlidePreview({ slide, assets, packMode }) {
     const slideSlots = {};
     ALL_SLOT_KEYS.forEach((sid) => {
       const asset = getAssetById(assets, slide.overrides.slots[sid]);
-      slideSlots[sid] = asset ? imageCache.get(asset.src) || null : null;
+      slideSlots[sid] = asset ? imageCache.get(asset.previewSrc || asset.src) || null : null;
     });
     Renderer.render(
       canvasRef.current,

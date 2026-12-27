@@ -20,9 +20,11 @@ import {
   getAssetById,
   getPaletteForAsset,
   getResolvedImages,
+  getResolvedImagesForExport,
   imageCache,
   loadImage,
   paletteCache,
+  processUploadedFile,
   setCustomBackdropImg,
 } from './state/imageStore.js';
 import Topbar from './components/Topbar.jsx';
@@ -46,6 +48,7 @@ export default function App() {
   const [renderTick, setRenderTick] = useState(0);
   const [isDraft, setIsDraft] = useState(false);
   const [autosaveStatus, setAutosaveStatus] = useState('Saved');
+  const [uploadProgress, setUploadProgress] = useState(null);
   const [toast, setToast] = useState(null);
   const [popoverOpen, setPopoverOpen] = useState(false);
   const [popoverPos, setPopoverPos] = useState({ left: 40, top: 40 });
@@ -145,7 +148,7 @@ export default function App() {
     clearTimeout(autosaveTimerRef.current);
     autosaveTimerRef.current = setTimeout(() => {
       try {
-        const lightAssets = assets.filter((a) => !a.isSample && (a.src || '').length < 350000).slice(0, 6);
+        const lightAssets = assets.filter((a) => !a.isSample && !(a.src || '').startsWith('blob:') && (a.src || '').length < 350000).slice(0, 6);
         localStorage.setItem(AUTOSAVE_KEY, JSON.stringify({
           v: 4, projectTitle, appTheme, activePageIndex, pages, userAssets: lightAssets,
         }));
@@ -317,70 +320,82 @@ export default function App() {
   }, []);
 
   const handleUploadedFiles = useCallback(async (fileList, targetSlot = null) => {
-    const files = Array.from(fileList || []).filter((f) => f.type.startsWith('image/'));
+    const allFiles = Array.from(fileList || []);
+    const files = allFiles.filter((f) => f.type.startsWith('image/') || /\.svg$/i.test(f.name || ''));
+    const skipped = allFiles.length - files.length;
     if (!files.length) {
       showToast('Please select image files (PNG, JPG, SVG, WebP).');
       return;
     }
-    const loaded = await Promise.all(files.map((file, i) => new Promise((resolve) => {
-      const reader = new FileReader();
-      reader.onload = async (ev) => {
-        const src = ev.target.result;
-        const cleanName = file.name.replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' ').trim() || 'Design';
-        const asset = {
-          id: `upload-${Date.now()}-${i}`,
-          name: cleanName.slice(0, 14),
-          subtitle: 'Uploaded Design',
-          src,
-          isSample: false,
-          suggestedTitle: cleanName,
-          suggestedSubtitle: 'Brand & Design Showcase',
-        };
-        await loadImage(src);
-        resolve(asset);
-      };
-      reader.readAsDataURL(file);
-    })));
-    setAssets((prev) => [...loaded, ...prev]);
-    const first = loaded[0];
-    const pa = first ? getAnalysisForAsset(first) : null;
-    const pal = first ? getPaletteForAsset(first) : null;
-    updateActivePage((p) => {
-      const tpl = Templates.getById(p.templateId);
-      if (tpl.isBoard) {
-        const added = loaded.map((asset, idx) => ({
-          id: `el-${Date.now()}-${idx}`, type: 'image', frame: 'card', assetId: asset.id,
-          x: 0.45 + (idx % 4) * 0.04, y: 0.45 + (idx % 4) * 0.04, w: 0.34, h: 0.4,
-          rotation: 0, radius: 14, shadow: 76, opacity: 100, borderWidth: 0, fit: 'cover',
-        }));
-        return {
-          ...p,
-          elements: [...(p.elements || []), ...added],
-          selectedElementId: added[added.length - 1].id,
-          palette: pal || p.palette,
-          captionTitle: first?.suggestedTitle || p.captionTitle,
-          captionSubtitle: first?.suggestedSubtitle || p.captionSubtitle,
-        };
+
+    const total = files.length;
+    let firstAnalysis = null;
+    let failedCount = 0;
+    const failedNames = [];
+    setUploadProgress({ done: 0, total, failed: 0 });
+
+    for (let idx = 0; idx < total; idx++) {
+      const file = files[idx];
+      try {
+        const { asset, analysis: pa, palette: pal } = await processUploadedFile(file);
+        if (idx === 0 || !firstAnalysis) firstAnalysis = pa;
+
+        setAssets((prev) => [asset, ...prev]);
+
+        updateActivePage((p) => {
+          const tpl = Templates.getById(p.templateId);
+          if (tpl.isBoard) {
+            const addedEl = {
+              id: `el-${Date.now()}-${idx}`, type: 'image', frame: 'card', assetId: asset.id,
+              x: 0.45 + (idx % 4) * 0.04, y: 0.45 + (idx % 4) * 0.04, w: 0.34, h: 0.4,
+              rotation: 0, radius: 14, shadow: 76, opacity: 100, borderWidth: 0, fit: 'cover',
+            };
+            return {
+              ...p,
+              elements: [...(p.elements || []), addedEl],
+              selectedElementId: addedEl.id,
+              palette: idx === 0 && pal ? pal : p.palette,
+              captionTitle: idx === 0 && asset.suggestedTitle ? asset.suggestedTitle : p.captionTitle,
+              captionSubtitle: idx === 0 && asset.suggestedSubtitle ? asset.suggestedSubtitle : p.captionSubtitle,
+            };
+          }
+          // Place files onto available template slots (and hero slot for first)
+          if (idx === 0 || idx < tpl.slots.length) {
+            const slotId = idx === 0 && targetSlot ? targetSlot : (tpl.slots[idx]?.id || p.activeSlot);
+            return {
+              ...p,
+              slots: { ...p.slots, [slotId]: asset.id },
+              slotMedia: {
+                ...p.slotMedia,
+                [slotId]: { ...DEFAULT_SLOT_MEDIA(), fit: pa?.recommendedFit || 'cover' },
+              },
+              palette: idx === 0 && pal ? pal : p.palette,
+              captionTitle: idx === 0 && asset.suggestedTitle ? asset.suggestedTitle : p.captionTitle,
+              captionSubtitle: idx === 0 && asset.suggestedSubtitle ? asset.suggestedSubtitle : p.captionSubtitle,
+            };
+          }
+          return p;
+        });
+      } catch (err) {
+        failedCount++;
+        failedNames.push(file.name || `file ${idx + 1}`);
+        console.warn('Upload failed for', file.name, err);
       }
-      const nextSlots = { ...p.slots };
-      const nextMedia = { ...p.slotMedia };
-      loaded.forEach((asset, idx) => {
-        const slotId = idx === 0 && targetSlot ? targetSlot : (tpl.slots[idx]?.id || p.activeSlot);
-        nextSlots[slotId] = asset.id;
-        const a = getAnalysisForAsset(asset);
-        nextMedia[slotId] = { ...DEFAULT_SLOT_MEDIA(), fit: a?.recommendedFit || 'cover' };
-      });
-      return {
-        ...p,
-        slots: nextSlots,
-        slotMedia: nextMedia,
-        palette: pal || p.palette,
-        captionTitle: first?.suggestedTitle || p.captionTitle,
-        captionSubtitle: first?.suggestedSubtitle || p.captionSubtitle,
-      };
-    });
-    setRenderTick((t) => t + 1);
-    showToast(pa ? `Detected ${pa.typeLabel} (${pa.width}×${pa.height})` : `Added ${loaded.length} design(s)`);
+
+      setUploadProgress({ done: idx + 1, total, failed: failedCount });
+      if (idx < total - 1) {
+        await new Promise((r) => setTimeout(r, 0));
+      }
+    }
+
+    setUploadProgress(null);
+    if (failedCount > 0) {
+      showToast(`Added ${total - failedCount}/${total} · Failed: ${failedNames.slice(0, 2).join(', ')}`, 4200);
+    } else if (skipped > 0) {
+      showToast(`Added ${total} image(s) · Skipped ${skipped} unsupported file(s)`, 3200);
+    } else {
+      showToast(firstAnalysis ? `Detected ${firstAnalysis.typeLabel} (${firstAnalysis.width}×${firstAnalysis.height})` : `Added ${total} design(s)`);
+    }
   }, [showToast, updateActivePage]);
 
   // Page management
@@ -675,10 +690,15 @@ export default function App() {
     if (feedback) showToast(feedback);
   }, [showToast, updateActivePage]);
 
-  // Exports
+  // Exports (always render from full-resolution ORIGINAL Blobs)
   const exportRender = useCallback(async (format = 'png', scale = 2) => {
     const off = document.createElement('canvas');
-    Renderer.render(off, activePage, getResolvedImages(activePage, assets), { scale, isExport: true });
+    const { images, cleanup } = await getResolvedImagesForExport(activePage, assets);
+    try {
+      Renderer.render(off, activePage, images, { scale, isExport: true });
+    } finally {
+      cleanup();
+    }
     const mime = format === 'jpeg' ? 'image/jpeg' : format === 'webp' ? 'image/webp' : 'image/png';
     const ext = format === 'jpeg' ? 'jpg' : format;
     const r = getRatioSpec(activePage);
@@ -697,14 +717,19 @@ export default function App() {
   const exportPagesToPDF = useCallback(async (pageConfigs, filename) => {
     showToast(`Generating ${pageConfigs.length}-page PDF…`, 4000);
     await new Promise((r) => setTimeout(r, 30));
-    const rendered = pageConfigs.map((cfg) => {
+    const rendered = [];
+    for (const cfg of pageConfigs) {
       const pState = cfg.overrides || cfg;
       const off = document.createElement('canvas');
-      const imgs = getResolvedImages(pState, assets);
-      if (cfg.slotOverrideImages) imgs.slots = cfg.slotOverrideImages;
-      Renderer.render(off, { ...pState, showGuides: false }, imgs, { scale: 1.5, isExport: true });
-      return { canvas: off };
-    });
+      const { images, cleanup } = await getResolvedImagesForExport(pState, assets);
+      try {
+        if (cfg.slotOverrideImages) images.slots = cfg.slotOverrideImages;
+        Renderer.render(off, { ...pState, showGuides: false }, images, { scale: 1.5, isExport: true });
+      } finally {
+        cleanup();
+      }
+      rendered.push({ canvas: off });
+    }
     const blob = PDF.createFromCanvases(rendered, 0.92);
     triggerDownload(blob, `${sanitizeFilename(filename)}.pdf`);
     showToast(`Exported ${pageConfigs.length}-page PDF`);
@@ -713,7 +738,12 @@ export default function App() {
   const handleCopy = useCallback(async () => {
     try {
       const off = document.createElement('canvas');
-      Renderer.render(off, activePage, getResolvedImages(activePage, assets), { scale: 2, isExport: true });
+      const { images, cleanup } = await getResolvedImagesForExport(activePage, assets);
+      try {
+        Renderer.render(off, activePage, images, { scale: 2, isExport: true });
+      } finally {
+        cleanup();
+      }
       const blob = await new Promise((res) => off.toBlob(res, 'image/png'));
       if (navigator.clipboard && window.ClipboardItem) {
         await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
@@ -834,7 +864,12 @@ export default function App() {
     for (let i = 0; i < chosenPages.length; i++) {
       const pg = chosenPages[i];
       const off = document.createElement('canvas');
-      Renderer.render(off, { ...pg, showGuides: false, selectedOverlayId: null, selectedElementId: null }, getResolvedImages(pg, assets), { scale, isExport: true });
+      const { images, cleanup } = await getResolvedImagesForExport(pg, assets);
+      try {
+        Renderer.render(off, { ...pg, showGuides: false, selectedOverlayId: null, selectedElementId: null }, images, { scale, isExport: true });
+      } finally {
+        cleanup();
+      }
       const r = getRatioSpec(pg);
       const fname = `${base}-${sanitizeFilename(pg.name || `page-${i + 1}`)}-${r.width * scale}x${r.height * scale}.${ext}`;
       await new Promise((resolve) => {
@@ -1153,22 +1188,34 @@ export default function App() {
           onOverlayChange={handleOverlayChange}
           onOverlayAction={handleOverlayAction}
           onAlignItems={handleAlignItems}
-          onUploadBackdrop={(file) => {
-            const reader = new FileReader();
-            reader.onload = async (ev) => {
-              const img = await loadImage(ev.target.result);
-              setCustomBackdropImg(img);
+          onUploadBackdrop={async (file) => {
+            try {
+              const url = URL.createObjectURL(file);
+              const img = await loadImage(url);
+              if (!img) {
+                URL.revokeObjectURL(url);
+                showToast('Could not load backdrop image');
+                return;
+              }
+              setCustomBackdropImg(img, url);
               patchActivePage({ backdrop: 'custom-image' });
               setRenderTick((t) => t + 1);
               showToast('Custom photo backdrop applied');
-            };
-            reader.readAsDataURL(file);
+            } catch {
+              showToast('Could not load backdrop image');
+            }
           }}
           onPickPaletteColor={(hex) => patchActivePage({ customBgColor: hex, backdrop: 'custom-color' })}
         />
       </main>
 
-      {toast && <div className="toast" id="toast" role="status" aria-live="polite">{toast}</div>}
+      {(uploadProgress || toast) && (
+        <div className="toast" id="toast" role="status" aria-live="polite">
+          {uploadProgress
+            ? `Processing ${uploadProgress.done}/${uploadProgress.total}${uploadProgress.failed ? ` (${uploadProgress.failed} failed)` : ''}…`
+            : toast}
+        </div>
+      )}
 
       <ExportModal
         open={exportBatchOpen}
@@ -1191,8 +1238,12 @@ export default function App() {
           const baseName = sanitizeFilename(projectTitle);
           for (const s of packSlides) {
             const off = document.createElement('canvas');
-            const imgs = getResolvedImages(s.overrides, assets);
-            Renderer.render(off, s.overrides, imgs, { scale: 1, isExport: true });
+            const { images, cleanup } = await getResolvedImagesForExport(s.overrides, assets);
+            try {
+              Renderer.render(off, s.overrides, images, { scale: 1, isExport: true });
+            } finally {
+              cleanup();
+            }
             await new Promise((res) => off.toBlob((blob) => {
               if (blob) triggerDownload(blob, `${baseName}-${s.slug}.png`);
               setTimeout(res, 240);

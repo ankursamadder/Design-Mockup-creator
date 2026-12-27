@@ -236,12 +236,12 @@ window.StageAnalyzer = (() => {
       return null;
     }
 
-    const w = img.naturalWidth;
-    const h = img.naturalHeight;
+    const w = assetMeta.origWidth || img.naturalWidth;
+    const h = assetMeta.origHeight || img.naturalHeight;
     const ratio = w / h;
     const closest = findClosestRatio(ratio);
     const pixels = inspectPixels(img);
-    const isSvg = typeof assetMeta.src === 'string' && assetMeta.src.startsWith('data:image/svg');
+    const isSvg = Boolean(assetMeta.isSvg) || (typeof assetMeta.src === 'string' && assetMeta.src.startsWith('data:image/svg'));
 
     let orientation = 'Landscape';
     if (ratio >= 2.35) orientation = 'Ultra-Wide';
