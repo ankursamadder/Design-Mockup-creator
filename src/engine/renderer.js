@@ -13,6 +13,7 @@ window.StageRenderer = (() => {
   let activeExport = false;
   let activeShadowStyle = 'ambient';
   let activeShadowColor = '#0a0908';
+  let activeShadowAngle = 135;
   let recordingHits = false;
   let lastSlotHits = [];
 
@@ -211,28 +212,36 @@ window.StageRenderer = (() => {
   function applyShadow(ctx, intensity, offsetX, offsetY, blur, alphaScale = 1) {
     if (intensity <= 0) return;
     const rgb = window.StagePalette.hexToRgb(activeShadowColor || '#0a0908');
+    const angRad = ((activeShadowAngle ?? 135) * Math.PI) / 180;
+    const dirX = Math.cos(angRad);
+    const dirY = Math.sin(angRad);
+    const mag = Math.max(8, Math.abs(offsetY) * (0.55 + intensity * 0.72));
     let sx = offsetX;
     let sy = offsetY * (0.45 + intensity * 0.65);
     let rawBlur = blur * (0.45 + intensity * 0.75);
     let alpha = Math.min(0.68, intensity * 0.42 * alphaScale);
 
     if (activeShadowStyle === 'directional') {
-      sx = Math.abs(offsetY) * 0.85 + 8;
-      sy = Math.abs(offsetY) * 1.15;
+      sx = dirX * mag * 1.15;
+      sy = dirY * mag * 1.15;
       rawBlur *= 0.85;
     } else if (activeShadowStyle === 'warm') {
       ctx.shadowColor = `rgba(58, 36, 18, ${Math.min(0.62, intensity * 0.44 * alphaScale)})`;
-      sx = Math.abs(offsetY) * 0.55;
-      sy = Math.abs(offsetY) * 0.95;
+      sx = dirX * mag * 0.95;
+      sy = dirY * mag * 0.95;
       ctx.shadowBlur = activeExport ? rawBlur * 1.05 : (activeDraft ? Math.min(24, rawBlur * 0.65) : Math.min(48, rawBlur));
       ctx.shadowOffsetX = sx;
       ctx.shadowOffsetY = sy;
       return;
     } else if (activeShadowStyle === 'hard') {
-      sx = Math.max(6, Math.round(14 * intensity));
-      sy = Math.max(6, Math.round(14 * intensity));
+      const dist = Math.max(8, Math.round(18 * intensity));
+      sx = Math.round(dirX * dist);
+      sy = Math.round(dirY * dist);
       rawBlur = 0;
-      alpha = Math.min(0.85, intensity * 0.52);
+      alpha = Math.min(0.85, intensity * 0.56);
+    } else if (Math.abs((activeShadowAngle ?? 135) - 135) > 2) {
+      sx = dirX * mag * 0.65;
+      sy = dirY * mag * 0.75;
     }
 
     ctx.shadowColor = `rgba(${rgb.r}, ${rgb.g}, ${rgb.b}, ${alpha})`;
@@ -396,14 +405,16 @@ window.StageRenderer = (() => {
 
   function createBackdropGradient(ctx, w, h, start, end, state) {
     const mode = state.gradientType || 'linear';
+    const angleDeg = state.gradientAngle ?? 135;
+    const rad = ((angleDeg - 90) * Math.PI) / 180;
     if (mode === 'radial') {
-      const grad = ctx.createRadialGradient(w * 0.5, h * 0.46, 0, w * 0.5, h * 0.5, Math.max(w, h) * 0.76);
+      const fx = w * (0.5 + Math.cos(rad) * 0.22);
+      const fy = h * (0.5 + Math.sin(rad) * 0.22);
+      const grad = ctx.createRadialGradient(fx, fy, 0, w * 0.5, h * 0.5, Math.max(w, h) * 0.82);
       grad.addColorStop(0, start);
       grad.addColorStop(1, end);
       return grad;
     }
-    const angleDeg = state.gradientAngle ?? 135;
-    const rad = ((angleDeg - 90) * Math.PI) / 180;
     const halfDiag = Math.hypot(w, h) * 0.5;
     const cx = w * 0.5;
     const cy = h * 0.5;
@@ -3439,6 +3450,7 @@ window.StageRenderer = (() => {
     activeDraft = Boolean(opts.isDraft) && !isExport;
     activeShadowStyle = state.shadowStyle || 'ambient';
     activeShadowColor = state.shadowColor || '#0a0908';
+    activeShadowAngle = state.shadowAngle ?? 135;
     recordingHits = shouldRecord;
     currentHitSlot = null;
     if (shouldRecord) {

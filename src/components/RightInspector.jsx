@@ -1,6 +1,6 @@
-import React, { useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Palette, Templates } from '../engine/index.js';
-import { DEFAULT_SLOT_MEDIA, getSlotLabel, isIGSceneOrCell, supportsDeviceStyle } from '../state/studioTypes.js';
+import { DEFAULT_SLOT_MEDIA, getRatioSpec, getSlotLabel, isIGSceneOrCell, supportsDeviceStyle } from '../state/studioTypes.js';
 
 const DEVICE_STYLES = [
   { id: 'phone', label: 'iPhone', title: 'Titanium iPhone with Dynamic Island' },
@@ -290,6 +290,12 @@ function ItemEditorFields({
 export default function RightInspector({
   activePage,
   assets = [],
+  brandKits = [],
+  onSaveBrandKit,
+  onUpdateBrandKit,
+  onDeleteBrandKit,
+  onApplyBrandKit,
+  onCustomSize,
   onPatchPage,
   onApplyPreset,
   onMediaChange,
@@ -311,6 +317,24 @@ export default function RightInspector({
   onPickPaletteColor,
 }) {
   const bgInputRef = useRef(null);
+  const [selectedKitId, setSelectedKitId] = useState(brandKits[0]?.id || '');
+  const [includeLogo, setIncludeLogo] = useState(true);
+  const ratioSpec = getRatioSpec(activePage);
+  const [sizeW, setSizeW] = useState(ratioSpec.width);
+  const [sizeH, setSizeH] = useState(ratioSpec.height);
+
+  useEffect(() => {
+    setSizeW(ratioSpec.width);
+    setSizeH(ratioSpec.height);
+  }, [activePage.id, ratioSpec.width, ratioSpec.height]);
+
+  useEffect(() => {
+    if (!brandKits.some((k) => k.id === selectedKitId)) {
+      setSelectedKitId(brandKits[0]?.id || '');
+    }
+  }, [brandKits, selectedKitId]);
+
+  const activeKit = brandKits.find((k) => k.id === selectedKitId) || brandKits[0] || null;
   const tpl = Templates.getById(activePage.templateId);
   const isBoard = Boolean(tpl.isBoard);
   const selEl = isBoard ? (activePage.elements || []).find((e) => e.id === activePage.selectedElementId) : null;
@@ -356,6 +380,134 @@ export default function RightInspector({
             </div>
           </div>
         </details>
+
+        {/* 1b. Saved Brand Kits */}
+        {onSaveBrandKit && (
+          <details className="inspector-group" id="brand-kits-group">
+            <summary className="group-summary">
+              <span className="section-title">Brand Kits</span>
+              <span className="mono-hint">{brandKits.length} Saved</span>
+            </summary>
+            <div className="group-body">
+              <div className="brand-kit-pills">
+                {brandKits.map((k) => (
+                  <button
+                    key={k.id}
+                    type="button"
+                    className={`brand-kit-pill${activeKit?.id === k.id ? ' active' : ''}`}
+                    onClick={() => setSelectedKitId(k.id)}
+                  >
+                    <span className="brand-kit-dot" style={{ background: k.colors?.[4] || k.colors?.[0] || '#d47c54' }} />
+                    <span>{k.name}</span>
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  className="mini-action-btn"
+                  style={{ borderRadius: 99, padding: '3px 8px' }}
+                  onClick={() => {
+                    const createdId = onSaveBrandKit();
+                    if (createdId) setSelectedKitId(createdId);
+                  }}
+                >
+                  + Save Page
+                </button>
+              </div>
+
+              {activeKit && (
+                <>
+                  <div className="control-grid-2">
+                    <div className="control-block">
+                      <label className="control-label" htmlFor="bk-name-input">Brand Name</label>
+                      <input
+                        id="bk-name-input"
+                        type="text"
+                        className="studio-input mini-inp"
+                        value={activeKit.name}
+                        onChange={(e) => onUpdateBrandKit(activeKit.id, { name: e.target.value })}
+                      />
+                    </div>
+                    <div className="control-block">
+                      <label className="control-label" htmlFor="bk-handle-input">@Handle</label>
+                      <input
+                        id="bk-handle-input"
+                        type="text"
+                        className="studio-input mini-inp"
+                        value={activeKit.handle}
+                        onChange={(e) => onUpdateBrandKit(activeKit.id, { handle: e.target.value })}
+                      />
+                    </div>
+                  </div>
+                  <div className="control-grid-2">
+                    <div className="control-block">
+                      <label className="control-label">Font</label>
+                      <div className="segmented">
+                        {[['serif', 'Ser'], ['sans', 'San'], ['mono', 'Mon']].map(([f, lbl]) => (
+                          <button key={f} type="button" className={`seg-btn${(activeKit.font || 'serif') === f ? ' active' : ''}`} onClick={() => onUpdateBrandKit(activeKit.id, { font: f })}>
+                            {lbl}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    <div className="control-block">
+                      <label className="control-label" htmlFor="bk-logo-select">Logo</label>
+                      <select
+                        id="bk-logo-select"
+                        className="studio-input mini-inp"
+                        value={activeKit.logoAssetId || ''}
+                        onChange={(e) => onUpdateBrandKit(activeKit.id, { logoAssetId: e.target.value })}
+                      >
+                        <option value="">None</option>
+                        {assets.map((a) => (
+                          <option key={a.id} value={a.id}>{a.name}</option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+                  <div className="control-block">
+                    <label className="control-label">Brand Colors (5)</label>
+                    <div className="brand-kit-colors">
+                      {[0, 1, 2, 3, 4].map((ci) => (
+                        <input
+                          key={ci}
+                          type="color"
+                          className="brand-kit-color-input"
+                          value={/^#[0-9a-f]{6}$/i.test(activeKit.colors?.[ci]) ? activeKit.colors[ci] : '#d47c54'}
+                          onChange={(e) => {
+                            const next = [...(activeKit.colors || ['#242423', '#6b655c', '#a99e8d', '#dad3c7', '#d47c54'])];
+                            next[ci] = e.target.value;
+                            onUpdateBrandKit(activeKit.id, { colors: next });
+                          }}
+                        />
+                      ))}
+                    </div>
+                  </div>
+                  {activeKit.logoAssetId && (
+                    <label className="mini-check" style={{ marginBottom: 4 }}>
+                      <input type="checkbox" checked={includeLogo} onChange={(e) => setIncludeLogo(e.target.checked)} />
+                      <span>Stamp corner logo watermark</span>
+                    </label>
+                  )}
+                  <div className="brand-kit-actions">
+                    <button type="button" className="mini-action-btn" id="bk-apply-page-btn" onClick={() => onApplyBrandKit(activeKit, false, includeLogo)}>
+                      Apply to Page
+                    </button>
+                    <button type="button" className="mini-action-btn" id="bk-apply-deck-btn" onClick={() => onApplyBrandKit(activeKit, true, includeLogo)}>
+                      Apply to Deck
+                    </button>
+                  </div>
+                  {brandKits.length > 1 && (
+                    <div style={{ textAlign: 'right', marginTop: 6 }}>
+                      <button type="button" className="text-btn subtle-btn danger-hover" style={{ fontSize: 10 }} onClick={() => onDeleteBrandKit(activeKit.id)}>
+                        Delete Kit
+                      </button>
+                    </div>
+                  )}
+                </>
+              )}
+            </div>
+          </details>
+        )}
 
         {/* 2. Selected Board Item (Free Collage Board) */}
         {isBoard && (
@@ -618,6 +770,57 @@ export default function RightInspector({
                 ))}
               </div>
             </div>
+
+            <RangeRow
+              id="slider-shadow-angle"
+              label="Shadow Direction"
+              value={activePage.shadowAngle ?? 135}
+              min={0}
+              max={360}
+              display={`${activePage.shadowAngle ?? 135}°`}
+              onChange={(v) => onPatchPage({ shadowAngle: v }, true)}
+            />
+
+            {onCustomSize && (
+              <div className="control-block">
+                <label className="control-label">Page Size (W × H px)</label>
+                <div className="inspector-size-row">
+                  <input
+                    type="number"
+                    id="inspector-size-w"
+                    className="studio-input mini-num"
+                    min="200"
+                    max="4096"
+                    value={sizeW}
+                    onChange={(e) => setSizeW(e.target.value)}
+                    aria-label="Page width pixels"
+                  />
+                  <span className="mono-meta">×</span>
+                  <input
+                    type="number"
+                    id="inspector-size-h"
+                    className="studio-input mini-num"
+                    min="200"
+                    max="4096"
+                    value={sizeH}
+                    onChange={(e) => setSizeH(e.target.value)}
+                    aria-label="Page height pixels"
+                  />
+                  <button
+                    type="button"
+                    id="inspector-apply-size-btn"
+                    className="mini-action-btn"
+                    onClick={() => {
+                      const w = Math.max(200, Math.min(4096, Math.round(Number(sizeW) || ratioSpec.width)));
+                      const h = Math.max(200, Math.min(4096, Math.round(Number(sizeH) || ratioSpec.height)));
+                      onCustomSize(w, h);
+                    }}
+                  >
+                    Set
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         </details>
 

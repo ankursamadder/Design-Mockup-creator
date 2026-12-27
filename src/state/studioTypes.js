@@ -65,6 +65,7 @@ export function createPageSnapshot(overrides = {}) {
     shadow: overrides.shadow ?? 68,
     shadowStyle: overrides.shadowStyle || 'ambient',
     shadowColor: overrides.shadowColor || '#0a0908',
+    shadowAngle: overrides.shadowAngle ?? 135,
     radius: overrides.radius ?? 16,
     gobo: overrides.gobo || 'none',
     grain: overrides.grain ?? 12,

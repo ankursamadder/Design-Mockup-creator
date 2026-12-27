@@ -12,6 +12,7 @@ import {
   triggerDownload,
 } from './state/studioTypes.js';
 import { createOverlayItem } from './state/snapHelper.js';
+import { createBrandKitFromPage, loadBrandKits, saveBrandKits } from './state/brandKits.js';
 import {
   analysisCache,
   backdropImages,
@@ -29,15 +30,18 @@ import LeftRail from './components/LeftRail.jsx';
 import StageViewport from './components/StageViewport.jsx';
 import RightInspector from './components/RightInspector.jsx';
 import PackModal from './components/PackModal.jsx';
+import ExportModal from './components/ExportModal.jsx';
 
 export default function App() {
   const [pages, setPages] = useState(() => [createPageSnapshot({ name: 'Page 1' })]);
   const [activePageIndex, setActivePageIndex] = useState(0);
   const [assets, setAssets] = useState(() => [...Samples.designs]);
+  const [brandKits, setBrandKits] = useState(() => loadBrandKits());
   const [projectTitle, setProjectTitle] = useState('Brand Showcase 01');
   const [appTheme, setAppTheme] = useState('dark');
   const [category, setCategory] = useState('all');
   const [packOpen, setPackOpen] = useState(false);
+  const [exportBatchOpen, setExportBatchOpen] = useState(false);
   const [packMode, setPackMode] = useState('portfolio');
   const [renderTick, setRenderTick] = useState(0);
   const [isDraft, setIsDraft] = useState(false);
@@ -746,14 +750,111 @@ export default function App() {
     ];
   }, [activePage, activeAsset, assets, packMode]);
 
+  useEffect(() => {
+    saveBrandKits(brandKits);
+  }, [brandKits]);
+
+  const handleSaveBrandKit = useCallback(() => {
+    const kit = createBrandKitFromPage(activePage, activePage.captionTitle || `Brand Kit ${brandKits.length + 1}`);
+    setBrandKits((prev) => [...prev, kit]);
+    showToast(`Saved Brand Kit "${kit.name}"`);
+    return kit.id;
+  }, [activePage, brandKits.length, showToast]);
+
+  const handleUpdateBrandKit = useCallback((kitId, patch) => {
+    setBrandKits((prev) => prev.map((k) => (k.id === kitId ? { ...k, ...patch } : k)));
+  }, []);
+
+  const handleDeleteBrandKit = useCallback((kitId) => {
+    setBrandKits((prev) => (prev.length <= 1 ? prev : prev.filter((k) => k.id !== kitId)));
+    showToast('Deleted Brand Kit');
+  }, [showToast]);
+
+  const applyKitToPage = useCallback((p, kit, includeLogo) => {
+    const cleanHandle = (kit.handle || '').replace(/^@/, '');
+    const nextMeta = { ...(p.slotMeta || {}) };
+    const tpl = Templates.getById(p.templateId);
+    tpl.slots.forEach((s) => {
+      nextMeta[s.id] = { ...(nextMeta[s.id] || {}), ...(cleanHandle ? { handle: cleanHandle } : {}) };
+    });
+    let nextOverlays = [...(p.overlays || [])];
+    if (includeLogo && kit.logoAssetId) {
+      const existingIdx = nextOverlays.findIndex((o) => o.brandKitLogo);
+      const wmItem = {
+        id: existingIdx >= 0 ? nextOverlays[existingIdx].id : `ov-logo-${Date.now()}-${Math.floor(Math.random() * 999)}`,
+        type: 'watermark',
+        brandKitLogo: true,
+        assetId: kit.logoAssetId,
+        fit: 'contain',
+        x: 0.9,
+        y: 0.1,
+        w: 0.11,
+        h: 0.11,
+        rotation: 0,
+        radius: 8,
+        opacity: 88,
+        shadow: 0,
+        locked: false,
+      };
+      if (existingIdx >= 0) nextOverlays[existingIdx] = wmItem;
+      else nextOverlays.push(wmItem);
+    }
+    return {
+      ...p,
+      palette: kit.colors?.length >= 5 ? [...kit.colors.slice(0, 5)] : p.palette,
+      captionTitle: kit.name || p.captionTitle,
+      captionFont: kit.font || p.captionFont,
+      slotMeta: nextMeta,
+      overlays: nextOverlays,
+    };
+  }, []);
+
+  const handleApplyBrandKit = useCallback((kit, applyAllPages, includeLogo) => {
+    if (!kit) return;
+    if (applyAllPages) {
+      setPages((prev) => prev.map((p) => applyKitToPage(p, kit, includeLogo)));
+      showToast(`Applied "${kit.name}" to all ${pages.length} pages`);
+    } else {
+      updateActivePage((p) => applyKitToPage(p, kit, includeLogo));
+      showToast(`Applied "${kit.name}" to Page ${activePageIndex + 1}`);
+    }
+  }, [activePageIndex, applyKitToPage, pages.length, showToast, updateActivePage]);
+
+  const handleExportSelectedPages = useCallback(async (chosenPages, format, scale) => {
+    if (!chosenPages?.length) return;
+    setExportBatchOpen(false);
+    if (format === 'pdf') {
+      await exportPagesToPDF(chosenPages, `${projectTitle}-selected-${chosenPages.length}p`);
+      return;
+    }
+    const mime = format === 'jpeg' ? 'image/jpeg' : format === 'webp' ? 'image/webp' : 'image/png';
+    const ext = format === 'jpeg' ? 'jpg' : format;
+    const base = sanitizeFilename(projectTitle);
+    showToast(`Exporting ${chosenPages.length} ${ext.toUpperCase()} file(s)…`, 4000);
+    for (let i = 0; i < chosenPages.length; i++) {
+      const pg = chosenPages[i];
+      const off = document.createElement('canvas');
+      Renderer.render(off, { ...pg, showGuides: false, selectedOverlayId: null, selectedElementId: null }, getResolvedImages(pg, assets), { scale, isExport: true });
+      const r = getRatioSpec(pg);
+      const fname = `${base}-${sanitizeFilename(pg.name || `page-${i + 1}`)}-${r.width * scale}x${r.height * scale}.${ext}`;
+      await new Promise((resolve) => {
+        off.toBlob((blob) => {
+          if (blob) triggerDownload(blob, fname);
+          setTimeout(resolve, 220);
+        }, mime, format === 'png' ? undefined : 0.94);
+      });
+    }
+    showToast(`Exported ${chosenPages.length} selected ${ext.toUpperCase()} file(s)`);
+  }, [assets, exportPagesToPDF, projectTitle, showToast]);
+
   const handleSaveProject = useCallback(() => {
     const blob = new Blob([JSON.stringify({
       app: 'STAGE', version: 4, exportedAt: new Date().toISOString(),
-      projectTitle, appTheme, activePageIndex, pages, userAssets: assets.filter((a) => !a.isSample),
+      projectTitle, appTheme, activePageIndex, pages, brandKits, userAssets: assets.filter((a) => !a.isSample),
     }, null, 2)], { type: 'application/json' });
     triggerDownload(blob, `${sanitizeFilename(projectTitle)}.stage.json`);
     showToast('Saved .stage.json project');
-  }, [activePageIndex, appTheme, assets, pages, projectTitle, showToast]);
+  }, [activePageIndex, appTheme, assets, brandKits, pages, projectTitle, showToast]);
 
   const handleOpenProject = useCallback((file) => {
     const reader = new FileReader();
@@ -768,6 +869,9 @@ export default function App() {
             data.userAssets.forEach((a) => { if (a?.id && !merged.some((x) => x.id === a.id)) merged.unshift(a); });
             return merged;
           });
+        }
+        if (Array.isArray(data.brandKits) && data.brandKits.length) {
+          setBrandKits(data.brandKits);
         }
         setPages(data.pages.map((p) => createPageSnapshot(p)));
         setActivePageIndex(Math.max(0, Math.min(data.pages.length - 1, data.activePageIndex || 0)));
@@ -790,6 +894,7 @@ export default function App() {
       if (e.key === 'Escape') {
         setPopoverOpen(false);
         setPackOpen(false);
+        setExportBatchOpen(false);
         return;
       }
       if ((e.metaKey || e.ctrlKey) && !inInput && e.key.toLowerCase() === 'z') {
@@ -890,7 +995,7 @@ export default function App() {
           const tpl = Templates.getById(activePage.templateId);
           updateActivePage((p) => ({
             ...p,
-            scale: tpl.defaultScale, angle: tpl.defaultAngle, shadow: 68, shadowStyle: 'ambient', shadowColor: '#0a0908',
+            scale: tpl.defaultScale, angle: tpl.defaultAngle, shadow: 68, shadowStyle: 'ambient', shadowColor: '#0a0908', shadowAngle: 135,
             radius: 16, grain: 12, vignette: 18, gobo: 'none', bgPattern: 'none', gradientType: 'linear', gradientAngle: 135,
             showGuides: false, borderWidth: 0, slotMedia: { ...p.slotMedia, [p.activeSlot]: DEFAULT_SLOT_MEDIA() },
           }));
@@ -903,6 +1008,7 @@ export default function App() {
         }}
         onCopy={handleCopy}
         onExportPDF={() => exportPagesToPDF(pages, projectTitle)}
+        onOpenBatchExport={() => setExportBatchOpen(true)}
         onOpenPack={(mode) => { setPackMode(mode); setPackOpen(true); }}
         onExportRender={exportRender}
         onSaveProject={handleSaveProject}
@@ -1011,6 +1117,15 @@ export default function App() {
         <RightInspector
           activePage={activePage}
           assets={assets}
+          brandKits={brandKits}
+          onSaveBrandKit={handleSaveBrandKit}
+          onUpdateBrandKit={handleUpdateBrandKit}
+          onDeleteBrandKit={handleDeleteBrandKit}
+          onApplyBrandKit={handleApplyBrandKit}
+          onCustomSize={(w, h) => {
+            patchActivePage({ ratio: 'custom', customWidth: w, customHeight: h });
+            showToast(`Custom size set to ${w} × ${h}px`);
+          }}
           onPatchPage={patchActivePage}
           onApplyPreset={(pr) => {
             patchActivePage({
@@ -1054,6 +1169,15 @@ export default function App() {
       </main>
 
       {toast && <div className="toast" id="toast" role="status" aria-live="polite">{toast}</div>}
+
+      <ExportModal
+        open={exportBatchOpen}
+        pages={pages}
+        activePageIndex={activePageIndex}
+        assets={assets}
+        onClose={() => setExportBatchOpen(false)}
+        onExportSelected={handleExportSelectedPages}
+      />
 
       <PackModal
         open={packOpen}

@@ -38,6 +38,7 @@ export default function Topbar({
   onCustomSize,
   onCopy,
   onExportPDF,
+  onOpenBatchExport,
   onOpenPack,
   onExportRender,
   onSaveProject,
@@ -281,6 +282,9 @@ export default function Topbar({
             <div className="menu-label">Multi-Page &amp; Packs</div>
             <button type="button" className="menu-item" role="menuitem" onClick={() => { setExportMenuOpen(false); onExportPDF(); }}>
               Export All Pages as PDF
+            </button>
+            <button type="button" className="menu-item" id="open-batch-export-btn" role="menuitem" onClick={() => { setExportMenuOpen(false); onOpenBatchExport(); }}>
+              Export Selected Pages…
             </button>
             <button type="button" className="menu-item" role="menuitem" onClick={() => { setExportMenuOpen(false); onOpenPack('campaign'); }}>
               All-Sizes Campaign Pack…

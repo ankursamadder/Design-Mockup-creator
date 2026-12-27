@@ -2476,3 +2476,152 @@ input:focus-visible,
   font-size: 10px;
   min-width: 0;
 }
+
+/* Batch 3: Brand Kits, Page Size & Selected-Pages Batch Export Modal */
+.inspector-size-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.inspector-size-row .mini-num {
+  width: 0;
+  flex: 1;
+  min-width: 0;
+}
+
+.brand-kit-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-bottom: 8px;
+}
+
+.brand-kit-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 7px;
+  border-radius: 99px;
+  border: 1px solid var(--border);
+  background: var(--bg-input);
+  color: var(--ink-secondary);
+  font-size: 10.5px;
+  cursor: pointer;
+}
+
+.brand-kit-pill.active {
+  border-color: var(--warm);
+  background: var(--bg-elevated);
+  color: var(--ink);
+}
+
+.brand-kit-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+}
+
+.brand-kit-colors {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 5px;
+}
+
+.brand-kit-color-input {
+  width: 100%;
+  height: 24px;
+  padding: 1px;
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+  background: var(--bg-input);
+  cursor: pointer;
+}
+
+.brand-kit-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 5px;
+  margin-top: 8px;
+}
+
+.export-batch-card {
+  width: min(820px, 100%);
+  max-height: 88vh;
+  display: flex;
+  flex-direction: column;
+}
+
+.batch-controls-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 12px 20px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-input);
+}
+
+.batch-select-pills {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.batch-format-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.batch-pages-grid {
+  grid-template-columns: repeat(3, 1fr);
+  overflow-y: auto;
+  max-height: 52vh;
+}
+
+.batch-page-card {
+  position: relative;
+  text-align: left;
+  padding: 0;
+  cursor: pointer;
+  transition: border-color var(--transition), transform var(--transition), opacity var(--transition);
+  opacity: 0.56;
+}
+
+.batch-page-card:hover {
+  opacity: 0.85;
+  border-color: var(--border-strong);
+}
+
+.batch-page-card.selected {
+  opacity: 1;
+  border-color: var(--warm);
+  box-shadow: 0 0 0 1px var(--warm);
+}
+
+.batch-check {
+  position: absolute;
+  top: 7px;
+  right: 7px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: 1.5px solid rgba(255, 255, 255, 0.72);
+  background: rgba(16, 16, 18, 0.65);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 2;
+}
+
+.batch-check.active {
+  background: var(--warm);
+  border-color: var(--warm);
+}
+
