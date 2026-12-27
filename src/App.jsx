@@ -37,6 +37,8 @@ import {
   originalBlobStore,
   paletteCache,
   processUploadedFile,
+  pruneUnusedAssets,
+  releaseAssetResources,
   setCustomBackdropImg,
 } from './state/imageStore.js';
 import Topbar from './components/Topbar.jsx';
@@ -221,9 +223,9 @@ export default function App() {
     return () => { mounted = false; };
   }, [showToast]);
 
-  // Push history & metadata-only autosave whenever pages/activePageIndex/projectTitle change
+  // Push history & metadata-only autosave only after input settles
   useEffect(() => {
-    if (isRestoringRef.current) return;
+    if (isRestoringRef.current || isDraft) return;
     clearTimeout(historyTimerRef.current);
     historyTimerRef.current = setTimeout(() => {
       const snap = JSON.stringify({ pages, activePageIndex, projectTitle });
@@ -235,7 +237,7 @@ export default function App() {
         setUndoCount(stack.length);
         setRedoCount(0);
       }
-    }, 280);
+    }, 320);
 
     clearTimeout(autosaveTimerRef.current);
     autosaveTimerRef.current = setTimeout(() => {
@@ -256,8 +258,8 @@ export default function App() {
         setAutosaveStatus(label);
         showToast(label === 'Quota full' ? 'Storage quota exceeded — autosave paused' : 'Autosave failed', 4000);
       }
-    }, 550);
-  }, [pages, activePageIndex, projectTitle, appTheme, assets, showToast]);
+    }, 650);
+  }, [pages, activePageIndex, projectTitle, appTheme, assets, isDraft, showToast]);
 
   // Keep theme attribute synced
   useEffect(() => {
@@ -405,8 +407,6 @@ export default function App() {
   }, [assets, updateActivePage, userCaptionEdited]);
 
   const handleRemoveAsset = useCallback((assetId) => {
-    analysisCache.delete(assetId);
-    paletteCache.delete(assetId);
     deleteAssetRecord(assetId).catch((err) => {
       console.warn('Could not delete asset from IndexedDB:', err);
     });
@@ -416,8 +416,12 @@ export default function App() {
       setPages((pgs) => pgs.map((p) => {
         const nextSlots = { ...p.slots };
         ALL_SLOT_KEYS.forEach((k) => { if (nextSlots[k] === assetId) nextSlots[k] = fallback; });
-        return { ...p, slots: nextSlots };
+        const nextEls = (p.elements || []).map((e) => (e.assetId === assetId ? { ...e, assetId: fallback } : e));
+        const nextOvs = (p.overlays || []).map((o) => (o.assetId === assetId ? { ...o, assetId: fallback } : o));
+        return { ...p, slots: nextSlots, elements: nextEls, overlays: nextOvs };
       }));
+      // Defer releasing blob URLs until after React commits fallback swaps
+      setTimeout(() => releaseAssetResources(assetId), 0);
       return next;
     });
   }, []);
@@ -1082,6 +1086,7 @@ export default function App() {
       }
 
       const keepIds = new Set(imported.map((a) => a.id));
+      const pruneKeepIds = new Set([...keepIds, ...Samples.designs.map((s) => s.id)]);
       clearUnusedAssetRecords(keepIds).catch(() => {});
 
       setAssets([...imported, ...Samples.designs]);
@@ -1092,6 +1097,7 @@ export default function App() {
       setActivePageIndex(Math.max(0, Math.min(data.pages.length - 1, data.activePageIndex || 0)));
       if (data.projectTitle) setProjectTitle(data.projectTitle);
       if (data.appTheme) setAppTheme(data.appTheme);
+      setTimeout(() => pruneUnusedAssets(pruneKeepIds), 0);
       setRenderTick((t) => t + 1);
       showToast(failed.length
         ? `Opened project (${failed.length} asset(s) failed to load)`

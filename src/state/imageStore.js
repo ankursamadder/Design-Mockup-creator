@@ -2,6 +2,7 @@ import { Analyzer, Palette } from '../engine/index.js';
 import { ALL_SLOT_KEYS } from './studioTypes.js';
 
 export const imageCache = new Map();
+export const thumbImageCache = new Map();
 export const analysisCache = new Map();
 export const paletteCache = new Map();
 export const originalBlobStore = new Map();
@@ -25,10 +26,10 @@ export function setCustomBackdropImg(img, objectUrl = null) {
   customBackdropUrl = objectUrl;
 }
 
-export async function loadImage(src) {
+export async function loadImage(src, cacheKey = src) {
   if (!src) return null;
-  if (imageCache.has(src)) {
-    const existing = imageCache.get(src);
+  if (imageCache.has(cacheKey)) {
+    const existing = imageCache.get(cacheKey);
     if (existing.complete && existing.naturalWidth > 0) return existing;
   }
   const img = new Image();
@@ -43,18 +44,18 @@ export async function loadImage(src) {
         img.onerror = reject;
       });
     }
-    imageCache.set(src, img);
+    imageCache.set(cacheKey, img);
     return img;
   } catch {
     // Fallback for SVGs or images where decode() rejects before load completes
     return new Promise((resolve) => {
       if (img.complete && img.naturalWidth > 0) {
-        imageCache.set(src, img);
+        imageCache.set(cacheKey, img);
         resolve(img);
         return;
       }
       img.onload = () => {
-        imageCache.set(src, img);
+        imageCache.set(cacheKey, img);
         resolve(img);
       };
       img.onerror = () => resolve(null);
@@ -146,7 +147,8 @@ export async function processUploadedFile(file, existingId = null) {
     thumbBlobStore.set(id, svgBlob);
     previewBlobStore.set(id, svgBlob);
     assetUrlStore.set(id, { thumbUrl: url, previewUrl: url, isSvg: true });
-    imageCache.set(url, img);
+    imageCache.set(id, img);
+    thumbImageCache.set(id, img);
 
     const asset = {
       id,
@@ -245,12 +247,14 @@ export async function processUploadedFile(file, existingId = null) {
   await yieldToMain();
 
   const thumbUrl = URL.createObjectURL(thumbBlob);
-  const previewUrl = previewBlob === file ? URL.createObjectURL(previewBlob) : URL.createObjectURL(previewBlob);
+  const previewUrl = URL.createObjectURL(previewBlob);
 
   // Decode lightweight preview copy asynchronously for live canvas rendering
-  const previewImg = await loadImage(previewUrl);
+  const previewImg = await loadImage(previewUrl, id);
   // Decode tiny thumbnail copy for fast one-time analysis & palette extraction
   const thumbImg = await loadImage(thumbUrl);
+  if (thumbImg) thumbImageCache.set(id, thumbImg);
+  imageCache.delete(thumbUrl);
 
   originalBlobStore.set(id, file);
   thumbBlobStore.set(id, thumbBlob);
@@ -293,14 +297,12 @@ export function getResolvedImages(pageState, assets) {
   const slotLabels = {};
   ALL_SLOT_KEYS.forEach((slotId) => {
     const asset = getAssetById(assets, pageState.slots[slotId]);
-    const key = asset ? (asset.previewSrc || asset.src) : null;
-    slots[slotId] = key ? imageCache.get(key) || null : null;
+    slots[slotId] = getAssetPreviewImage(asset);
     slotLabels[slotId] = asset?.suggestedTitle || asset?.name || '';
   });
   const byAssetId = {};
   assets.forEach((a) => {
-    const key = a.previewSrc || a.src;
-    const img = imageCache.get(key);
+    const img = getAssetPreviewImage(a);
     if (img) byAssetId[a.id] = img;
   });
   return { slots, slotLabels, byAssetId, backdrops: backdropImages, customBackdrop: customBackdropImg };
@@ -377,7 +379,7 @@ export async function getResolvedImagesForExport(pageState, assets) {
 export function getAnalysisForAsset(asset) {
   if (!asset) return null;
   if (analysisCache.has(asset.id)) return analysisCache.get(asset.id);
-  const img = imageCache.get(asset.thumbSrc || asset.src);
+  const img = getAssetThumbImage(asset);
   if (!img || !img.complete) return null;
   const result = Analyzer.analyze(img, asset);
   if (result) analysisCache.set(asset.id, result);
@@ -387,11 +389,56 @@ export function getAnalysisForAsset(asset) {
 export function getPaletteForAsset(asset) {
   if (!asset) return null;
   if (paletteCache.has(asset.id)) return paletteCache.get(asset.id);
-  const img = imageCache.get(asset.thumbSrc || asset.src);
+  const img = getAssetThumbImage(asset);
   if (!img || !img.complete) return null;
   const extracted = Palette.extract(img, 5);
   paletteCache.set(asset.id, extracted);
   return extracted;
+}
+
+export function getAssetPreviewImage(asset) {
+  if (!asset) return null;
+  return imageCache.get(asset.id) || imageCache.get(asset.previewSrc || asset.src) || null;
+}
+
+export function getAssetThumbImage(asset) {
+  if (!asset) return null;
+  return thumbImageCache.get(asset.id) || imageCache.get(asset.thumbSrc || asset.id) || imageCache.get(asset.src) || null;
+}
+
+export function releaseAssetResources(assetId) {
+  if (!assetId) return;
+  const urls = assetUrlStore.get(assetId);
+  if (urls) {
+    if (urls.thumbUrl && urls.thumbUrl.startsWith('blob:')) {
+      try { URL.revokeObjectURL(urls.thumbUrl); } catch {}
+      imageCache.delete(urls.thumbUrl);
+    }
+    if (urls.previewUrl && urls.previewUrl !== urls.thumbUrl && urls.previewUrl.startsWith('blob:')) {
+      try { URL.revokeObjectURL(urls.previewUrl); } catch {}
+      imageCache.delete(urls.previewUrl);
+    }
+  }
+  assetUrlStore.delete(assetId);
+  imageCache.delete(assetId);
+  thumbImageCache.delete(assetId);
+  analysisCache.delete(assetId);
+  paletteCache.delete(assetId);
+  originalBlobStore.delete(assetId);
+  thumbBlobStore.delete(assetId);
+  previewBlobStore.delete(assetId);
+}
+
+export function pruneUnusedAssets(keepIdsSet) {
+  const knownIds = new Set([
+    ...assetUrlStore.keys(),
+    ...originalBlobStore.keys(),
+    ...analysisCache.keys(),
+    ...paletteCache.keys(),
+  ]);
+  knownIds.forEach((id) => {
+    if (!keepIdsSet.has(id)) releaseAssetResources(id);
+  });
 }
 
 export function buildAssetRecordForDb(asset) {
@@ -430,8 +477,12 @@ export async function hydrateStoredAsset(record) {
   previewBlobStore.set(record.id, previewBlob);
   assetUrlStore.set(record.id, { thumbUrl, previewUrl, isSvg: Boolean(record.isSvg) });
 
-  await loadImage(previewUrl);
-  if (thumbUrl !== previewUrl) await loadImage(thumbUrl);
+  const prevImg = await loadImage(previewUrl, record.id);
+  const tImg = thumbUrl !== previewUrl ? await loadImage(thumbUrl) : prevImg;
+  if (tImg) thumbImageCache.set(record.id, tImg);
+  // Remove transient URL keys from imageCache so only asset.id retains the bitmap
+  imageCache.delete(previewUrl);
+  imageCache.delete(thumbUrl);
 
   const asset = {
     id: record.id,

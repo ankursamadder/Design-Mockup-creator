@@ -48,12 +48,32 @@ function computeDisplaySize(pageState, viewportRect) {
   return { w: Math.floor(w), h: Math.floor(h), ratio };
 }
 
-function PageCard({
+function getPageAssetSig(page, assets) {
+  const byId = new Set();
+  for (let i = 0; i < assets.length; i++) byId.add(assets[i].id);
+  const refs = [];
+  if (page.slots) {
+    Object.values(page.slots).forEach((id) => {
+      if (id) refs.push(`${id}:${byId.has(id) ? 1 : 0}`);
+    });
+  }
+  (page.elements || []).forEach((el) => {
+    if (el.assetId) refs.push(`e:${el.assetId}:${byId.has(el.assetId) ? 1 : 0}`);
+  });
+  (page.overlays || []).forEach((ov) => {
+    if (ov.assetId) refs.push(`o:${ov.assetId}:${byId.has(ov.assetId) ? 1 : 0}`);
+  });
+  return refs.join('|');
+}
+
+const PageCard = React.memo(function PageCard({
   page,
   index,
   total,
   isActive,
   isDraft,
+  isVisible,
+  assetSig,
   renderTick,
   assets,
   viewportRect,
@@ -74,6 +94,7 @@ function PageCard({
   registerRef,
 }) {
   const canvasRef = useRef(null);
+  const rafRef = useRef(0);
   const [dropOver, setDropOver] = useState(false);
   const [snapGuides, setSnapGuides] = useState(null);
   const dragRef = useRef(null);
@@ -82,25 +103,37 @@ function PageCard({
   const { w, h, ratio } = computeDisplaySize(page, viewportRect);
 
   useEffect(() => {
+    // Lazy-render: skip off-screen non-active pages until scrolled near viewport
+    if (!isVisible && !isActive) return;
     const canvas = canvasRef.current;
     if (!canvas) return;
-    const maxDim = Math.max(ratio.width, ratio.height);
-    const dispMax = Math.max(w, h);
-    const dpr = Math.min(1.5, window.devicePixelRatio || 1);
-    const targetMax = isDraft
-      ? Math.min(780, Math.max(580, Math.round(dispMax)))
-      : Math.min(1120, Math.max(780, Math.round(dispMax * dpr)));
-    const scale = Math.min(1, targetMax / maxDim);
-    Renderer.render(canvas, page, getResolvedImages(page, assets), {
-      scale,
-      isExport: false,
-      isDraft,
-      recordHits: true,
-      hoveredSlot,
-      selectedSlot,
-      snapGuides,
+    if (rafRef.current) cancelAnimationFrame(rafRef.current);
+    rafRef.current = requestAnimationFrame(() => {
+      rafRef.current = 0;
+      const maxDim = Math.max(ratio.width, ratio.height);
+      const dispMax = Math.max(w, h);
+      const dpr = Math.min(1.5, window.devicePixelRatio || 1);
+      const targetMax = isDraft
+        ? Math.min(780, Math.max(580, Math.round(dispMax)))
+        : Math.min(1120, Math.max(780, Math.round(dispMax * dpr)));
+      const scale = Math.min(1, targetMax / maxDim);
+      Renderer.render(canvas, page, getResolvedImages(page, assets), {
+        scale,
+        isExport: false,
+        isDraft,
+        recordHits: true,
+        hoveredSlot,
+        selectedSlot,
+        snapGuides,
+      });
     });
-  }, [page, assets, w, h, ratio.width, ratio.height, isDraft, hoveredSlot, selectedSlot, snapGuides, renderTick]);
+    return () => {
+      if (rafRef.current) {
+        cancelAnimationFrame(rafRef.current);
+        rafRef.current = 0;
+      }
+    };
+  }, [page, assetSig, isVisible, isActive, w, h, ratio.width, ratio.height, isDraft, hoveredSlot, selectedSlot, snapGuides, renderTick]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const norm = (e) => {
     const rect = canvasRef.current.getBoundingClientRect();
@@ -295,7 +328,20 @@ function PageCard({
       </div>
     </article>
   );
-}
+}, (prev, next) => (
+  prev.page === next.page
+  && prev.index === next.index
+  && prev.total === next.total
+  && prev.isActive === next.isActive
+  && prev.isDraft === next.isDraft
+  && prev.isVisible === next.isVisible
+  && prev.assetSig === next.assetSig
+  && prev.renderTick === next.renderTick
+  && prev.hoveredSlot === next.hoveredSlot
+  && prev.selectedSlot === next.selectedSlot
+  && prev.viewportRect.width === next.viewportRect.width
+  && prev.viewportRect.height === next.viewportRect.height
+));
 
 export default function StageViewport({
   pages,
@@ -344,6 +390,32 @@ export default function StageViewport({
   const [viewportRect, setViewportRect] = useState({ width: 760, height: 620 });
   const [hoverInfo, setHoverInfo] = useState(null);
   const [tipPos, setTipPos] = useState({ left: 0, top: 0 });
+  const [visibleIds, setVisibleIds] = useState(() => new Set());
+  const pageIdsKey = pages.map((p) => p.id).join(',');
+
+  useEffect(() => {
+    const root = viewportRef.current;
+    if (!root || typeof IntersectionObserver === 'undefined') {
+      setVisibleIds(new Set(pages.map((p) => p.id)));
+      return;
+    }
+    const io = new IntersectionObserver((entries) => {
+      setVisibleIds((prev) => {
+        let changed = false;
+        const next = new Set(prev);
+        for (const entry of entries) {
+          const id = entry.target.getAttribute('data-page-id');
+          if (!id) continue;
+          if (entry.isIntersecting && !next.has(id)) { next.add(id); changed = true; }
+          else if (!entry.isIntersecting && next.has(id)) { next.delete(id); changed = true; }
+        }
+        return changed ? next : prev;
+      });
+    }, { root, rootMargin: '320px 0px', threshold: 0.01 });
+
+    cardRefs.current.forEach((node) => io.observe(node));
+    return () => io.disconnect();
+  }, [pageIdsKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     const update = () => {
@@ -427,6 +499,8 @@ export default function StageViewport({
               total={pages.length}
               isActive={idx === activePageIndex}
               isDraft={idx === activePageIndex ? isDraft : false}
+              isVisible={visibleIds.has(p.id) || idx === 0}
+              assetSig={getPageAssetSig(p, assets)}
               renderTick={renderTick}
               assets={assets}
               viewportRect={viewportRect}

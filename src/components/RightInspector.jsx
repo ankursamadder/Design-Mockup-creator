@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Palette, Templates } from '../engine/index.js';
 import { DEFAULT_SLOT_MEDIA, getRatioSpec, getSlotLabel, isIGSceneOrCell, supportsDeviceStyle } from '../state/studioTypes.js';
 
@@ -335,6 +335,11 @@ export default function RightInspector({
   }, [brandKits, selectedKitId]);
 
   const activeKit = brandKits.find((k) => k.id === selectedKitId) || brandKits[0] || null;
+  const paletteKey = (activePage.palette || []).join(',');
+  const smartBackdropSchemes = useMemo(
+    () => Palette.getSmartBackdropSchemes(activePage.palette),
+    [paletteKey] // eslint-disable-line react-hooks/exhaustive-deps
+  );
   const tpl = Templates.getById(activePage.templateId);
   const isBoard = Boolean(tpl.isBoard);
   const selEl = isBoard ? (activePage.elements || []).find((e) => e.id === activePage.selectedElementId) : null;
@@ -965,7 +970,7 @@ export default function RightInspector({
                 <span className="mono-hint">Auto-tuned</span>
               </div>
               <div className="smart-bg-grid" id="smart-bg-grid" role="radiogroup" aria-label="Asset-matched backgrounds">
-                {Palette.getSmartBackdropSchemes(activePage.palette).map((s) => (
+                {smartBackdropSchemes.map((s) => (
                   <button
                     key={s.id}
                     type="button"

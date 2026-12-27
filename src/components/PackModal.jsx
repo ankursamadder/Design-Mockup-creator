@@ -1,7 +1,7 @@
 import React, { useEffect, useRef } from 'react';
 import { Renderer, Templates } from '../engine/index.js';
 import { ALL_SLOT_KEYS, getRatioSpec } from '../state/studioTypes.js';
-import { getAssetById, getResolvedImages, imageCache } from '../state/imageStore.js';
+import { getAssetById, getAssetPreviewImage, getResolvedImages } from '../state/imageStore.js';
 
 function SlidePreview({ slide, assets, packMode }) {
   const canvasRef = useRef(null);
@@ -14,7 +14,7 @@ function SlidePreview({ slide, assets, packMode }) {
     const slideSlots = {};
     ALL_SLOT_KEYS.forEach((sid) => {
       const asset = getAssetById(assets, slide.overrides.slots[sid]);
-      slideSlots[sid] = asset ? imageCache.get(asset.previewSrc || asset.src) || null : null;
+      slideSlots[sid] = getAssetPreviewImage(asset);
     });
     Renderer.render(
       canvasRef.current,
