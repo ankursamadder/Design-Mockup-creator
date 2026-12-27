@@ -393,3 +393,82 @@ export function getPaletteForAsset(asset) {
   paletteCache.set(asset.id, extracted);
   return extracted;
 }
+
+export function buildAssetRecordForDb(asset) {
+  const originalBlob = originalBlobStore.get(asset.id);
+  if (!originalBlob) return null;
+  return {
+    id: asset.id,
+    name: asset.name,
+    subtitle: asset.subtitle,
+    isSample: false,
+    isSvg: Boolean(asset.isSvg),
+    mimeType: asset.mimeType || originalBlob.type || 'image/png',
+    origWidth: asset.origWidth || 0,
+    origHeight: asset.origHeight || 0,
+    fileSize: asset.fileSize || originalBlob.size || 0,
+    suggestedTitle: asset.suggestedTitle || asset.name,
+    suggestedSubtitle: asset.suggestedSubtitle || 'Brand & Design Showcase',
+    originalBlob,
+    thumbBlob: thumbBlobStore.get(asset.id) || originalBlob,
+    previewBlob: previewBlobStore.get(asset.id) || originalBlob,
+    analysis: analysisCache.get(asset.id) || null,
+    palette: paletteCache.get(asset.id) || null,
+  };
+}
+
+export async function hydrateStoredAsset(record) {
+  if (!record?.id || !record.originalBlob) return null;
+  const origBlob = record.originalBlob;
+  const thumbBlob = record.thumbBlob || origBlob;
+  const previewBlob = record.previewBlob || origBlob;
+  const thumbUrl = URL.createObjectURL(thumbBlob);
+  const previewUrl = previewBlob === thumbBlob ? thumbUrl : URL.createObjectURL(previewBlob);
+
+  originalBlobStore.set(record.id, origBlob);
+  thumbBlobStore.set(record.id, thumbBlob);
+  previewBlobStore.set(record.id, previewBlob);
+  assetUrlStore.set(record.id, { thumbUrl, previewUrl, isSvg: Boolean(record.isSvg) });
+
+  await loadImage(previewUrl);
+  if (thumbUrl !== previewUrl) await loadImage(thumbUrl);
+
+  const asset = {
+    id: record.id,
+    name: record.name || 'Design',
+    subtitle: record.subtitle || 'Uploaded Design',
+    src: previewUrl,
+    thumbSrc: thumbUrl,
+    previewSrc: previewUrl,
+    isSample: false,
+    isSvg: Boolean(record.isSvg),
+    mimeType: record.mimeType || origBlob.type || 'image/png',
+    origWidth: record.origWidth || 0,
+    origHeight: record.origHeight || 0,
+    fileSize: record.fileSize || origBlob.size || 0,
+    suggestedTitle: record.suggestedTitle || record.name || 'Design',
+    suggestedSubtitle: record.suggestedSubtitle || 'Brand & Design Showcase',
+  };
+
+  if (record.analysis) analysisCache.set(record.id, record.analysis);
+  if (record.palette) paletteCache.set(record.id, record.palette);
+  return asset;
+}
+
+export async function dataUrlToBlob(dataUrl) {
+  if (typeof dataUrl !== 'string' || !dataUrl.startsWith('data:')) {
+    throw new Error('Not a valid data URL');
+  }
+  const res = await fetch(dataUrl);
+  if (!res.ok) throw new Error('Failed to decode legacy data URL');
+  return res.blob();
+}
+
+export function blobToDataUrl(blob) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(reader.error || new Error('Failed to encode blob'));
+    reader.readAsDataURL(blob);
+  });
+}

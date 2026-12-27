@@ -14,15 +14,27 @@ import {
 import { createOverlayItem } from './state/snapHelper.js';
 import { createBrandKitFromPage, loadBrandKits, saveBrandKits } from './state/brandKits.js';
 import {
+  clearUnusedAssetRecords,
+  deleteAssetRecord,
+  getAllAssetRecords,
+  isStorageQuotaError,
+  saveAssetRecord,
+} from './state/assetDb.js';
+import {
   analysisCache,
   backdropImages,
+  blobToDataUrl,
+  buildAssetRecordForDb,
+  dataUrlToBlob,
   getAnalysisForAsset,
   getAssetById,
   getPaletteForAsset,
   getResolvedImages,
   getResolvedImagesForExport,
+  hydrateStoredAsset,
   imageCache,
   loadImage,
+  originalBlobStore,
   paletteCache,
   processUploadedFile,
   setCustomBackdropImg,
@@ -60,6 +72,8 @@ export default function App() {
   const undoStackRef = useRef([]);
   const redoStackRef = useRef([]);
   const isRestoringRef = useRef(false);
+  const storageErrorRef = useRef(null);
+  const migrationBlockedRef = useRef(false);
   const historyTimerRef = useRef(null);
   const autosaveTimerRef = useRef(null);
   const draftTimerRef = useRef(null);
@@ -81,37 +95,115 @@ export default function App() {
     draftTimerRef.current = setTimeout(() => setIsDraft(false), 150);
   }, []);
 
-  // Load samples, backdrops, fonts & autosave on mount
+  // Load samples, backdrops, fonts, IndexedDB assets & migrate legacy autosave safely
   useEffect(() => {
     let mounted = true;
-    try {
-      const raw = localStorage.getItem(AUTOSAVE_KEY);
-      if (raw) {
-        const data = JSON.parse(raw);
-        if (data?.pages?.length) {
-          if (Array.isArray(data.userAssets) && data.userAssets.length) {
-            setAssets((prev) => {
-              const merged = [...prev];
-              data.userAssets.forEach((a) => {
-                if (a?.id && a?.src && !merged.some((x) => x.id === a.id)) merged.unshift(a);
-              });
-              return merged;
-            });
+    const init = async () => {
+      // 1. Restore page metadata from localStorage
+      let parsedAutosave = null;
+      try {
+        const raw = localStorage.getItem(AUTOSAVE_KEY);
+        if (raw) parsedAutosave = JSON.parse(raw);
+      } catch {
+        setAutosaveStatus('Load error');
+      }
+
+      if (parsedAutosave?.pages?.length && mounted) {
+        setPages(parsedAutosave.pages.map((p) => createPageSnapshot(p)));
+        setActivePageIndex(Math.max(0, Math.min(parsedAutosave.pages.length - 1, parsedAutosave.activePageIndex || 0)));
+        if (parsedAutosave.projectTitle) setProjectTitle(parsedAutosave.projectTitle);
+        if (parsedAutosave.appTheme === 'light' || parsedAutosave.appTheme === 'dark') {
+          setAppTheme(parsedAutosave.appTheme);
+          document.documentElement.setAttribute('data-theme', parsedAutosave.appTheme);
+        }
+      }
+
+      // 2. Load ALL persisted asset Blobs from IndexedDB (no 6-asset / 350KB cap)
+      const hydrated = [];
+      try {
+        const records = await getAllAssetRecords();
+        for (const rec of records) {
+          if (!mounted) return;
+          try {
+            const a = await hydrateStoredAsset(rec);
+            if (a) hydrated.push(a);
+          } catch (err) {
+            console.warn('Could not hydrate stored asset', rec?.id, err);
           }
-          setPages(data.pages.map((p) => createPageSnapshot(p)));
-          setActivePageIndex(Math.max(0, Math.min(data.pages.length - 1, data.activePageIndex || 0)));
-          if (data.projectTitle) setProjectTitle(data.projectTitle);
-          if (data.appTheme === 'light' || data.appTheme === 'dark') {
-            setAppTheme(data.appTheme);
-            document.documentElement.setAttribute('data-theme', data.appTheme);
+          await new Promise((r) => setTimeout(r, 0));
+        }
+      } catch (err) {
+        storageErrorRef.current = isStorageQuotaError(err) ? 'Quota full' : 'DB error';
+        if (mounted) setAutosaveStatus(storageErrorRef.current);
+        console.warn('IndexedDB unavailable on startup:', err);
+      }
+
+      // 3. Migrate legacy v4 base64 userAssets without deleting old localStorage data until ALL succeed
+      const legacyAssets = Array.isArray(parsedAutosave?.userAssets)
+        ? parsedAutosave.userAssets.filter((a) => a?.id && typeof a.src === 'string' && a.src.startsWith('data:'))
+        : [];
+      if (legacyAssets.length > 0) {
+        let allMigrated = true;
+        const alreadyHave = new Set(hydrated.map((a) => a.id));
+        for (const oldA of legacyAssets) {
+          if (!mounted) return;
+          if (alreadyHave.has(oldA.id)) continue;
+          try {
+            const blob = await dataUrlToBlob(oldA.src);
+            const file = new File([blob], oldA.name || 'design', { type: blob.type || 'image/png' });
+            const { asset } = await processUploadedFile(file, oldA.id);
+            asset.name = oldA.name || asset.name;
+            asset.suggestedTitle = oldA.suggestedTitle || asset.suggestedTitle;
+            asset.suggestedSubtitle = oldA.suggestedSubtitle || asset.suggestedSubtitle;
+            const rec = buildAssetRecordForDb(asset);
+            if (!rec) throw new Error('Missing migrated blob');
+            await saveAssetRecord(rec);
+            hydrated.push(asset);
+          } catch (err) {
+            allMigrated = false;
+            migrationBlockedRef.current = true;
+            const label = isStorageQuotaError(err) ? 'Quota full' : 'Migration err';
+            storageErrorRef.current = label;
+            if (mounted) {
+              setAutosaveStatus(label);
+              showToast('Could not migrate old autosave — keeping backup intact', 4500);
+            }
+            break;
+          }
+        }
+        if (allMigrated && mounted && parsedAutosave?.pages?.length) {
+          try {
+            const userAssetIds = hydrated.map((a) => a.id);
+            localStorage.setItem(AUTOSAVE_KEY, JSON.stringify({
+              v: 5,
+              projectTitle: parsedAutosave.projectTitle || 'Brand Showcase 01',
+              appTheme: parsedAutosave.appTheme || 'dark',
+              activePageIndex: parsedAutosave.activePageIndex || 0,
+              pages: parsedAutosave.pages,
+              userAssetIds,
+            }));
+            storageErrorRef.current = null;
+            migrationBlockedRef.current = false;
+            setAutosaveStatus('Saved');
+          } catch (err) {
+            const label = isStorageQuotaError(err) ? 'Quota full' : 'Save failed';
+            storageErrorRef.current = label;
+            setAutosaveStatus(label);
           }
         }
       }
-    } catch {
-      // Ignore corrupt autosave
-    }
 
-    const loadAll = async () => {
+      if (mounted && hydrated.length > 0) {
+        setAssets((prev) => {
+          const merged = [...prev];
+          hydrated.forEach((a) => {
+            if (!merged.some((x) => x.id === a.id)) merged.unshift(a);
+          });
+          return merged;
+        });
+      }
+
+      // 4. Load sample designs & studio backdrop photos
       const sampleLoads = Samples.designs.map((a) => loadImage(a.src));
       const bgLoads = Templates.BACKDROPS.filter((b) => b.type === 'image').map(async (b) => {
         const img = await loadImage(b.src);
@@ -125,11 +217,11 @@ export default function App() {
         });
       }
     };
-    loadAll();
+    init();
     return () => { mounted = false; };
-  }, []);
+  }, [showToast]);
 
-  // Push history & autosave whenever pages/activePageIndex/projectTitle change
+  // Push history & metadata-only autosave whenever pages/activePageIndex/projectTitle change
   useEffect(() => {
     if (isRestoringRef.current) return;
     clearTimeout(historyTimerRef.current);
@@ -147,17 +239,25 @@ export default function App() {
 
     clearTimeout(autosaveTimerRef.current);
     autosaveTimerRef.current = setTimeout(() => {
+      if (migrationBlockedRef.current) return;
       try {
-        const lightAssets = assets.filter((a) => !a.isSample && !(a.src || '').startsWith('blob:') && (a.src || '').length < 350000).slice(0, 6);
+        const userAssetIds = assets.filter((a) => !a.isSample).map((a) => a.id);
         localStorage.setItem(AUTOSAVE_KEY, JSON.stringify({
-          v: 4, projectTitle, appTheme, activePageIndex, pages, userAssets: lightAssets,
+          v: 5, projectTitle, appTheme, activePageIndex, pages, userAssetIds,
         }));
-        setAutosaveStatus('Saved');
-      } catch {
-        setAutosaveStatus('Memory full');
+        if (storageErrorRef.current) {
+          setAutosaveStatus(storageErrorRef.current);
+        } else {
+          setAutosaveStatus((prev) => (prev === 'Saved' ? prev : 'Saved'));
+        }
+      } catch (err) {
+        const label = isStorageQuotaError(err) ? 'Quota full' : 'Save failed';
+        storageErrorRef.current = label;
+        setAutosaveStatus(label);
+        showToast(label === 'Quota full' ? 'Storage quota exceeded — autosave paused' : 'Autosave failed', 4000);
       }
     }, 550);
-  }, [pages, activePageIndex, projectTitle, appTheme, assets]);
+  }, [pages, activePageIndex, projectTitle, appTheme, assets, showToast]);
 
   // Keep theme attribute synced
   useEffect(() => {
@@ -307,6 +407,9 @@ export default function App() {
   const handleRemoveAsset = useCallback((assetId) => {
     analysisCache.delete(assetId);
     paletteCache.delete(assetId);
+    deleteAssetRecord(assetId).catch((err) => {
+      console.warn('Could not delete asset from IndexedDB:', err);
+    });
     setAssets((prev) => {
       const next = prev.filter((a) => a.id !== assetId);
       const fallback = next[0]?.id || 'sample-web';
@@ -331,6 +434,7 @@ export default function App() {
     const total = files.length;
     let firstAnalysis = null;
     let failedCount = 0;
+    let storageFailed = false;
     const failedNames = [];
     setUploadProgress({ done: 0, total, failed: 0 });
 
@@ -341,6 +445,22 @@ export default function App() {
         if (idx === 0 || !firstAnalysis) firstAnalysis = pa;
 
         setAssets((prev) => [asset, ...prev]);
+
+        // Persist Blobs asynchronously to IndexedDB; never claim "Saved" if write fails
+        const record = buildAssetRecordForDb(asset);
+        if (record) {
+          saveAssetRecord(record).then(() => {
+            if (!storageFailed && !migrationBlockedRef.current) {
+              storageErrorRef.current = null;
+            }
+          }).catch((err) => {
+            storageFailed = true;
+            const label = isStorageQuotaError(err) ? 'Quota full' : 'Save failed';
+            storageErrorRef.current = label;
+            setAutosaveStatus(label);
+            showToast(label === 'Quota full' ? 'Storage quota exceeded — asset not persisted' : 'Failed to save asset to storage', 4500);
+          });
+        }
 
         updateActivePage((p) => {
           const tpl = Templates.getById(p.templateId);
@@ -882,43 +1002,104 @@ export default function App() {
     showToast(`Exported ${chosenPages.length} selected ${ext.toUpperCase()} file(s)`);
   }, [assets, exportPagesToPDF, projectTitle, showToast]);
 
-  const handleSaveProject = useCallback(() => {
-    const blob = new Blob([JSON.stringify({
-      app: 'STAGE', version: 4, exportedAt: new Date().toISOString(),
-      projectTitle, appTheme, activePageIndex, pages, brandKits, userAssets: assets.filter((a) => !a.isSample),
-    }, null, 2)], { type: 'application/json' });
-    triggerDownload(blob, `${sanitizeFilename(projectTitle)}.stage.json`);
-    showToast('Saved .stage.json project');
+  const handleSaveProject = useCallback(async () => {
+    try {
+      showToast('Packing project file…', 3000);
+      const userAssets = [];
+      for (const a of assets.filter((x) => !x.isSample)) {
+        const origBlob = originalBlobStore.get(a.id);
+        if (!origBlob) continue;
+        const dataUrl = await blobToDataUrl(origBlob);
+        userAssets.push({
+          id: a.id,
+          name: a.name,
+          subtitle: a.subtitle,
+          isSample: false,
+          isSvg: Boolean(a.isSvg),
+          mimeType: a.mimeType || origBlob.type || 'image/png',
+          origWidth: a.origWidth || 0,
+          origHeight: a.origHeight || 0,
+          fileSize: a.fileSize || origBlob.size || 0,
+          suggestedTitle: a.suggestedTitle || a.name,
+          suggestedSubtitle: a.suggestedSubtitle || 'Brand & Design Showcase',
+          src: dataUrl,
+        });
+      }
+      const blob = new Blob([JSON.stringify({
+        app: 'STAGE', version: 5, exportedAt: new Date().toISOString(),
+        projectTitle, appTheme, activePageIndex, pages, brandKits, userAssets,
+      }, null, 2)], { type: 'application/json' });
+      triggerDownload(blob, `${sanitizeFilename(projectTitle)}.stage.json`);
+      showToast('Saved .stage.json project');
+    } catch (err) {
+      console.warn('Save project failed:', err);
+      showToast('Could not save project file', 3800);
+    }
   }, [activePageIndex, appTheme, assets, brandKits, pages, projectTitle, showToast]);
 
-  const handleOpenProject = useCallback((file) => {
-    const reader = new FileReader();
-    reader.onload = async (ev) => {
-      try {
-        const data = JSON.parse(String(ev.target.result));
-        if (!Array.isArray(data.pages) || !data.pages.length) return showToast('Invalid project file');
-        if (Array.isArray(data.userAssets)) {
-          await Promise.all(data.userAssets.map((a) => loadImage(a.src)));
-          setAssets((prev) => {
-            const merged = [...prev];
-            data.userAssets.forEach((a) => { if (a?.id && !merged.some((x) => x.id === a.id)) merged.unshift(a); });
-            return merged;
-          });
+  const handleOpenProject = useCallback(async (file) => {
+    try {
+      const text = await file.text();
+      const data = JSON.parse(text);
+      if (!Array.isArray(data.pages) || !data.pages.length) return showToast('Invalid project file');
+
+      const imported = [];
+      const failed = [];
+      if (Array.isArray(data.userAssets) && data.userAssets.length) {
+        setUploadProgress({ done: 0, total: data.userAssets.length, failed: 0 });
+        for (let i = 0; i < data.userAssets.length; i++) {
+          const oldA = data.userAssets[i];
+          if (!oldA?.id || !oldA?.src) continue;
+          try {
+            const blob = oldA.src.startsWith('data:')
+              ? await dataUrlToBlob(oldA.src)
+              : await (await fetch(oldA.src)).blob();
+            const f = new File([blob], oldA.name || 'design', { type: oldA.mimeType || blob.type || 'image/png' });
+            const { asset } = await processUploadedFile(f, oldA.id);
+            asset.name = oldA.name || asset.name;
+            asset.subtitle = oldA.subtitle || asset.subtitle;
+            asset.suggestedTitle = oldA.suggestedTitle || asset.suggestedTitle;
+            asset.suggestedSubtitle = oldA.suggestedSubtitle || asset.suggestedSubtitle;
+            const rec = buildAssetRecordForDb(asset);
+            if (rec) {
+              try {
+                await saveAssetRecord(rec);
+              } catch (err) {
+                const label = isStorageQuotaError(err) ? 'Quota full' : 'Save failed';
+                storageErrorRef.current = label;
+                setAutosaveStatus(label);
+              }
+            }
+            imported.push(asset);
+          } catch (err) {
+            failed.push(oldA.name || oldA.id);
+            console.warn('Could not import project asset', oldA.id, err);
+          }
+          setUploadProgress({ done: i + 1, total: data.userAssets.length, failed: failed.length });
+          await new Promise((r) => setTimeout(r, 0));
         }
-        if (Array.isArray(data.brandKits) && data.brandKits.length) {
-          setBrandKits(data.brandKits);
-        }
-        setPages(data.pages.map((p) => createPageSnapshot(p)));
-        setActivePageIndex(Math.max(0, Math.min(data.pages.length - 1, data.activePageIndex || 0)));
-        if (data.projectTitle) setProjectTitle(data.projectTitle);
-        if (data.appTheme) setAppTheme(data.appTheme);
-        setRenderTick((t) => t + 1);
-        showToast(`Opened ${data.pages.length}-page project`);
-      } catch {
-        showToast('Could not read project file');
+        setUploadProgress(null);
       }
-    };
-    reader.readAsText(file);
+
+      const keepIds = new Set(imported.map((a) => a.id));
+      clearUnusedAssetRecords(keepIds).catch(() => {});
+
+      setAssets([...imported, ...Samples.designs]);
+      if (Array.isArray(data.brandKits) && data.brandKits.length) {
+        setBrandKits(data.brandKits);
+      }
+      setPages(data.pages.map((p) => createPageSnapshot(p)));
+      setActivePageIndex(Math.max(0, Math.min(data.pages.length - 1, data.activePageIndex || 0)));
+      if (data.projectTitle) setProjectTitle(data.projectTitle);
+      if (data.appTheme) setAppTheme(data.appTheme);
+      setRenderTick((t) => t + 1);
+      showToast(failed.length
+        ? `Opened project (${failed.length} asset(s) failed to load)`
+        : `Opened ${data.pages.length}-page project`);
+    } catch {
+      setUploadProgress(null);
+      showToast('Could not read project file');
+    }
   }, [showToast]);
 
   // Global keyboard shortcuts
