@@ -1,0 +1,18 @@
+[package]
+name = "stage-mockup-studio"
+version = "4.0.0"
+description = "STAGE — Design Mockup & Portfolio Showcase Studio"
+authors = ["STAGE Studio"]
+edition = "2021"
+
+[lib]
+name = "stage_mockup_studio_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

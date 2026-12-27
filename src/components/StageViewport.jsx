@@ -1,0 +1,431 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { Renderer, Templates } from '../engine/index.js';
+import { getRatioSpec, getSlotLabel } from '../state/studioTypes.js';
+import { getResolvedImages } from '../state/imageStore.js';
+import BlockPopover from './BlockPopover.jsx';
+
+const BOARD_CHIPS = [
+  ['card', '+ Card'],
+  ['ig-post', '+ IG Post'],
+  ['phone', '+ Phone'],
+  ['browser', '+ Browser'],
+  ['poster', '+ Poster'],
+  ['text', '+ Text'],
+  ['palette', '+ Palette'],
+];
+
+const STARTER_CHIPS = [
+  ['grid-4up', '+ 4-Up Grid'],
+  ['ig-carousel', '+ IG Carousel'],
+  ['ig-story', '+ IG Story'],
+  ['free-board', '+ Free Board'],
+];
+
+function computeDisplaySize(pageState, viewportRect) {
+  const ratio = getRatioSpec(pageState);
+  const maxW = Math.max(240, Math.min(840, (viewportRect?.width || 760) - 72));
+  const maxH = Math.max(220, Math.min(540, (viewportRect?.height || 620) - 108));
+  const aspect = ratio.width / ratio.height;
+  let w = maxW;
+  let h = w / aspect;
+  if (h > maxH) {
+    h = maxH;
+    w = h * aspect;
+  }
+  return { w: Math.floor(w), h: Math.floor(h), ratio };
+}
+
+function PageCard({
+  page,
+  index,
+  total,
+  isActive,
+  isDraft,
+  renderTick,
+  assets,
+  viewportRect,
+  hoveredSlot,
+  selectedSlot,
+  onActivate,
+  onMove,
+  onDuplicate,
+  onDelete,
+  onDropFiles,
+  onHoverSlot,
+  onClickSlot,
+  onSelectElement,
+  onBoardDragEnd,
+  onUpdateElement,
+  registerRef,
+}) {
+  const canvasRef = useRef(null);
+  const [dropOver, setDropOver] = useState(false);
+  const dragRef = useRef(null);
+  const tpl = Templates.getById(page.templateId);
+  const { w, h, ratio } = computeDisplaySize(page, viewportRect);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const maxDim = Math.max(ratio.width, ratio.height);
+    const dispMax = Math.max(w, h);
+    const dpr = Math.min(1.5, window.devicePixelRatio || 1);
+    const targetMax = isDraft
+      ? Math.min(780, Math.max(580, Math.round(dispMax)))
+      : Math.min(1120, Math.max(780, Math.round(dispMax * dpr)));
+    const scale = Math.min(1, targetMax / maxDim);
+    Renderer.render(canvas, page, getResolvedImages(page, assets), {
+      scale,
+      isExport: false,
+      isDraft,
+      recordHits: true,
+      hoveredSlot,
+      selectedSlot,
+    });
+  }, [page, assets, w, h, ratio.width, ratio.height, isDraft, hoveredSlot, selectedSlot, renderTick]);
+
+  const norm = (e) => {
+    const rect = canvasRef.current.getBoundingClientRect();
+    return { x: (e.clientX - rect.left) / rect.width, y: (e.clientY - rect.top) / rect.height };
+  };
+
+  return (
+    <article
+      className={`page-card${isActive ? ' active' : ''}`}
+      data-page-id={page.id}
+      ref={(el) => registerRef(page.id, el)}
+    >
+      <div className="page-header">
+        <div className="page-header-left" onClick={() => onActivate(index)}>
+          <span className="page-title-badge">
+            <span className="page-active-dot" />
+            <span>Page {index + 1} · {tpl.name}</span>
+          </span>
+          <span className="page-dim-pill">{ratio.width} × {ratio.height}</span>
+        </div>
+        <div className="page-header-actions">
+          <button type="button" className="page-tool-btn" title="Move page up" disabled={index === 0} onClick={() => onMove(index, -1)}>↑</button>
+          <button type="button" className="page-tool-btn" title="Move page down" disabled={index === total - 1} onClick={() => onMove(index, 1)}>↓</button>
+          <button type="button" className="page-tool-btn" onClick={() => onDuplicate(index)}>Duplicate</button>
+          <button type="button" className="page-tool-btn danger-hover" disabled={total <= 1} onClick={() => onDelete(index)}>Delete</button>
+        </div>
+      </div>
+
+      <div
+        className="canvas-frame"
+        style={{ width: `${w}px`, height: `${h}px` }}
+        onDragEnter={(e) => { e.preventDefault(); setDropOver(true); }}
+        onDragOver={(e) => e.preventDefault()}
+        onDragLeave={() => setDropOver(false)}
+        onDrop={(e) => {
+          e.preventDefault();
+          setDropOver(false);
+          onActivate(index);
+          onDropFiles(e.dataTransfer.files);
+        }}
+      >
+        <canvas
+          ref={canvasRef}
+          className="page-canvas"
+          style={{ cursor: page.templateId === 'free-board' ? 'grab' : 'default' }}
+          onPointerDown={(e) => {
+            if (!isActive) onActivate(index);
+            if (page.templateId !== 'free-board') return;
+            const pos = norm(e);
+            const hit = Renderer.hitTestBoardElement(page, pos.x, pos.y, canvasRef.current.width, canvasRef.current.height);
+            if (hit) {
+              dragRef.current = {
+                id: hit.element.id,
+                mode: hit.mode,
+                startX: pos.x,
+                startY: pos.y,
+                origX: hit.element.x,
+                origY: hit.element.y,
+                origW: hit.element.w,
+                origH: hit.element.h,
+                moved: false,
+              };
+              canvasRef.current.setPointerCapture(e.pointerId);
+              onSelectElement(index, hit.element.id);
+            } else {
+              onSelectElement(index, null);
+            }
+          }}
+          onPointerMove={(e) => {
+            const canvas = canvasRef.current;
+            if (!canvas) return;
+            const pos = norm(e);
+            if (page.templateId === 'free-board') {
+              onHoverSlot(null, 0, 0);
+              const d = dragRef.current;
+              if (!d) {
+                const hover = Renderer.hitTestBoardElement(page, pos.x, pos.y, canvas.width, canvas.height);
+                canvas.style.cursor = hover ? (hover.mode === 'resize' ? 'nwse-resize' : 'grab') : 'default';
+                return;
+              }
+              const dx = pos.x - d.startX;
+              const dy = pos.y - d.startY;
+              if (Math.abs(dx) + Math.abs(dy) > 0.008) d.moved = true;
+              if (d.mode === 'move') {
+                onUpdateElement(index, d.id, {
+                  x: Math.max(0.05, Math.min(0.95, d.origX + dx)),
+                  y: Math.max(0.05, Math.min(0.95, d.origY + dy)),
+                });
+              } else {
+                const factor = Math.max(0.25, 1 + (dx + dy) * 1.45);
+                onUpdateElement(index, d.id, {
+                  w: Math.max(0.1, Math.min(0.9, d.origW * factor)),
+                  h: Math.max(0.08, Math.min(0.9, d.origH * factor)),
+                });
+              }
+              return;
+            }
+            const hit = Renderer.hitTestSlot(canvas, pos.x, pos.y);
+            canvas.style.cursor = hit ? 'pointer' : 'default';
+            if (hit) onHoverSlot({ pageIndex: index, slotId: hit.slotId, label: getSlotLabel(page, hit.slotId) }, e.clientX, e.clientY);
+            else onHoverSlot(null, 0, 0);
+          }}
+          onPointerLeave={() => onHoverSlot(null, 0, 0)}
+          onPointerUp={(e) => {
+            const d = dragRef.current;
+            if (!d) return;
+            const wasClick = !d.moved;
+            dragRef.current = null;
+            onBoardDragEnd(index, wasClick ? e.clientX : null, wasClick ? e.clientY : null);
+          }}
+          onClick={(e) => {
+            if (page.templateId === 'free-board') return;
+            const pos = norm(e);
+            const hit = Renderer.hitTestSlot(canvasRef.current, pos.x, pos.y);
+            if (!isActive) onActivate(index);
+            if (hit) onClickSlot(index, hit.slotId, e.clientX, e.clientY);
+            else onClickSlot(index, null, 0, 0);
+          }}
+        />
+        <div className="stage-drop-overlay" hidden={!dropOver}>
+          <div className="stage-drop-pill">Drop to place on <strong>this page</strong></div>
+        </div>
+      </div>
+    </article>
+  );
+}
+
+export default function StageViewport({
+  pages,
+  activePage,
+  activePageIndex,
+  assets,
+  isDraft,
+  renderTick,
+  autosaveStatus,
+  popoverOpen,
+  popoverPos,
+  onActivatePage,
+  onAddPage,
+  onMovePage,
+  onDuplicatePage,
+  onDeletePage,
+  onAddBoardElement,
+  onDropFiles,
+  onOpenPopover,
+  onClosePopover,
+  onSelectElement,
+  onUpdateElement,
+  onBoardDragEnd,
+  onSmartMatch,
+  onAutoStyle,
+  onUploadForActiveSlot,
+  onAssignAssetToActive,
+  onMediaChange,
+  onResetMedia,
+  onRotate,
+  onFlipH,
+  onFlipV,
+  onFrameChange,
+  onIGMetaChange,
+  onBoardAction,
+  scrollTargetId,
+  onScrollHandled,
+}) {
+  const viewportRef = useRef(null);
+  const cardRefs = useRef(new Map());
+  const [viewportRect, setViewportRect] = useState({ width: 760, height: 620 });
+  const [hoverInfo, setHoverInfo] = useState(null);
+  const [tipPos, setTipPos] = useState({ left: 0, top: 0 });
+
+  useEffect(() => {
+    const update = () => {
+      if (!viewportRef.current) return;
+      const r = viewportRef.current.getBoundingClientRect();
+      setViewportRect({ width: r.width, height: r.height });
+    };
+    update();
+    window.addEventListener('resize', update);
+    return () => window.removeEventListener('resize', update);
+  }, []);
+
+  useEffect(() => {
+    if (!scrollTargetId) return;
+    const node = cardRefs.current.get(scrollTargetId);
+    if (node) node.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    onScrollHandled();
+  }, [scrollTargetId, onScrollHandled]);
+
+  const handleHoverSlot = (info, clientX, clientY) => {
+    if (!info || !viewportRef.current) {
+      setHoverInfo(null);
+      return;
+    }
+    const vpRect = viewportRef.current.getBoundingClientRect();
+    setHoverInfo(info);
+    setTipPos({
+      left: Math.round(clientX - vpRect.left),
+      top: Math.round(clientY - vpRect.top + viewportRef.current.scrollTop),
+    });
+  };
+
+  const handleClickSlot = (pageIndex, slotId, clientX, clientY) => {
+    if (!slotId || !viewportRef.current) {
+      onClosePopover();
+      return;
+    }
+    setHoverInfo(null);
+    const vpRect = viewportRef.current.getBoundingClientRect();
+    const scrollTop = viewportRef.current.scrollTop;
+    const popW = 264;
+    const popH = 380;
+    let left = clientX - vpRect.left + 16;
+    let top = clientY - vpRect.top + scrollTop - popH * 0.25;
+    if (left + popW > vpRect.width - 14) left = clientX - vpRect.left - popW - 16;
+    left = Math.max(12, Math.min(vpRect.width - popW - 12, left));
+    top = Math.max(scrollTop + 12, Math.min(scrollTop + Math.max(12, vpRect.height - popH - 12), top));
+    onOpenPopover(pageIndex, slotId, { left: Math.round(left), top: Math.round(top) });
+  };
+
+  const tpl = Templates.getById(activePage.templateId);
+  const ratio = getRatioSpec(activePage);
+  const activeSelEl = tpl.isBoard ? (activePage.elements || []).find((e) => e.id === activePage.selectedElementId) : null;
+  const dockBadge = tpl.isBoard
+    ? (activeSelEl ? (activeSelEl.type === 'text' ? 'Text Block' : activeSelEl.type === 'palette' ? 'Palette' : (activeSelEl.frame || 'Card')) : 'None')
+    : getSlotLabel(activePage, activePage.activeSlot);
+
+  return (
+    <section className="stage" id="stage" aria-label="Mockup preview stage">
+      {tpl.isBoard && (
+        <div className="board-toolbar" id="board-toolbar">
+          <span className="board-toolbar-label">Add to Page:</span>
+          {BOARD_CHIPS.map(([kind, label]) => (
+            <button key={kind} type="button" className="add-chip" onClick={() => onAddBoardElement(kind)}>{label}</button>
+          ))}
+        </div>
+      )}
+
+      <div className="stage-viewport" id="stage-viewport" ref={viewportRef}>
+        <div className="pages-stack" id="pages-stack" aria-label="Document pages">
+          {pages.map((p, idx) => (
+            <PageCard
+              key={p.id}
+              page={p}
+              index={idx}
+              total={pages.length}
+              isActive={idx === activePageIndex}
+              isDraft={idx === activePageIndex ? isDraft : false}
+              renderTick={renderTick}
+              assets={assets}
+              viewportRect={viewportRect}
+              hoveredSlot={hoverInfo?.pageIndex === idx ? hoverInfo.slotId : null}
+              selectedSlot={popoverOpen && idx === activePageIndex ? p.activeSlot : null}
+              onActivate={onActivatePage}
+              onMove={onMovePage}
+              onDuplicate={onDuplicatePage}
+              onDelete={onDeletePage}
+              onDropFiles={onDropFiles}
+              onHoverSlot={handleHoverSlot}
+              onClickSlot={handleClickSlot}
+              onSelectElement={onSelectElement}
+              onUpdateElement={onUpdateElement}
+              onBoardDragEnd={(pgIdx, cx, cy) => {
+                onBoardDragEnd(pgIdx);
+                if (cx !== null && cy !== null && viewportRef.current) {
+                  const vpRect = viewportRef.current.getBoundingClientRect();
+                  const scrollTop = viewportRef.current.scrollTop;
+                  const popW = 264;
+                  const popH = 320;
+                  let left = cx - vpRect.left + 16;
+                  let top = cy - vpRect.top + scrollTop - popH * 0.25;
+                  if (left + popW > vpRect.width - 14) left = cx - vpRect.left - popW - 16;
+                  left = Math.max(12, Math.min(vpRect.width - popW - 12, left));
+                  top = Math.max(scrollTop + 12, Math.min(scrollTop + Math.max(12, vpRect.height - popH - 12), top));
+                  onOpenPopover(pgIdx, null, { left: Math.round(left), top: Math.round(top) });
+                }
+              }}
+              registerRef={(id, el) => {
+                if (el) cardRefs.current.set(id, el);
+                else cardRefs.current.delete(id);
+              }}
+            />
+          ))}
+        </div>
+
+        <div className="pages-footer" id="pages-footer">
+          <button type="button" className="add-page-main-btn" id="add-page-btn" onClick={() => onAddPage()}>
+            + Add Page
+          </button>
+          <div className="add-page-starters">
+            {STARTER_CHIPS.map(([id, label]) => (
+              <button key={id} type="button" className="starter-pill" onClick={() => onAddPage(id)}>{label}</button>
+            ))}
+          </div>
+        </div>
+
+        <div
+          className="block-hover-tip"
+          id="block-hover-tip"
+          hidden={!hoverInfo || popoverOpen}
+          style={{ left: `${tipPos.left}px`, top: `${tipPos.top}px` }}
+        >
+          {hoverInfo ? `Click to edit · ${hoverInfo.label}` : 'Click to edit'}
+        </div>
+
+        <BlockPopover
+          open={popoverOpen}
+          position={popoverPos}
+          activePage={activePage}
+          activePageIndex={activePageIndex}
+          assets={assets}
+          onClose={onClosePopover}
+          onUploadClick={onUploadForActiveSlot}
+          onAssignAsset={onAssignAssetToActive}
+          onMediaChange={onMediaChange}
+          onResetMedia={onResetMedia}
+          onRotate={onRotate}
+          onFlipH={onFlipH}
+          onFlipV={onFlipV}
+          onFrameChange={onFrameChange}
+          onIGMetaChange={onIGMetaChange}
+          onBoardAction={onBoardAction}
+        />
+      </div>
+
+      <div className="stage-dock">
+        <div className="slot-strip" id="slot-strip">
+          <span className="canvas-hint-text">
+            <span>{tpl.isBoard ? 'Drag items · Click to edit' : 'Click any block to edit'}</span>
+            <span className="canvas-hint-badge"><span className="popover-dot" />{dockBadge}</span>
+          </span>
+        </div>
+        <div className="stage-meta">
+          <span className="mono-meta" id="page-count-badge">Page {activePageIndex + 1} / {pages.length}</span>
+          <span className="meta-dot">·</span>
+          <span className="mono-meta" id="canvas-dim-badge">{ratio.width} × {ratio.height}</span>
+          <span className="meta-dot">·</span>
+          <button type="button" className="text-btn subtle-btn" id="smart-match-btn" onClick={onSmartMatch}>Smart Match</button>
+          <span className="meta-dot">·</span>
+          <button type="button" className="text-btn subtle-btn" id="auto-brand-btn" onClick={onAutoStyle}>Auto-Style</button>
+          <span className="meta-dot">·</span>
+          <span className="autosave-hint" id="autosave-hint">{autosaveStatus}</span>
+        </div>
+      </div>
+    </section>
+  );
+}
