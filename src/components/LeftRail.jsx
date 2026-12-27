@@ -25,6 +25,7 @@ export default function LeftRail({
   onRemoveAsset,
   onSelectTemplate,
   onFixCrop,
+  onOpenQuickStart,
 }) {
   const [dragOver, setDragOver] = useState(false);
 
@@ -37,7 +38,14 @@ export default function LeftRail({
       <section className="panel-section">
         <div className="section-header">
           <h2 className="section-title">Your Designs</h2>
-          <button type="button" className="text-btn" id="upload-trigger-btn" onClick={onUploadClick}>+ Upload</button>
+          <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+            {onOpenQuickStart && (
+              <button type="button" className="text-btn subtle-btn" id="open-quickstart-btn" title="Browse ready mockups with your active design" onClick={onOpenQuickStart}>
+                Mockups
+              </button>
+            )}
+            <button type="button" className="text-btn" id="upload-trigger-btn" onClick={onUploadClick}>+ Upload</button>
+          </div>
         </div>
 
         <div

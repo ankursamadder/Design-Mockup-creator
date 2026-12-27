@@ -2109,89 +2109,134 @@ window.StageRenderer = (() => {
 
     const meta = state.slotMeta?.main || {};
     const handle = (meta.handle || toHandle(state.captionTitle)).replace(/^@/, '');
+    const storyChrome = state.storyChrome || 'full'; // 'full' | 'minimal' | 'off'
+    const mainMedia = state.slotMedia?.main || {};
+    const useSafeFit = Boolean(state.storySafeFit) || mainMedia.fit === 'safe';
 
     ctx.save();
     paintPhoneHardware(ctx, sw, sh, finish, shadow, dev, (x, y, cw, ch) => {
-      drawImageInRect(ctx, images.slots.main, x, y, cw, ch, state.slotMedia.main, '#121215');
-
-      // Subtle top/bottom UI readability scrims
-      const topScrim = ctx.createLinearGradient(0, y, 0, y + ch * 0.19);
-      topScrim.addColorStop(0, 'rgba(0,0,0,0.48)');
-      topScrim.addColorStop(1, 'rgba(0,0,0,0)');
-      ctx.fillStyle = topScrim;
-      ctx.fillRect(x, y, cw, ch * 0.19);
-
-      const botScrim = ctx.createLinearGradient(0, y + ch * 0.82, 0, y + ch);
-      botScrim.addColorStop(0, 'rgba(0,0,0,0)');
-      botScrim.addColorStop(1, 'rgba(0,0,0,0.52)');
-      ctx.fillStyle = botScrim;
-      ctx.fillRect(x, y + ch * 0.82, cw, ch * 0.18);
-
       const uiTopShift = (!isFrameless && !isCard && !isClay)
         ? (isAndroid ? ch * 0.028 : ch * 0.044)
         : 0;
+      const topZone = storyChrome === 'off'
+        ? (uiTopShift > 0 ? uiTopShift + ch * 0.015 : 0)
+        : (storyChrome === 'minimal' ? ch * 0.055 + uiTopShift : ch * 0.13 + uiTopShift);
+      const botZone = storyChrome === 'off'
+        ? (!isFrameless && !isCard ? ch * 0.032 : 0)
+        : (storyChrome === 'minimal' ? ch * 0.04 : ch * 0.155);
+
+      const mainImg = images.slots.main;
+      const edgeMatte = mainImg?.complete ? sampleEdgeColor(mainImg) : '#121215';
+
+      if (useSafeFit) {
+        // Fill screen background with edge-matched color so artwork sits cleanly inside the safe area
+        ctx.fillStyle = edgeMatte;
+        ctx.fillRect(x, y, cw, ch);
+        const safePadX = cw * 0.03;
+        const safeX = x + safePadX;
+        const safeY = y + topZone + ch * 0.008;
+        const safeW = cw - safePadX * 2;
+        const safeH = Math.max(40, ch - topZone - botZone - ch * 0.016);
+        drawImageInRect(
+          ctx,
+          mainImg,
+          safeX,
+          safeY,
+          safeW,
+          safeH,
+          { ...mainMedia, fit: 'contain' },
+          edgeMatte,
+        );
+      } else {
+        drawImageInRect(ctx, mainImg, x, y, cw, ch, mainMedia, '#121215');
+      }
+
+      // Subtle top/bottom UI readability scrims (only when chrome overlays are shown)
+      if (storyChrome === 'full') {
+        const topScrim = ctx.createLinearGradient(0, y, 0, y + ch * 0.19);
+        topScrim.addColorStop(0, useSafeFit ? 'rgba(0,0,0,0.34)' : 'rgba(0,0,0,0.48)');
+        topScrim.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = topScrim;
+        ctx.fillRect(x, y, cw, ch * 0.19);
+
+        const botScrim = ctx.createLinearGradient(0, y + ch * 0.82, 0, y + ch);
+        botScrim.addColorStop(0, 'rgba(0,0,0,0)');
+        botScrim.addColorStop(1, useSafeFit ? 'rgba(0,0,0,0.38)' : 'rgba(0,0,0,0.52)');
+        ctx.fillStyle = botScrim;
+        ctx.fillRect(x, y + ch * 0.82, cw, ch * 0.18);
+      } else if (storyChrome === 'minimal') {
+        const topScrim = ctx.createLinearGradient(0, y, 0, y + ch * 0.11);
+        topScrim.addColorStop(0, 'rgba(0,0,0,0.32)');
+        topScrim.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = topScrim;
+        ctx.fillRect(x, y, cw, ch * 0.11);
+      }
 
       // Progress bars
       const pPad = cw * 0.05;
       const barGap = cw * 0.015;
       const segW = (cw - pPad * 2 - barGap * 2) / 3;
       const barY = y + ch * 0.026 + uiTopShift;
-      for (let i = 0; i < 3; i++) {
-        ctx.fillStyle = i === 0 ? 'rgba(255,255,255,0.92)' : 'rgba(255,255,255,0.34)';
-        roundedRect(ctx, x + pPad + i * (segW + barGap), barY, segW, Math.max(2.2, ch * 0.0038), 2);
-        ctx.fill();
+      if (storyChrome !== 'off') {
+        for (let i = 0; i < 3; i++) {
+          ctx.fillStyle = i === 0 ? 'rgba(255,255,255,0.92)' : 'rgba(255,255,255,0.34)';
+          roundedRect(ctx, x + pPad + i * (segW + barGap), barY, segW, Math.max(2.2, ch * 0.0038), 2);
+          ctx.fill();
+        }
       }
 
-      // Story header handle
-      const avR = cw * 0.045;
-      const avX = x + pPad + avR;
-      const avY = barY + ch * 0.042;
-      ctx.fillStyle = state.palette?.[0] || '#d47c54';
-      ctx.beginPath();
-      ctx.arc(avX, avY, avR, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = '#fff';
-      ctx.font = `700 ${Math.round(avR * 0.9)}px "Plus Jakarta Sans", sans-serif`;
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText((handle || 'S').charAt(0).toUpperCase(), avX, avY + 0.5);
-
-      ctx.textAlign = 'left';
-      ctx.font = `600 ${Math.round(cw * 0.036)}px "Plus Jakarta Sans", sans-serif`;
-      ctx.fillText(handle, avX + avR + cw * 0.028, avY);
-      ctx.fillStyle = 'rgba(255,255,255,0.74)';
-      ctx.font = `400 ${Math.round(cw * 0.032)}px "Plus Jakarta Sans", sans-serif`;
-      ctx.fillText('2h', x + cw - pPad - cw * 0.06, avY);
-
-      // Reply pill
-      const pillH = ch * 0.054;
-      const pillY = y + ch - ch * 0.088;
-      const pillW = cw - pPad * 2 - cw * 0.14;
-      ctx.strokeStyle = 'rgba(255,255,255,0.68)';
-      ctx.lineWidth = Math.max(1.2, cw * 0.0038);
-      roundedRect(ctx, x + pPad, pillY, pillW, pillH, pillH / 2);
-      ctx.stroke();
-
-      ctx.fillStyle = 'rgba(255,255,255,0.88)';
-      ctx.font = `400 ${Math.round(cw * 0.034)}px "Plus Jakarta Sans", sans-serif`;
-      ctx.textAlign = 'left';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(meta.caption || 'Send message', x + pPad + pillH * 0.45, pillY + pillH / 2, pillW - pillH * 0.7);
-
-      // Heart icon
-      const rcx = x + cw - pPad - cw * 0.055;
-      const rcy = pillY + pillH / 2;
-      const hs = cw * 0.034;
-      ctx.beginPath();
-      ctx.moveTo(rcx, rcy + hs * 0.5);
-      ctx.bezierCurveTo(rcx - hs * 0.78, rcy - hs * 0.12, rcx - hs * 0.4, rcy - hs * 0.68, rcx, rcy - hs * 0.18);
-      ctx.bezierCurveTo(rcx + hs * 0.4, rcy - hs * 0.68, rcx + hs * 0.78, rcy - hs * 0.12, rcx, rcy + hs * 0.5);
-      if (meta.liked) {
-        ctx.fillStyle = '#ed4956';
+      // Story header handle + reply pill (full chrome only)
+      if (storyChrome === 'full') {
+        const avR = cw * 0.045;
+        const avX = x + pPad + avR;
+        const avY = barY + ch * 0.042;
+        ctx.fillStyle = state.palette?.[0] || '#d47c54';
+        ctx.beginPath();
+        ctx.arc(avX, avY, avR, 0, Math.PI * 2);
         ctx.fill();
-      } else {
-        ctx.strokeStyle = '#fff';
+        ctx.fillStyle = '#fff';
+        ctx.font = `700 ${Math.round(avR * 0.9)}px "Plus Jakarta Sans", sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText((handle || 'S').charAt(0).toUpperCase(), avX, avY + 0.5);
+
+        ctx.textAlign = 'left';
+        ctx.font = `600 ${Math.round(cw * 0.036)}px "Plus Jakarta Sans", sans-serif`;
+        ctx.fillText(handle, avX + avR + cw * 0.028, avY);
+        ctx.fillStyle = 'rgba(255,255,255,0.74)';
+        ctx.font = `400 ${Math.round(cw * 0.032)}px "Plus Jakarta Sans", sans-serif`;
+        ctx.fillText('2h', x + cw - pPad - cw * 0.06, avY);
+
+        // Reply pill
+        const pillH = ch * 0.054;
+        const pillY = y + ch - ch * 0.088;
+        const pillW = cw - pPad * 2 - cw * 0.14;
+        ctx.strokeStyle = 'rgba(255,255,255,0.68)';
+        ctx.lineWidth = Math.max(1.2, cw * 0.0038);
+        roundedRect(ctx, x + pPad, pillY, pillW, pillH, pillH / 2);
         ctx.stroke();
+
+        ctx.fillStyle = 'rgba(255,255,255,0.88)';
+        ctx.font = `400 ${Math.round(cw * 0.034)}px "Plus Jakarta Sans", sans-serif`;
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(meta.caption || 'Send message', x + pPad + pillH * 0.45, pillY + pillH / 2, pillW - pillH * 0.7);
+
+        // Heart icon
+        const rcx = x + cw - pPad - cw * 0.055;
+        const rcy = pillY + pillH / 2;
+        const hs = cw * 0.034;
+        ctx.beginPath();
+        ctx.moveTo(rcx, rcy + hs * 0.5);
+        ctx.bezierCurveTo(rcx - hs * 0.78, rcy - hs * 0.12, rcx - hs * 0.4, rcy - hs * 0.68, rcx, rcy - hs * 0.18);
+        ctx.bezierCurveTo(rcx + hs * 0.4, rcy - hs * 0.68, rcx + hs * 0.78, rcy - hs * 0.12, rcx, rcy + hs * 0.5);
+        if (meta.liked) {
+          ctx.fillStyle = '#ed4956';
+          ctx.fill();
+        } else {
+          ctx.strokeStyle = '#fff';
+          ctx.stroke();
+        }
       }
 
       // Home indicator bar on phone frames
@@ -2202,28 +2247,28 @@ window.StageRenderer = (() => {
         ctx.fill();
       }
 
-      // Optional UI safe-zone guides
+      // Optional UI safe-zone guides (never rendered during export)
       if (state.showGuides) {
-        ctx.strokeStyle = 'rgba(212, 124, 84, 0.9)';
-        ctx.fillStyle = 'rgba(212, 124, 84, 0.14)';
+        const gTop = ch * 0.13 + uiTopShift;
+        const gBot = ch * 0.155;
+        ctx.strokeStyle = 'rgba(212, 124, 84, 0.92)';
+        ctx.fillStyle = 'rgba(212, 124, 84, 0.16)';
         ctx.lineWidth = 2;
         ctx.setLineDash([8, 6]);
-        const topZone = ch * 0.13 + uiTopShift;
-        const botZone = ch * 0.16;
-        ctx.fillRect(x, y, cw, topZone);
-        ctx.fillRect(x, y + ch - botZone, cw, botZone);
-        ctx.strokeRect(x + 2, y + topZone, cw - 4, ch - topZone - botZone);
+        ctx.fillRect(x, y, cw, gTop);
+        ctx.fillRect(x, y + ch - gBot, cw, gBot);
+        ctx.strokeRect(x + 2, y + gTop, cw - 4, ch - gTop - gBot);
         ctx.setLineDash([]);
-        const pillLabelW = Math.round(cw * 0.44);
+        const pillLabelW = Math.round(cw * 0.46);
         const pillLabelH = Math.round(cw * 0.068);
-        roundedRect(ctx, -pillLabelW / 2, y + topZone + 10, pillLabelW, pillLabelH, pillLabelH / 2);
-        ctx.fillStyle = 'rgba(18, 16, 14, 0.84)';
+        roundedRect(ctx, -pillLabelW / 2, y + gTop + 10, pillLabelW, pillLabelH, pillLabelH / 2);
+        ctx.fillStyle = 'rgba(18, 16, 14, 0.86)';
         ctx.fill();
         ctx.fillStyle = '#ff9c6e';
-        ctx.font = `600 ${Math.round(cw * 0.028)}px "JetBrains Mono", monospace`;
+        ctx.font = `600 ${Math.round(cw * 0.027)}px "JetBrains Mono", monospace`;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillText('SAFE STORY AREA', 0, y + topZone + 10 + pillLabelH / 2 + 0.5);
+        ctx.fillText(useSafeFit ? 'SAFE FIT ACTIVE' : 'SAFE STORY AREA', 0, y + gTop + 10 + pillLabelH / 2 + 0.5);
       }
     });
     ctx.restore();

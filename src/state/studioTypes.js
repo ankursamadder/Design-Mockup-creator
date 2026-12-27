@@ -71,6 +71,8 @@ export function createPageSnapshot(overrides = {}) {
     grain: overrides.grain ?? 12,
     vignette: overrides.vignette ?? 18,
     showGuides: Boolean(overrides.showGuides),
+    storyChrome: overrides.storyChrome || 'full',
+    storySafeFit: Boolean(overrides.storySafeFit),
     gridFrame: overrides.gridFrame || 'card',
     gridGap: overrides.gridGap ?? 22,
     gridPadding: overrides.gridPadding ?? 8,

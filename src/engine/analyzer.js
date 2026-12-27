@@ -137,6 +137,55 @@ window.StageAnalyzer = (() => {
       else if (avgSat < 0.25) vibrancy = 'Muted';
       else if (avgSat > 0.48) vibrancy = 'Vibrant';
 
+      // Lightweight IG Story UI collision heuristic: measure luminance gradient/edges
+      // in top ~15% (progress bar + handle) and bottom ~16% (reply pill + home bar).
+      const lumAt = (x, y) => {
+        const idx = (y * size + x) * 4;
+        if (data[idx + 3] < 140) return -1;
+        return (0.2126 * data[idx] + 0.7152 * data[idx + 1] + 0.0722 * data[idx + 2]) / 255;
+      };
+      const scanBand = (yStart, yEnd) => {
+        let strongEdges = 0;
+        let gradSum = 0;
+        let samples = 0;
+        for (let y = yStart; y < yEnd; y++) {
+          for (let x = 2; x < size - 3; x++) {
+            const c = lumAt(x, y);
+            const r1 = lumAt(x + 1, y);
+            const d1 = y + 1 < size ? lumAt(x, y + 1) : -1;
+            if (c < 0 || r1 < 0 || d1 < 0) continue;
+            const g = Math.abs(c - r1) + Math.abs(c - d1);
+            gradSum += g;
+            if (g > 0.22) strongEdges++;
+            samples++;
+          }
+        }
+        if (!samples) return { meanGrad: 0, edgeRatio: 0 };
+        return { meanGrad: gradSum / samples, edgeRatio: strongEdges / samples };
+      };
+      const topBand = scanBand(1, Math.round(size * 0.15));
+      const botBand = scanBand(Math.round(size * 0.84), size - 1);
+      const topScore = Math.min(1, topBand.edgeRatio * 2.2 + topBand.meanGrad * 1.4);
+      const botScore = Math.min(1, botBand.edgeRatio * 2.2 + botBand.meanGrad * 1.4);
+      const topBusy = topScore >= 0.24;
+      const botBusy = botScore >= 0.24;
+      let storyRisk = 'none';
+      if (topScore >= 0.42 || botScore >= 0.42) storyRisk = 'high';
+      else if (topBusy || botBusy) storyRisk = 'medium';
+      const busyParts = [];
+      if (topBusy) busyParts.push('top header');
+      if (botBusy) busyParts.push('bottom reply bar');
+      const storyCollision = {
+        top: topBusy,
+        bottom: botBusy,
+        topScore: Number(topScore.toFixed(2)),
+        bottomScore: Number(botScore.toFixed(2)),
+        risk: storyRisk,
+        message: busyParts.length
+          ? `Artwork detail detected under Story ${busyParts.join(' & ')}.`
+          : '',
+      };
+
       return {
         transparentRatio,
         hasTransparency,
@@ -145,6 +194,7 @@ window.StageAnalyzer = (() => {
         avgSat,
         tone,
         vibrancy,
+        storyCollision,
       };
     } catch {
       return {
@@ -155,6 +205,7 @@ window.StageAnalyzer = (() => {
         avgSat: 0.2,
         tone: 'Neutral',
         vibrancy: 'Balanced',
+        storyCollision: { top: false, bottom: false, topScore: 0, bottomScore: 0, risk: 'none', message: '' },
       };
     }
   }
@@ -199,7 +250,7 @@ window.StageAnalyzer = (() => {
    * Computes crop percentage if an image is placed in a given slot with Fill mode.
    */
   function getCropRisk(analysis, templateId, slotId, fitMode = 'cover') {
-    if (!analysis || fitMode === 'contain') {
+    if (!analysis || fitMode === 'contain' || fitMode === 'safe') {
       return { risk: 'none', cropPercent: 0, message: '' };
     }
     const slotAspect = SLOT_ASPECTS[`${templateId}:${slotId}`];
@@ -321,6 +372,7 @@ window.StageAnalyzer = (() => {
       recommendedRatio,
       recommendedFit,
       idealBackdrop,
+      storyCollision: pixels.storyCollision || { top: false, bottom: false, topScore: 0, bottomScore: 0, risk: 'none', message: '' },
     };
   }
 

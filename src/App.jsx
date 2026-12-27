@@ -47,6 +47,8 @@ import StageViewport from './components/StageViewport.jsx';
 import RightInspector from './components/RightInspector.jsx';
 import PackModal from './components/PackModal.jsx';
 import ExportModal from './components/ExportModal.jsx';
+import AutoDesignModal from './components/AutoDesignModal.jsx';
+import QuickStartModal, { shouldAutoOpenQuickStart } from './components/QuickStartModal.jsx';
 
 export default function App() {
   const [pages, setPages] = useState(() => [createPageSnapshot({ name: 'Page 1' })]);
@@ -58,12 +60,18 @@ export default function App() {
   const [category, setCategory] = useState('all');
   const [packOpen, setPackOpen] = useState(false);
   const [exportBatchOpen, setExportBatchOpen] = useState(false);
+  const [autoDesignOpen, setAutoDesignOpen] = useState(false);
+  const [quickStartOpen, setQuickStartOpen] = useState(false);
+  const [quickStartAsset, setQuickStartAsset] = useState(null);
+  const [quickStartPalette, setQuickStartPalette] = useState(null);
+  const [requestedInspectorTab, setRequestedInspectorTab] = useState(null);
   const [packMode, setPackMode] = useState('portfolio');
   const [renderTick, setRenderTick] = useState(0);
   const [isDraft, setIsDraft] = useState(false);
   const [autosaveStatus, setAutosaveStatus] = useState('Saved');
   const [uploadProgress, setUploadProgress] = useState(null);
   const [toast, setToast] = useState(null);
+  const [toastAction, setToastAction] = useState(null);
   const [popoverOpen, setPopoverOpen] = useState(false);
   const [popoverPos, setPopoverPos] = useState({ left: 40, top: 40 });
   const [scrollTargetId, setScrollTargetId] = useState(null);
@@ -85,10 +93,14 @@ export default function App() {
 
   const activePage = pages[activePageIndex] || pages[0];
 
-  const showToast = useCallback((msg, duration = 2200) => {
+  const showToast = useCallback((msg, duration = 2200, action = null) => {
     setToast(msg);
+    setToastAction(action);
     clearTimeout(toastTimerRef.current);
-    toastTimerRef.current = setTimeout(() => setToast(null), duration);
+    toastTimerRef.current = setTimeout(() => {
+      setToast(null);
+      setToastAction(null);
+    }, duration);
   }, []);
 
   const markDraft = useCallback(() => {
@@ -436,7 +448,10 @@ export default function App() {
     }
 
     const total = files.length;
+    const isFirstUserUpload = !assets.some((a) => !a.isSample) && !targetSlot;
     let firstAnalysis = null;
+    let firstAsset = null;
+    let firstPalette = null;
     let failedCount = 0;
     let storageFailed = false;
     const failedNames = [];
@@ -446,7 +461,11 @@ export default function App() {
       const file = files[idx];
       try {
         const { asset, analysis: pa, palette: pal } = await processUploadedFile(file);
-        if (idx === 0 || !firstAnalysis) firstAnalysis = pa;
+        if (idx === 0 || !firstAnalysis) {
+          firstAnalysis = pa;
+          firstAsset = asset;
+          firstPalette = pal;
+        }
 
         setAssets((prev) => [asset, ...prev]);
 
@@ -513,6 +532,11 @@ export default function App() {
     }
 
     setUploadProgress(null);
+    if (isFirstUserUpload && firstAsset && shouldAutoOpenQuickStart()) {
+      setQuickStartAsset(firstAsset);
+      setQuickStartPalette(firstPalette);
+      setQuickStartOpen(true);
+    }
     if (failedCount > 0) {
       showToast(`Added ${total - failedCount}/${total} · Failed: ${failedNames.slice(0, 2).join(', ')}`, 4200);
     } else if (skipped > 0) {
@@ -520,7 +544,7 @@ export default function App() {
     } else {
       showToast(firstAnalysis ? `Detected ${firstAnalysis.typeLabel} (${firstAnalysis.width}×${firstAnalysis.height})` : `Added ${total} design(s)`);
     }
-  }, [showToast, updateActivePage]);
+  }, [assets, showToast, updateActivePage]);
 
   // Page management
   const handleAddPage = useCallback((starterId = null) => {
@@ -957,7 +981,15 @@ export default function App() {
       ...p,
       palette: kit.colors?.length >= 5 ? [...kit.colors.slice(0, 5)] : p.palette,
       captionTitle: kit.name || p.captionTitle,
-      captionFont: kit.font || p.captionFont,
+      captionFont: kit.captionFont || kit.font || p.captionFont,
+      captionStyle: kit.captionStyle || p.captionStyle,
+      captionPos: kit.captionPos || p.captionPos,
+      captionWeight: kit.captionWeight ?? p.captionWeight,
+      captionTracking: kit.captionTracking ?? p.captionTracking,
+      captionAlign: kit.captionAlign || p.captionAlign,
+      captionBg: kit.captionBg || p.captionBg,
+      captionBgColor: kit.captionBgColor !== undefined ? kit.captionBgColor : p.captionBgColor,
+      captionColor: kit.captionColor !== undefined ? kit.captionColor : p.captionColor,
       slotMeta: nextMeta,
       overlays: nextOverlays,
     };
@@ -967,12 +999,134 @@ export default function App() {
     if (!kit) return;
     if (applyAllPages) {
       setPages((prev) => prev.map((p) => applyKitToPage(p, kit, includeLogo)));
-      showToast(`Applied "${kit.name}" to all ${pages.length} pages`);
+      showToast(`Applied "${kit.name}" to all ${pages.length} pages`, 3600, { label: 'Undo', onClick: handleUndo });
     } else {
       updateActivePage((p) => applyKitToPage(p, kit, includeLogo));
-      showToast(`Applied "${kit.name}" to Page ${activePageIndex + 1}`);
+      showToast(`Applied "${kit.name}" to Page ${activePageIndex + 1}`, 3200, { label: 'Undo', onClick: handleUndo });
     }
-  }, [activePageIndex, applyKitToPage, pages.length, showToast, updateActivePage]);
+  }, [activePageIndex, applyKitToPage, handleUndo, pages.length, showToast, updateActivePage]);
+
+  const handleApplyStyleToAll = useCallback((mode = 'background') => {
+    if (pages.length <= 1) {
+      showToast('Add another page first to apply across deck');
+      return;
+    }
+    const src = activePage;
+    setPages((prev) => prev.map((p, idx) => {
+      if (idx === activePageIndex) return p;
+      const bgPatch = {
+        backdrop: src.backdrop,
+        customBgColor: src.customBgColor,
+        customBgColor2: src.customBgColor2,
+        customBgGradient: src.customBgGradient,
+        gradientType: src.gradientType,
+        gradientAngle: src.gradientAngle,
+        bgPattern: src.bgPattern,
+        gobo: src.gobo,
+        grain: src.grain,
+        vignette: src.vignette,
+        palette: src.palette ? [...src.palette] : p.palette,
+      };
+      if (mode !== 'full') return { ...p, ...bgPatch };
+      return {
+        ...p,
+        ...bgPatch,
+        finish: src.finish,
+        shadow: src.shadow,
+        shadowStyle: src.shadowStyle,
+        shadowColor: src.shadowColor,
+        shadowAngle: src.shadowAngle,
+        radius: src.radius,
+        captionStyle: src.captionStyle,
+        captionFont: src.captionFont,
+        captionWeight: src.captionWeight,
+        captionPos: src.captionPos,
+        captionBg: src.captionBg,
+        captionBgColor: src.captionBgColor,
+        captionColor: src.captionColor,
+        captionTracking: src.captionTracking,
+        captionAlign: src.captionAlign,
+      };
+    }));
+    showToast(
+      mode === 'full'
+        ? `Applied full style to all ${pages.length} pages`
+        : `Applied background to all ${pages.length} pages`,
+      3800,
+      { label: 'Undo', onClick: handleUndo },
+    );
+  }, [activePage, activePageIndex, handleUndo, pages.length, showToast]);
+
+  const autoDesignPlan = useMemo(() => {
+    if (!autoDesignOpen) return { proposedPage: null, changes: [] };
+    const bestTplId = analysis?.recommendedTemplates?.[0] || activePage.templateId || 'macbook';
+    const bestTpl = Templates.getById(bestTplId);
+    const bestRatio = analysis?.recommendedRatio || activePage.ratio || '16:9';
+    const bestPal = getPaletteForAsset(activeAsset) || activePage.palette;
+    const isStoryTarget = bestTplId === 'ig-story';
+    const storySafe = isStoryTarget && Boolean(analysis?.storyCollision?.risk && analysis.storyCollision.risk !== 'none');
+    const bestFit = analysis?.recommendedFit || (isStoryTarget ? 'cover' : 'smart');
+
+    const proposedPage = {
+      ...activePage,
+      templateId: bestTplId,
+      ratio: bestRatio,
+      scale: bestTpl.defaultScale,
+      angle: bestTpl.defaultAngle,
+      backdrop: 'smart-mesh',
+      gobo: 'none',
+      grain: 10,
+      vignette: 10,
+      showCaption: true,
+      showPaletteChips: true,
+      palette: bestPal,
+      storySafeFit: storySafe,
+      slotMedia: {
+        ...activePage.slotMedia,
+        [activePage.activeSlot]: {
+          ...DEFAULT_SLOT_MEDIA(),
+          ...(activePage.slotMedia?.[activePage.activeSlot] || {}),
+          fit: bestFit,
+        },
+      },
+    };
+
+    const changes = [];
+    if (bestTplId !== activePage.templateId) {
+      changes.push({ label: 'Layout', value: `${Templates.getById(activePage.templateId).name} → ${bestTpl.name}` });
+    }
+    if (bestRatio !== activePage.ratio) {
+      changes.push({ label: 'Canvas Size', value: `${activePage.ratio} → ${bestRatio}` });
+    }
+    if (activePage.backdrop !== 'smart-mesh') {
+      changes.push({ label: 'Backdrop', value: `${activePage.backdrop} → Smart Asset Mesh` });
+    }
+    const curFit = activePage.slotMedia?.[activePage.activeSlot]?.fit || 'cover';
+    if (storySafe && !activePage.storySafeFit) {
+      changes.push({ label: 'Story Safe Fit', value: 'Enabled to avoid header/reply overlap' });
+    } else if (bestFit !== curFit) {
+      changes.push({ label: 'Image Fit', value: `${curFit} → ${bestFit}` });
+    }
+    if (!activePage.showCaption) {
+      changes.push({ label: 'Caption', value: 'Show title & auto-extracted palette chips' });
+    }
+    if (activePage.gobo !== 'none' || activePage.grain !== 10 || activePage.vignette !== 10) {
+      changes.push({ label: 'Finish', value: 'Clean light, 10% grain & subtle vignette' });
+    }
+    return { proposedPage, changes };
+  }, [autoDesignOpen, activePage, activeAsset, analysis]);
+
+  const handleApplyAutoDesign = useCallback(() => {
+    if (!autoDesignPlan.proposedPage) return;
+    const proposed = autoDesignPlan.proposedPage;
+    setPages((prev) => prev.map((p, i) => (i === activePageIndex ? proposed : p)));
+    setAutoDesignOpen(false);
+    showToast(
+      `Applied Auto design · ${Templates.getById(proposed.templateId).name}`,
+      4200,
+      { label: 'Undo', onClick: handleUndo },
+    );
+  }, [activePageIndex, autoDesignPlan.proposedPage, handleUndo, showToast]);
 
   const handleExportSelectedPages = useCallback(async (chosenPages, format, scale) => {
     if (!chosenPages?.length) return;
@@ -1251,6 +1405,11 @@ export default function App() {
           onRemoveAsset={handleRemoveAsset}
           onSelectTemplate={applyTemplate}
           onFixCrop={() => { handleMediaChange({ fit: 'smart' }); showToast('Switched to Smart Fit'); }}
+          onOpenQuickStart={() => {
+            setQuickStartAsset(activeAsset);
+            setQuickStartPalette(activePage.palette);
+            setQuickStartOpen(true);
+          }}
         />
 
         <StageViewport
@@ -1293,19 +1452,16 @@ export default function App() {
           onSelectOverlay={handleSelectOverlay}
           onUpdateOverlay={handleUpdateOverlay}
           onBoardDragEnd={() => setIsDraft(false)}
-          onSmartMatch={() => {
-            if (!analysis) return;
-            const bestTpl = analysis.recommendedTemplates[0] || 'macbook';
-            applyTemplate(bestTpl, { preserveCurrentSlot: true, syncRatio: true });
-            patchActivePage({ backdrop: analysis.idealBackdrop });
-            handleMediaChange({ fit: analysis.recommendedFit || 'cover' });
-            showToast(`Matched ${Templates.getById(bestTpl).name} · ${analysis.ratioLabel}`);
-          }}
-          onAutoStyle={() => {
-            syncPaletteForAsset(activeAssetId);
-            patchActivePage({ backdrop: 'smart-mesh', gobo: 'none', showCaption: true, showPaletteChips: true, grain: 10, vignette: 10 });
-            showToast('Styled with smart asset mesh');
-          }}
+          onOpenAutoDesign={() => setAutoDesignOpen(true)}
+          storyCollisionActive={Boolean(
+            activePage.templateId === 'ig-story'
+            && (activePage.storyChrome || 'full') !== 'off'
+            && !activePage.storySafeFit
+            && activePage.slotMedia?.[activePage.activeSlot]?.fit !== 'safe'
+            && analysis?.storyCollision?.risk
+            && analysis.storyCollision.risk !== 'none'
+          )}
+          onFixStoryClick={() => setRequestedInspectorTab('image')}
           onUploadForActiveSlot={() => {
             uploadTargetSlotRef.current = activePage.templateId === 'free-board' ? null : activePage.activeSlot;
             fileInputRef.current?.click();
@@ -1338,12 +1494,17 @@ export default function App() {
 
         <RightInspector
           activePage={activePage}
+          pageCount={pages.length}
           assets={assets}
+          analysis={analysis}
           brandKits={brandKits}
+          requestedTab={requestedInspectorTab}
+          onRequestedTabHandled={() => setRequestedInspectorTab(null)}
           onSaveBrandKit={handleSaveBrandKit}
           onUpdateBrandKit={handleUpdateBrandKit}
           onDeleteBrandKit={handleDeleteBrandKit}
           onApplyBrandKit={handleApplyBrandKit}
+          onApplyStyleToAll={handleApplyStyleToAll}
           onCustomSize={(w, h) => {
             patchActivePage({ ratio: 'custom', customWidth: w, customHeight: h });
             showToast(`Custom size set to ${w} × ${h}px`);
@@ -1398,11 +1559,56 @@ export default function App() {
 
       {(uploadProgress || toast) && (
         <div className="toast" id="toast" role="status" aria-live="polite">
-          {uploadProgress
-            ? `Processing ${uploadProgress.done}/${uploadProgress.total}${uploadProgress.failed ? ` (${uploadProgress.failed} failed)` : ''}…`
-            : toast}
+          <span>
+            {uploadProgress
+              ? `Processing ${uploadProgress.done}/${uploadProgress.total}${uploadProgress.failed ? ` (${uploadProgress.failed} failed)` : ''}…`
+              : toast}
+          </span>
+          {!uploadProgress && toastAction && (
+            <button
+              type="button"
+              className="toast-action-btn"
+              onClick={() => {
+                const fn = toastAction.onClick;
+                setToast(null);
+                setToastAction(null);
+                clearTimeout(toastTimerRef.current);
+                fn?.();
+              }}
+            >
+              {toastAction.label}
+            </button>
+          )}
         </div>
       )}
+
+      <AutoDesignModal
+        open={autoDesignOpen}
+        currentPage={activePage}
+        proposedPage={autoDesignPlan.proposedPage}
+        changes={autoDesignPlan.changes}
+        assets={assets}
+        onApply={handleApplyAutoDesign}
+        onClose={() => setAutoDesignOpen(false)}
+      />
+
+      <QuickStartModal
+        open={quickStartOpen}
+        activePage={activePage}
+        asset={quickStartAsset || activeAsset}
+        analysis={quickStartAsset ? getAnalysisForAsset(quickStartAsset) : analysis}
+        assets={assets}
+        palette={quickStartPalette || activePage.palette}
+        onPick={(preset, previewPage) => {
+          setPages((prev) => prev.map((p, i) => (i === activePageIndex ? { ...previewPage, id: p.id, name: p.name } : p)));
+          showToast(
+            `Applied ${preset.title}`,
+            3600,
+            { label: 'Undo', onClick: handleUndo },
+          );
+        }}
+        onClose={() => setQuickStartOpen(false)}
+      />
 
       <ExportModal
         open={exportBatchOpen}

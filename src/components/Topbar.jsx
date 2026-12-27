@@ -46,6 +46,8 @@ export default function Topbar({
 }) {
   const [ratioMenuOpen, setRatioMenuOpen] = useState(false);
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
+  const [exportFormat, setExportFormat] = useState('png');
+  const [exportScale, setExportScale] = useState(2);
   const [customW, setCustomW] = useState(activePage.customWidth || 1600);
   const [customH, setCustomH] = useState(activePage.customHeight || 1200);
   const projectInputRef = useRef(null);
@@ -213,78 +215,99 @@ export default function Topbar({
 
         <button type="button" className="ghost-btn" id="reset-btn" title="Reset page adjustments" onClick={onReset}>Reset</button>
 
-        <button type="button" className="secondary-btn" id="copy-btn" title="Copy current page PNG to clipboard" onClick={onCopy}>
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-            <rect x="9" y="9" width="13" height="13" rx="2" />
-            <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
-          </svg>
-          <span>Copy</span>
-        </button>
-
-        <button type="button" className="secondary-btn" id="export-pdf-btn" title="Export all pages as one multi-page PDF" onClick={onExportPDF}>
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
-            <polyline points="14 2 14 8 20 8" />
-          </svg>
-          <span id="export-pdf-label">{pageCount > 1 ? `PDF (${pageCount})` : 'PDF'}</span>
-        </button>
-
-        <button type="button" className="secondary-btn" id="export-pack-btn" title="Export portfolio deck or multi-size campaign pack" onClick={() => onOpenPack('portfolio')}>
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-            <rect x="3" y="3" width="7" height="7" rx="1" />
-            <rect x="14" y="3" width="7" height="7" rx="1" />
-            <rect x="3" y="14" width="7" height="7" rx="1" />
-            <rect x="14" y="14" width="7" height="7" rx="1" />
-          </svg>
-          <span>Pack</span>
-        </button>
-
-        <div className="export-group" onClick={(e) => e.stopPropagation()}>
-          <button type="button" className="primary-btn" id="export-btn" onClick={() => onExportRender('png', 2)}>
+        <div className="export-group unified-export" onClick={(e) => e.stopPropagation()}>
+          <button
+            type="button"
+            className="primary-btn"
+            id="export-menu-btn"
+            aria-haspopup="menu"
+            aria-expanded={exportMenuOpen}
+            onClick={() => {
+              setExportMenuOpen((v) => !v);
+              setRatioMenuOpen(false);
+            }}
+          >
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
               <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
               <polyline points="7 10 12 15 17 10" />
               <line x1="12" y1="15" x2="12" y2="3" />
             </svg>
             <span>Export</span>
-          </button>
-          <button
-            type="button"
-            className="primary-btn export-caret"
-            id="export-menu-btn"
-            aria-haspopup="menu"
-            aria-expanded={exportMenuOpen}
-            aria-label="Export options"
-            onClick={() => {
-              setExportMenuOpen((v) => !v);
-              setRatioMenuOpen(false);
-            }}
-          >
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round" style={{ opacity: 0.85, marginLeft: 1 }}>
               <polyline points="6 9 12 15 18 9" />
             </svg>
           </button>
-          <div className="export-menu" id="export-menu" role="menu" hidden={!exportMenuOpen}>
-            <div className="menu-label">Current Page</div>
-            <button type="button" className="menu-item" role="menuitem" onClick={() => { setExportMenuOpen(false); onExportRender('png', 2); }}>
-              PNG · 2× Sharp <span className="menu-meta">{ratioSpec.width * 2}×{ratioSpec.height * 2}</span>
-            </button>
-            <button type="button" className="menu-item" role="menuitem" onClick={() => { setExportMenuOpen(false); onExportRender('png', 3); }}>
-              PNG · 3× Print Ultra <span className="menu-meta">{ratioSpec.width * 3}×{ratioSpec.height * 3}</span>
-            </button>
-            <button type="button" className="menu-item" role="menuitem" onClick={() => { setExportMenuOpen(false); onExportRender('jpeg', 2); }}>
-              JPG · 2× Web Ready <span className="menu-meta">{ratioSpec.width * 2}×{ratioSpec.height * 2}</span>
-            </button>
-            <button type="button" className="menu-item" role="menuitem" onClick={() => { setExportMenuOpen(false); onExportRender('webp', 2); }}>
-              WebP · 2× Compact <span className="menu-meta">{ratioSpec.width * 2}×{ratioSpec.height * 2}</span>
-            </button>
+
+          <div className="export-menu export-menu-unified" id="export-menu" role="menu" hidden={!exportMenuOpen}>
+            <div className="export-controls-box">
+              <div className="export-opt-row">
+                <span className="menu-label" style={{ padding: 0 }}>Format</span>
+                <div className="segmented export-seg" role="group" aria-label="Export format">
+                  {[['png', 'PNG'], ['jpeg', 'JPG'], ['webp', 'WebP'], ['pdf', 'PDF']].map(([id, label]) => (
+                    <button
+                      key={id}
+                      type="button"
+                      className={`seg-btn${exportFormat === id ? ' active' : ''}`}
+                      onClick={() => setExportFormat(id)}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {exportFormat !== 'pdf' && (
+                <div className="export-opt-row">
+                  <span className="menu-label" style={{ padding: 0 }}>Size</span>
+                  <div className="segmented export-seg" role="group" aria-label="Export scale">
+                    {[1, 2, 3].map((sc) => (
+                      <button
+                        key={sc}
+                        type="button"
+                        className={`seg-btn${exportScale === sc ? ' active' : ''}`}
+                        onClick={() => setExportScale(sc)}
+                      >
+                        {sc}×
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              <div className="export-dim-line">
+                {exportFormat === 'pdf'
+                  ? `${pageCount} ${pageCount === 1 ? 'page' : 'pages'} · Multi-page PDF`
+                  : `${ratioSpec.width * exportScale} × ${ratioSpec.height * exportScale} px · ${exportFormat.toUpperCase()}`}
+              </div>
+
+              <button
+                type="button"
+                id="export-primary-download-btn"
+                className="primary-btn export-go-btn"
+                onClick={() => {
+                  setExportMenuOpen(false);
+                  if (exportFormat === 'pdf') onExportPDF();
+                  else onExportRender(exportFormat, exportScale);
+                }}
+              >
+                {exportFormat === 'pdf'
+                  ? (pageCount > 1 ? `Download PDF (${pageCount} pages)` : 'Download PDF')
+                  : `Download ${exportFormat === 'jpeg' ? 'JPG' : exportFormat.toUpperCase()} · ${exportScale}×`}
+              </button>
+            </div>
+
             <div className="menu-sep" />
-            <div className="menu-label">Multi-Page &amp; Packs</div>
-            <button type="button" className="menu-item" role="menuitem" onClick={() => { setExportMenuOpen(false); onExportPDF(); }}>
-              Export All Pages as PDF
+            <button type="button" className="menu-item" id="copy-btn" role="menuitem" onClick={() => { setExportMenuOpen(false); onCopy(); }}>
+              Copy PNG to Clipboard <span className="menu-meta">2×</span>
+            </button>
+            <button type="button" className="menu-item" id="export-pdf-btn" role="menuitem" onClick={() => { setExportMenuOpen(false); onExportPDF(); }}>
+              All Pages PDF <span className="menu-meta">{pageCount}p</span>
             </button>
             <button type="button" className="menu-item" id="open-batch-export-btn" role="menuitem" onClick={() => { setExportMenuOpen(false); onOpenBatchExport(); }}>
               Export Selected Pages…
+            </button>
+            <button type="button" className="menu-item" id="export-pack-btn" role="menuitem" onClick={() => { setExportMenuOpen(false); onOpenPack('portfolio'); }}>
+              Showcase Pack…
             </button>
             <button type="button" className="menu-item" role="menuitem" onClick={() => { setExportMenuOpen(false); onOpenPack('campaign'); }}>
               All-Sizes Campaign Pack…

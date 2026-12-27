@@ -368,8 +368,9 @@ export default function StageViewport({
   onUpdateElement,
   onUpdateOverlay,
   onBoardDragEnd,
-  onSmartMatch,
-  onAutoStyle,
+  onOpenAutoDesign,
+  storyCollisionActive = false,
+  onFixStoryClick,
   onUploadForActiveSlot,
   onAssignAssetToActive,
   onMediaChange,
@@ -590,13 +591,28 @@ export default function StageViewport({
           </span>
         </div>
         <div className="stage-meta">
+          {storyCollisionActive && (
+            <>
+              <button
+                type="button"
+                className="dock-warn-pill"
+                id="dock-story-warn-btn"
+                title="Story UI overlaps artwork — click to fix in Image tab"
+                onClick={onFixStoryClick}
+              >
+                <span className="warn-dot" />
+                <span>Story overlap</span>
+              </button>
+              <span className="meta-dot">·</span>
+            </>
+          )}
           <span className="mono-meta" id="page-count-badge">Page {activePageIndex + 1} / {pages.length}</span>
           <span className="meta-dot">·</span>
           <span className="mono-meta" id="canvas-dim-badge">{ratio.width} × {ratio.height}</span>
           <span className="meta-dot">·</span>
-          <button type="button" className="text-btn subtle-btn" id="smart-match-btn" onClick={onSmartMatch}>Smart Match</button>
-          <span className="meta-dot">·</span>
-          <button type="button" className="text-btn subtle-btn" id="auto-brand-btn" onClick={onAutoStyle}>Auto-Style</button>
+          <button type="button" className="dock-auto-btn" id="auto-design-btn" onClick={onOpenAutoDesign}>
+            Auto design
+          </button>
           <span className="meta-dot">·</span>
           <span className="autosave-hint" id="autosave-hint">{autosaveStatus}</span>
         </div>

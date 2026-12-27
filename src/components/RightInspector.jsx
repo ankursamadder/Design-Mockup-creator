@@ -1,6 +1,14 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Palette, Templates } from '../engine/index.js';
 import { DEFAULT_SLOT_MEDIA, getRatioSpec, getSlotLabel, isIGSceneOrCell, supportsDeviceStyle } from '../state/studioTypes.js';
+import { extractCaptionStyle } from '../state/brandKits.js';
+
+const INSPECTOR_TABS = [
+  { id: 'bg', label: 'Background' },
+  { id: 'frame', label: 'Frame' },
+  { id: 'image', label: 'Image' },
+  { id: 'text', label: 'Text' },
+];
 
 const DEVICE_STYLES = [
   { id: 'phone', label: 'iPhone', title: 'Titanium iPhone with Dynamic Island' },
@@ -25,6 +33,17 @@ const FRAME_OPTS = [
   { id: 'poster', label: 'Print' },
 ];
 
+const ALIGN_BTNS = [
+  ['left', 'L', 'Align Left'],
+  ['centerH', 'CH', 'Center Horizontally'],
+  ['right', 'R', 'Align Right'],
+  ['top', 'T', 'Align Top'],
+  ['centerV', 'CV', 'Center Vertically'],
+  ['bottom', 'B', 'Align Bottom'],
+  ['distH', '⇔', 'Distribute Horizontally (3+ unlocked)'],
+  ['distV', '⇕', 'Distribute Vertically (3+ unlocked)'],
+];
+
 function RangeRow({ id, label, value, min, max, display, onChange }) {
   return (
     <div className="control-block">
@@ -44,17 +63,6 @@ function RangeRow({ id, label, value, min, max, display, onChange }) {
     </div>
   );
 }
-
-const ALIGN_BTNS = [
-  ['left', 'L', 'Align Left'],
-  ['centerH', 'CH', 'Center Horizontally'],
-  ['right', 'R', 'Align Right'],
-  ['top', 'T', 'Align Top'],
-  ['centerV', 'CV', 'Center Vertically'],
-  ['bottom', 'B', 'Align Bottom'],
-  ['distH', '⇔', 'Distribute Horizontally (3+ unlocked)'],
-  ['distV', '⇕', 'Distribute Vertically (3+ unlocked)'],
-];
 
 function ItemEditorFields({
   item,
@@ -289,12 +297,17 @@ function ItemEditorFields({
 
 export default function RightInspector({
   activePage,
+  pageCount = 1,
   assets = [],
+  analysis = null,
   brandKits = [],
+  requestedTab = null,
+  onRequestedTabHandled,
   onSaveBrandKit,
   onUpdateBrandKit,
   onDeleteBrandKit,
   onApplyBrandKit,
+  onApplyStyleToAll,
   onCustomSize,
   onPatchPage,
   onApplyPreset,
@@ -317,6 +330,7 @@ export default function RightInspector({
   onPickPaletteColor,
 }) {
   const bgInputRef = useRef(null);
+  const [activeTab, setActiveTab] = useState('bg');
   const [selectedKitId, setSelectedKitId] = useState(brandKits[0]?.id || '');
   const [includeLogo, setIncludeLogo] = useState(true);
   const ratioSpec = getRatioSpec(activePage);
@@ -334,14 +348,23 @@ export default function RightInspector({
     }
   }, [brandKits, selectedKitId]);
 
+  useEffect(() => {
+    if (requestedTab) {
+      setActiveTab(requestedTab);
+      onRequestedTabHandled?.();
+    }
+  }, [requestedTab, onRequestedTabHandled]);
+
   const activeKit = brandKits.find((k) => k.id === selectedKitId) || brandKits[0] || null;
   const paletteKey = (activePage.palette || []).join(',');
   const smartBackdropSchemes = useMemo(
     () => Palette.getSmartBackdropSchemes(activePage.palette),
     [paletteKey] // eslint-disable-line react-hooks/exhaustive-deps
   );
+
   const tpl = Templates.getById(activePage.templateId);
   const isBoard = Boolean(tpl.isBoard);
+  const isStory = activePage.templateId === 'ig-story';
   const selEl = isBoard ? (activePage.elements || []).find((e) => e.id === activePage.selectedElementId) : null;
   const overlays = activePage.overlays || [];
   const selOv = activePage.selectedOverlayId ? overlays.find((o) => o.id === activePage.selectedOverlayId) : null;
@@ -354,859 +377,1045 @@ export default function RightInspector({
   const defaultLiked = activePage.templateId === 'ig-carousel' && activePage.activeSlot === 'secondary';
   const curSlotLabel = getSlotLabel(activePage, activePage.activeSlot);
 
+  const storyChrome = activePage.storyChrome || 'full';
+  const isStorySafe = Boolean(activePage.storySafeFit) || media.fit === 'safe';
+  const storyCollision = analysis?.storyCollision;
+  const hasStoryWarning = isStory && storyChrome !== 'off' && !isStorySafe && storyCollision && storyCollision.risk !== 'none';
+
+  const hasCustomColor = activePage.backdrop === 'custom-color' || activePage.backdrop === 'palette-gradient';
+
   return (
     <aside className="rail rail-right" aria-label="Customize current page">
-      <div className="inspector-scroll">
-        {/* 1. One-Click Quick Styles */}
-        <details className="inspector-group" open>
-          <summary className="group-summary">
-            <span className="section-title">Quick Style</span>
-            <span className="mono-hint">1-Click</span>
-          </summary>
-          <div className="group-body">
-            <div className="style-preset-grid" id="style-preset-grid">
-              {Templates.STYLE_PRESETS.map((p) => {
-                const dotColor = p.backdrop === 'graphite'
-                  ? '#242428'
-                  : p.backdrop === 'plaster'
-                    ? '#e6d8c3'
-                    : p.backdrop === 'linen'
-                      ? '#dacab5'
-                      : p.backdrop === 'palette-gradient'
-                        ? (activePage.palette?.[2] || '#c8b8a6')
-                        : '#f1eee8';
-                return (
-                  <button key={p.id} type="button" className="style-preset-btn" onClick={() => onApplyPreset(p)}>
-                    <span className="style-preset-dot" style={{ background: dotColor }} />
-                    <span>{p.label}</span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        </details>
+      <div className="inspector-tabs" role="tablist" aria-label="Inspector sections">
+        {INSPECTOR_TABS.map((t) => {
+          const warn = t.id === 'image' && hasStoryWarning;
+          return (
+            <button
+              key={t.id}
+              type="button"
+              role="tab"
+              id={`inspector-tab-${t.id}`}
+              aria-selected={activeTab === t.id}
+              className={`inspector-tab${activeTab === t.id ? ' active' : ''}`}
+              onClick={() => setActiveTab(t.id)}
+            >
+              <span>{t.label}</span>
+              {warn && <span className="tab-warn-dot" title="Story UI covers artwork — open Image tab to fix" />}
+            </button>
+          );
+        })}
+      </div>
 
-        {/* 1b. Saved Brand Kits */}
-        {onSaveBrandKit && (
-          <details className="inspector-group" id="brand-kits-group">
-            <summary className="group-summary">
-              <span className="section-title">Brand Kits</span>
-              <span className="mono-hint">{brandKits.length} Saved</span>
-            </summary>
-            <div className="group-body">
-              <div className="brand-kit-pills">
-                {brandKits.map((k) => (
-                  <button
-                    key={k.id}
-                    type="button"
-                    className={`brand-kit-pill${activeKit?.id === k.id ? ' active' : ''}`}
-                    onClick={() => setSelectedKitId(k.id)}
-                  >
-                    <span className="brand-kit-dot" style={{ background: k.colors?.[4] || k.colors?.[0] || '#d47c54' }} />
-                    <span>{k.name}</span>
-                  </button>
-                ))}
-                <button
-                  type="button"
-                  className="mini-action-btn"
-                  style={{ borderRadius: 99, padding: '3px 8px' }}
-                  onClick={() => {
-                    const createdId = onSaveBrandKit();
-                    if (createdId) setSelectedKitId(createdId);
-                  }}
-                >
-                  + Save Page
-                </button>
+      <div className="inspector-scroll">
+        {/* ==================== TAB 1: BACKGROUND ==================== */}
+        {activeTab === 'bg' && (
+          <>
+            <section className="inspector-pane-section">
+              <div className="pane-header">
+                <span className="section-title">Quick Style</span>
+                <span className="mono-hint">1-Click</span>
+              </div>
+              <div className="style-preset-grid" id="style-preset-grid">
+                {Templates.STYLE_PRESETS.map((p) => {
+                  const dotColor = p.backdrop === 'graphite'
+                    ? '#242428'
+                    : p.backdrop === 'plaster'
+                      ? '#e6d8c3'
+                      : p.backdrop === 'linen'
+                        ? '#dacab5'
+                        : p.backdrop === 'palette-gradient'
+                          ? (activePage.palette?.[2] || '#c8b8a6')
+                          : '#f1eee8';
+                  return (
+                    <button key={p.id} type="button" className="style-preset-btn" onClick={() => onApplyPreset(p)}>
+                      <span className="style-preset-dot" style={{ background: dotColor }} />
+                      <span>{p.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
+
+            <section className="inspector-pane-section">
+              <div className="pane-header">
+                <span className="section-title">Backdrop</span>
+                <button type="button" className="text-btn" id="bg-upload-btn" onClick={() => bgInputRef.current?.click()}>+ Photo</button>
+                <input ref={bgInputRef} type="file" id="bg-file-input" accept="image/*" hidden onChange={(e) => { if (e.target.files?.[0]) onUploadBackdrop(e.target.files[0]); e.target.value = ''; }} />
               </div>
 
-              {activeKit && (
-                <>
-                  <div className="control-grid-2">
-                    <div className="control-block">
-                      <label className="control-label" htmlFor="bk-name-input">Brand Name</label>
-                      <input
-                        id="bk-name-input"
-                        type="text"
-                        className="studio-input mini-inp"
-                        value={activeKit.name}
-                        onChange={(e) => onUpdateBrandKit(activeKit.id, { name: e.target.value })}
-                      />
-                    </div>
-                    <div className="control-block">
-                      <label className="control-label" htmlFor="bk-handle-input">@Handle</label>
-                      <input
-                        id="bk-handle-input"
-                        type="text"
-                        className="studio-input mini-inp"
-                        value={activeKit.handle}
-                        onChange={(e) => onUpdateBrandKit(activeKit.id, { handle: e.target.value })}
-                      />
-                    </div>
+              <div className="backdrop-grid" id="backdrop-grid" role="radiogroup" aria-label="Backdrop presets">
+                {Templates.BACKDROPS.map((bg) => (
+                  <button
+                    key={bg.id}
+                    type="button"
+                    className={`bg-swatch${bg.id === activePage.backdrop ? ' active' : ''}${bg.type === 'transparent' ? ' transparent-bg' : ''}`}
+                    title={bg.label}
+                    style={
+                      bg.type === 'image'
+                        ? { backgroundImage: `url('${bg.thumb}')` }
+                        : bg.type === 'gradient'
+                          ? { background: `linear-gradient(135deg, ${bg.from}, ${bg.to})` }
+                          : undefined
+                    }
+                    onClick={() => onPatchPage({ backdrop: bg.id })}
+                  />
+                ))}
+              </div>
+
+              <div className="control-block">
+                <div className="control-row">
+                  <label className="control-label">Smart From Asset</label>
+                  <span className="mono-hint">Auto-tuned</span>
+                </div>
+                <div className="smart-bg-grid" id="smart-bg-grid" role="radiogroup" aria-label="Asset-matched backgrounds">
+                  {smartBackdropSchemes.map((s) => (
+                    <button
+                      key={s.id}
+                      type="button"
+                      className={`smart-bg-card${activePage.backdrop === s.id ? ' active' : ''}`}
+                      title={`${s.label} — ${s.desc}`}
+                      onClick={() => onPatchPage({ backdrop: s.id })}
+                    >
+                      <span className="smart-bg-swatch" style={{ background: s.preview }} />
+                      <span className="smart-bg-label">{s.label}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="control-block">
+                <div className="control-row">
+                  <label className="control-label">Brand Colors</label>
+                  <button type="button" className="text-btn subtle-btn" onClick={() => onPatchPage({ backdrop: 'palette-gradient' })}>Use Gradient</button>
+                </div>
+                <div className="palette-strip" id="palette-strip" aria-label="Auto-extracted colors">
+                  {(activePage.palette || []).map((hex) => (
+                    <button
+                      key={hex}
+                      type="button"
+                      className="palette-chip"
+                      style={{ background: hex }}
+                      title={`Use ${hex.toUpperCase()} as background`}
+                      onClick={() => onPickPaletteColor(hex)}
+                    />
+                  ))}
+                </div>
+              </div>
+
+              <div className="control-block">
+                <div className="control-row">
+                  <label className="control-label">Custom Colors</label>
+                  <label className="mini-check">
+                    <input
+                      type="checkbox"
+                      id="toggle-custom-gradient"
+                      checked={Boolean(activePage.customBgGradient)}
+                      onChange={(e) => onPatchPage({ customBgGradient: e.target.checked, backdrop: 'custom-color' })}
+                    />
+                    <span>2-Color</span>
+                  </label>
+                </div>
+                <div className="color-duo-row">
+                  <div className="color-picker-wrap">
+                    <input type="color" id="custom-bg-color" value={activePage.customBgColor} onChange={(e) => onPatchPage({ customBgColor: e.target.value, backdrop: 'custom-color' }, true)} />
+                    <span className="mono-val">{activePage.customBgColor.toUpperCase()}</span>
                   </div>
-                  <div className="control-grid-2">
-                    <div className="control-block">
-                      <label className="control-label">Font</label>
-                      <div className="segmented">
-                        {[['serif', 'Ser'], ['sans', 'San'], ['mono', 'Mon']].map(([f, lbl]) => (
-                          <button key={f} type="button" className={`seg-btn${(activeKit.font || 'serif') === f ? ' active' : ''}`} onClick={() => onUpdateBrandKit(activeKit.id, { font: f })}>
-                            {lbl}
-                          </button>
-                        ))}
-                      </div>
+                  {activePage.customBgGradient && (
+                    <div className="color-picker-wrap">
+                      <input type="color" id="custom-bg-color2" value={activePage.customBgColor2 || '#c8b8a6'} onChange={(e) => onPatchPage({ customBgColor2: e.target.value, backdrop: 'custom-color' }, true)} />
+                      <span className="mono-val">{(activePage.customBgColor2 || '#C8B8A6').toUpperCase()}</span>
                     </div>
-                    <div className="control-block">
-                      <label className="control-label" htmlFor="bk-logo-select">Logo</label>
-                      <select
-                        id="bk-logo-select"
-                        className="studio-input mini-inp"
-                        value={activeKit.logoAssetId || ''}
-                        onChange={(e) => onUpdateBrandKit(activeKit.id, { logoAssetId: e.target.value })}
-                      >
-                        <option value="">None</option>
-                        {assets.map((a) => (
-                          <option key={a.id} value={a.id}>{a.name}</option>
-                        ))}
-                      </select>
-                    </div>
-                  </div>
+                  )}
+                </div>
+              </div>
+
+              {(hasCustomColor || activePage.customBgGradient) && (
+                <div className="control-grid-2">
                   <div className="control-block">
-                    <label className="control-label">Brand Colors (5)</label>
-                    <div className="brand-kit-colors">
-                      {[0, 1, 2, 3, 4].map((ci) => (
-                        <input
-                          key={ci}
-                          type="color"
-                          className="brand-kit-color-input"
-                          value={/^#[0-9a-f]{6}$/i.test(activeKit.colors?.[ci]) ? activeKit.colors[ci] : '#d47c54'}
-                          onChange={(e) => {
-                            const next = [...(activeKit.colors || ['#242423', '#6b655c', '#a99e8d', '#dad3c7', '#d47c54'])];
-                            next[ci] = e.target.value;
-                            onUpdateBrandKit(activeKit.id, { colors: next });
-                          }}
-                        />
+                    <label className="control-label">Gradient</label>
+                    <div className="segmented" id="grad-type-switcher">
+                      {[['linear', 'Linear'], ['radial', 'Radial']].map(([id, label]) => (
+                        <button key={id} type="button" className={`seg-btn${(activePage.gradientType || 'linear') === id ? ' active' : ''}`} onClick={() => onPatchPage({ gradientType: id })}>
+                          {label}
+                        </button>
                       ))}
                     </div>
                   </div>
-                  {activeKit.logoAssetId && (
-                    <label className="mini-check" style={{ marginBottom: 4 }}>
-                      <input type="checkbox" checked={includeLogo} onChange={(e) => setIncludeLogo(e.target.checked)} />
-                      <span>Stamp corner logo watermark</span>
-                    </label>
-                  )}
-                  <div className="brand-kit-actions">
-                    <button type="button" className="mini-action-btn" id="bk-apply-page-btn" onClick={() => onApplyBrandKit(activeKit, false, includeLogo)}>
-                      Apply to Page
+                  <RangeRow id="slider-grad-angle" label="Angle" value={activePage.gradientAngle ?? 135} min={0} max={360} display={`${activePage.gradientAngle ?? 135}°`} onChange={(v) => onPatchPage({ gradientAngle: v }, true)} />
+                </div>
+              )}
+            </section>
+
+            <section className="inspector-pane-section">
+              <div className="pane-header">
+                <span className="section-title">Lighting &amp; Texture</span>
+              </div>
+              <div className="control-block">
+                <label className="control-label">Pattern</label>
+                <div className="segmented seg-wrap" id="pattern-switcher">
+                  {[['none', 'None'], ['dots', 'Dots'], ['grid', 'Lines']].map(([id, label]) => (
+                    <button key={id} type="button" className={`seg-btn${(activePage.bgPattern || 'none') === id ? ' active' : ''}`} onClick={() => onPatchPage({ bgPattern: id })}>
+                      {label}
                     </button>
-                    <button type="button" className="mini-action-btn" id="bk-apply-deck-btn" onClick={() => onApplyBrandKit(activeKit, true, includeLogo)}>
-                      Apply to Deck
+                  ))}
+                </div>
+              </div>
+
+              <div className="control-block">
+                <label className="control-label">Light Shadow</label>
+                <div className="segmented seg-wrap" id="gobo-switcher">
+                  {[['none', 'Clean'], ['window', 'Window'], ['foliage', 'Leaf'], ['spotlight', 'Spot']].map(([id, label]) => (
+                    <button key={id} type="button" className={`seg-btn${activePage.gobo === id ? ' active' : ''}`} onClick={() => onPatchPage({ gobo: id })}>
+                      {label}
                     </button>
-                  </div>
-                  {brandKits.length > 1 && (
-                    <div style={{ textAlign: 'right', marginTop: 6 }}>
-                      <button type="button" className="text-btn subtle-btn danger-hover" style={{ fontSize: 10 }} onClick={() => onDeleteBrandKit(activeKit.id)}>
-                        Delete Kit
+                  ))}
+                </div>
+              </div>
+
+              <div className="control-grid-2">
+                <RangeRow id="slider-grain" label="Grain" value={activePage.grain} min={0} max={60} display={`${activePage.grain}%`} onChange={(v) => onPatchPage({ grain: v }, true)} />
+                <RangeRow id="slider-vignette" label="Vignette" value={activePage.vignette} min={0} max={80} display={`${activePage.vignette}%`} onChange={(v) => onPatchPage({ vignette: v }, true)} />
+              </div>
+            </section>
+
+            {onApplyStyleToAll && (
+              <section className="inspector-pane-section apply-all-section">
+                <div className="pane-header">
+                  <span className="section-title">Apply to All Pages</span>
+                  <span className="mono-hint">{pageCount} {pageCount === 1 ? 'Page' : 'Pages'}</span>
+                </div>
+                <div className="apply-all-row">
+                  <button
+                    type="button"
+                    id="apply-bg-all-btn"
+                    className="mini-action-btn"
+                    disabled={pageCount <= 1}
+                    title={pageCount <= 1 ? 'Add another page to apply across deck' : 'Copy background, colors, pattern, grain and lighting to every page'}
+                    onClick={() => onApplyStyleToAll('background')}
+                  >
+                    Background Only
+                  </button>
+                  <button
+                    type="button"
+                    id="apply-full-all-btn"
+                    className="mini-action-btn accent-btn"
+                    disabled={pageCount <= 1}
+                    title={pageCount <= 1 ? 'Add another page to apply across deck' : 'Copy background, frame finish, shadow, corners and caption style to every page'}
+                    onClick={() => onApplyStyleToAll('full')}
+                  >
+                    Full Style
+                  </button>
+                </div>
+                {pageCount <= 1 && (
+                  <p className="inline-hint">Add more pages to sync styling across your presentation.</p>
+                )}
+              </section>
+            )}
+          </>
+        )}
+
+        {/* ==================== TAB 2: FRAME ==================== */}
+        {activeTab === 'frame' && (
+          <>
+            <section className="inspector-pane-section">
+              <div className="pane-header">
+                <span className="section-title">Frame &amp; Scene</span>
+                <span className="mono-hint" id="active-template-badge">{tpl.name}</span>
+              </div>
+
+              {showDevice && (
+                <div className="control-block" id="device-style-group">
+                  <label className="control-label">Device / Mockup Style</label>
+                  <div className="segmented seg-wrap" id="device-style-switcher" role="group" aria-label="Device mockup style">
+                    {DEVICE_STYLES.map((d) => (
+                      <button
+                        key={d.id}
+                        type="button"
+                        className={`seg-btn${(activePage.deviceStyle || 'phone') === d.id ? ' active' : ''}`}
+                        data-device={d.id}
+                        title={d.title}
+                        onClick={() => onPatchPage({ deviceStyle: d.id })}
+                      >
+                        {d.label}
                       </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {!isBoard && (
+                <div className="control-block">
+                  <label className="control-label">Finish Color</label>
+                  <div className="finish-swatches" id="finish-swatches" role="radiogroup" aria-label="Frame finish">
+                    {Templates.FINISHES.map((f) => (
+                      <button
+                        key={f.id}
+                        type="button"
+                        className={`finish-btn${f.id === activePage.finish ? ' active' : ''}`}
+                        data-finish={f.id}
+                        title={f.label}
+                        aria-label={f.label}
+                        style={f.id !== 'none' ? { background: `linear-gradient(135deg, ${f.edge}, ${f.body})` } : undefined}
+                        onClick={() => onPatchPage({ finish: f.id })}
+                      />
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {tpl.id === 'browser' && (
+                <div className="control-block">
+                  <label className="control-label" htmlFor="browser-url-input">Address Bar</label>
+                  <input
+                    type="text"
+                    id="browser-url-input"
+                    className="studio-input"
+                    value={activePage.browserUrl}
+                    spellCheck="false"
+                    onChange={(e) => onPatchPage({ browserUrl: e.target.value }, true)}
+                  />
+                </div>
+              )}
+
+              {!isBoard && (
+                <>
+                  <div className="control-grid-2">
+                    <RangeRow id="slider-scale" label="Scale" value={activePage.scale} min={60} max={130} display={`${activePage.scale}%`} onChange={(v) => onPatchPage({ scale: v }, true)} />
+                    <RangeRow id="slider-angle" label="Tilt" value={activePage.angle} min={-22} max={22} display={`${activePage.angle}°`} onChange={(v) => onPatchPage({ angle: v }, true)} />
+                  </div>
+
+                  <div className="control-grid-2">
+                    <RangeRow id="slider-shadow" label="Shadow" value={activePage.shadow} min={0} max={100} display={`${activePage.shadow}%`} onChange={(v) => onPatchPage({ shadow: v }, true)} />
+                    <RangeRow id="slider-radius" label="Corners" value={activePage.radius} min={0} max={36} display={`${activePage.radius}px`} onChange={(v) => onPatchPage({ radius: v }, true)} />
+                  </div>
+
+                  <div className="control-block">
+                    <div className="control-row">
+                      <label className="control-label">Shadow Style</label>
+                      <input
+                        type="color"
+                        id="shadow-color-input"
+                        className="mini-color mini-color-inline"
+                        value={activePage.shadowColor || '#0a0908'}
+                        title="Shadow tint color"
+                        onChange={(e) => onPatchPage({ shadowColor: e.target.value }, true)}
+                      />
                     </div>
-                  )}
+                    <div className="segmented seg-wrap" id="shadow-style-switcher" role="group" aria-label="Shadow style">
+                      {SHADOW_STYLES.map((s) => (
+                        <button
+                          key={s.id}
+                          type="button"
+                          className={`seg-btn${(activePage.shadowStyle || 'ambient') === s.id ? ' active' : ''}`}
+                          onClick={() => onPatchPage({ shadowStyle: s.id })}
+                        >
+                          {s.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <RangeRow
+                    id="slider-shadow-angle"
+                    label="Shadow Direction"
+                    value={activePage.shadowAngle ?? 135}
+                    min={0}
+                    max={360}
+                    display={`${activePage.shadowAngle ?? 135}°`}
+                    onChange={(v) => onPatchPage({ shadowAngle: v }, true)}
+                  />
                 </>
               )}
-            </div>
-          </details>
-        )}
 
-        {/* 2. Selected Board Item (Free Collage Board) */}
-        {isBoard && (
-          <details className="inspector-group" id="element-group" open>
-            <summary className="group-summary">
-              <span className="section-title">Selected Item</span>
-              <span className="mono-hint" id="selected-el-label">
-                {selEl ? (selEl.type === 'text' ? 'Text' : selEl.type === 'palette' ? 'Palette' : (selEl.frame || selEl.type || 'Card')) : 'None'}
-              </span>
-            </summary>
-            {selEl && (
-              <div className="group-body">
-                <ItemEditorFields
-                  item={selEl}
-                  assets={assets}
-                  idPrefix="el"
-                  scope="element"
-                  onChange={onElementChange}
-                  onAction={onBoardAction}
-                  onAlignItems={onAlignItems}
-                />
-              </div>
-            )}
-          </details>
-        )}
-
-        {/* 2b. Addable Elements & Floating Overlays (ALL pages) */}
-        <details className="inspector-group" id="overlays-group" open={Boolean(selOv || overlays.length)}>
-          <summary className="group-summary">
-            <span className="section-title">Add Elements</span>
-            <span className="mono-hint">{overlays.length} Added</span>
-          </summary>
-          <div className="group-body">
-            <div className="overlay-chips-row">
-              {[['text', '+ Text'], ['badge', '+ Badge'], ['divider', '+ Divider'], ['shape', '+ Glass'], ['watermark', '+ Logo']].map(([kind, lbl]) => (
-                <button key={kind} type="button" className="mini-action-btn" onClick={() => onAddOverlay(kind)}>
-                  {lbl}
-                </button>
-              ))}
-            </div>
-            {overlays.length > 0 && (
-              <div className="overlay-list">
-                {overlays.map((ov, i) => (
-                  <button
-                    key={ov.id}
-                    type="button"
-                    className={`overlay-pill${ov.id === activePage.selectedOverlayId ? ' active' : ''}`}
-                    onClick={() => onSelectOverlay(ov.id === activePage.selectedOverlayId ? null : ov.id)}
-                  >
-                    <span>{i + 1}. {ov.type}{ov.text ? `: ${String(ov.text).slice(0, 12)}` : ''}</span>
-                    {ov.locked && <span className="lock-tag">LOCK</span>}
-                  </button>
-                ))}
-              </div>
-            )}
-            {selOv && (
-              <div className="overlay-editor-wrap">
-                <ItemEditorFields
-                  item={selOv}
-                  assets={assets}
-                  idPrefix="ov"
-                  scope="overlay"
-                  onChange={onOverlayChange}
-                  onAction={onOverlayAction}
-                  onAlignItems={onAlignItems}
-                />
-              </div>
-            )}
-          </div>
-        </details>
-
-        {/* 2c. Per-Card Style (IG Carousel, IG Post, Multi-Grids) */}
-        {showCardStyle && onSlotStyleChange && (
-          <details className="inspector-group" id="card-style-group">
-            <summary className="group-summary">
-              <span className="section-title">Card Style</span>
-              <span className="mono-hint">{curSlotLabel}</span>
-            </summary>
-            <div className="group-body">
-              <div className="control-grid-2">
-                <RangeRow id="cs-tilt" label="Tilt" value={cardStyle.tilt || 0} min={-18} max={18} display={`${cardStyle.tilt || 0}°`} onChange={(v) => onSlotStyleChange({ tilt: v }, true)} />
-                <RangeRow id="cs-radius" label="Corners" value={cardStyle.radius ?? activePage.radius} min={0} max={36} display={`${cardStyle.radius ?? activePage.radius}px`} onChange={(v) => onSlotStyleChange({ radius: v }, true)} />
-              </div>
-              <div className="control-grid-2">
-                <RangeRow id="cs-shadow" label="Shadow" value={cardStyle.shadow ?? activePage.shadow} min={0} max={100} display={`${cardStyle.shadow ?? activePage.shadow}%`} onChange={(v) => onSlotStyleChange({ shadow: v }, true)} />
-                <RangeRow id="cs-border" label="Border" value={cardStyle.borderWidth ?? activePage.borderWidth} min={0} max={10} display={`${cardStyle.borderWidth ?? activePage.borderWidth}px`} onChange={(v) => onSlotStyleChange({ borderWidth: v }, true)} />
-              </div>
-              <div className="card-style-tint-row">
-                <label className="mini-color-chip">
-                  <span>Border</span>
-                  <input type="color" className="mini-color mini-color-inline" value={/^#[0-9a-f]{6}$/i.test(cardStyle.borderColor) ? cardStyle.borderColor : '#d47c54'} onChange={(e) => onSlotStyleChange({ borderColor: e.target.value, borderWidth: Math.max(1, cardStyle.borderWidth ?? 2) }, true)} />
-                </label>
-                <label className="mini-color-chip">
-                  <span>Tint</span>
-                  <input type="color" className="mini-color mini-color-inline" value={/^#[0-9a-f]{6}$/i.test(cardStyle.tint) ? cardStyle.tint : '#d47c54'} onChange={(e) => onSlotStyleChange({ tint: e.target.value }, true)} />
-                </label>
-                {cardStyle.tint && (
-                  <button type="button" className="text-btn subtle-btn" style={{ padding: '0 4px', fontSize: 10 }} onClick={() => onSlotStyleChange({ tint: '' })}>Clear</button>
-                )}
-              </div>
-              <div className="control-block" style={{ textAlign: 'right', marginTop: 6 }}>
-                <button type="button" className="text-btn subtle-btn" onClick={onResetSlotStyle}>Reset This Card Style</button>
-              </div>
-            </div>
-          </details>
-        )}
-
-        {/* 3. Multi-Grid Options */}
-        {tpl.isMulti && (
-          <details className="inspector-group" id="grid-group" open>
-            <summary className="group-summary">
-              <span className="section-title">Grid Layout</span>
-              <span className="mono-hint" id="grid-count-hint">{tpl.slots.length} Items</span>
-            </summary>
-            <div className="group-body">
-              <div className="control-block">
-                <label className="control-label">Default Cell Frame</label>
-                <div className="segmented seg-wrap" id="grid-frame-switcher">
-                  {FRAME_OPTS.map((f) => (
-                    <button
-                      key={f.id}
-                      type="button"
-                      className={`seg-btn${(activePage.gridFrame || 'card') === f.id ? ' active' : ''}`}
-                      onClick={() => onPatchPage({ gridFrame: f.id, slotFrames: {} })}
-                    >
-                      {f.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div className="control-grid-2">
-                <RangeRow id="slider-grid-gap" label="Gap" value={activePage.gridGap ?? 22} min={0} max={64} display={String(activePage.gridGap ?? 22)} onChange={(v) => onPatchPage({ gridGap: v }, true)} />
-                <RangeRow id="slider-grid-pad" label="Margin" value={activePage.gridPadding ?? 8} min={2} max={18} display={`${activePage.gridPadding ?? 8}%`} onChange={(v) => onPatchPage({ gridPadding: v }, true)} />
-              </div>
-
-              <div className="control-grid-2">
-                <RangeRow id="slider-border-width" label="Border" value={activePage.borderWidth ?? 0} min={0} max={8} display={`${activePage.borderWidth ?? 0}px`} onChange={(v) => onPatchPage({ borderWidth: v }, true)} />
-                <div className="control-block color-custom-row-stack">
-                  <label className="control-label" htmlFor="grid-border-color">Border Color</label>
-                  <input
-                    type="color"
-                    id="grid-border-color"
-                    className="mini-color"
-                    value={/^#[0-9a-f]{6}$/i.test(activePage.borderColor) ? activePage.borderColor : '#ffffff'}
-                    onChange={(e) => onPatchPage({ borderColor: e.target.value }, true)}
-                  />
-                </div>
-              </div>
-
-              <div className="control-block">
-                <div className="control-row">
-                  <label className="control-label" htmlFor="toggle-grid-numbers">Item Numbers (01, 02…)</label>
-                  <label className="toggle-switch">
-                    <input
-                      type="checkbox"
-                      id="toggle-grid-numbers"
-                      checked={Boolean(activePage.showGridNumbers)}
-                      onChange={(e) => onPatchPage({ showGridNumbers: e.target.checked })}
-                    />
-                    <span className="toggle-track" />
-                  </label>
-                </div>
-              </div>
-            </div>
-          </details>
-        )}
-
-        {/* 4. Frame & Look */}
-        <details className="inspector-group" open>
-          <summary className="group-summary">
-            <span className="section-title">Frame &amp; Look</span>
-            <span className="mono-hint" id="active-template-badge">{tpl.name}</span>
-          </summary>
-          <div className="group-body">
-            {showDevice && (
-              <div className="control-block" id="device-style-group">
-                <label className="control-label">Device / Mockup Style</label>
-                <div className="segmented seg-wrap" id="device-style-switcher" role="group" aria-label="Device mockup style">
-                  {DEVICE_STYLES.map((d) => (
-                    <button
-                      key={d.id}
-                      type="button"
-                      className={`seg-btn${(activePage.deviceStyle || 'phone') === d.id ? ' active' : ''}`}
-                      data-device={d.id}
-                      title={d.title}
-                      onClick={() => onPatchPage({ deviceStyle: d.id })}
-                    >
-                      {d.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            <div className="control-block">
-              <label className="control-label">Finish Color</label>
-              <div className="finish-swatches" id="finish-swatches" role="radiogroup" aria-label="Frame finish">
-                {Templates.FINISHES.map((f) => (
-                  <button
-                    key={f.id}
-                    type="button"
-                    className={`finish-btn${f.id === activePage.finish ? ' active' : ''}`}
-                    data-finish={f.id}
-                    title={f.label}
-                    aria-label={f.label}
-                    style={f.id !== 'none' ? { background: `linear-gradient(135deg, ${f.edge}, ${f.body})` } : undefined}
-                    onClick={() => onPatchPage({ finish: f.id })}
-                  />
-                ))}
-              </div>
-            </div>
-
-            {tpl.id === 'browser' && (
-              <div className="control-block">
-                <label className="control-label" htmlFor="browser-url-input">Address Bar</label>
-                <input
-                  type="text"
-                  id="browser-url-input"
-                  className="studio-input"
-                  value={activePage.browserUrl}
-                  spellCheck="false"
-                  onChange={(e) => onPatchPage({ browserUrl: e.target.value }, true)}
-                />
-              </div>
-            )}
-
-            <div className="control-grid-2">
-              <RangeRow id="slider-scale" label="Scale" value={activePage.scale} min={60} max={130} display={`${activePage.scale}%`} onChange={(v) => onPatchPage({ scale: v }, true)} />
-              <RangeRow id="slider-angle" label="Tilt" value={activePage.angle} min={-22} max={22} display={`${activePage.angle}°`} onChange={(v) => onPatchPage({ angle: v }, true)} />
-            </div>
-
-            <div className="control-grid-2">
-              <RangeRow id="slider-shadow" label="Shadow" value={activePage.shadow} min={0} max={100} display={`${activePage.shadow}%`} onChange={(v) => onPatchPage({ shadow: v }, true)} />
-              <RangeRow id="slider-radius" label="Corners" value={activePage.radius} min={0} max={36} display={`${activePage.radius}px`} onChange={(v) => onPatchPage({ radius: v }, true)} />
-            </div>
-
-            <div className="control-block">
-              <div className="control-row">
-                <label className="control-label">Shadow Style</label>
-                <input
-                  type="color"
-                  id="shadow-color-input"
-                  className="mini-color mini-color-inline"
-                  value={activePage.shadowColor || '#0a0908'}
-                  title="Shadow tint color"
-                  onChange={(e) => onPatchPage({ shadowColor: e.target.value }, true)}
-                />
-              </div>
-              <div className="segmented seg-wrap" id="shadow-style-switcher" role="group" aria-label="Shadow style">
-                {SHADOW_STYLES.map((s) => (
-                  <button
-                    key={s.id}
-                    type="button"
-                    className={`seg-btn${(activePage.shadowStyle || 'ambient') === s.id ? ' active' : ''}`}
-                    onClick={() => onPatchPage({ shadowStyle: s.id })}
-                  >
-                    {s.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <RangeRow
-              id="slider-shadow-angle"
-              label="Shadow Direction"
-              value={activePage.shadowAngle ?? 135}
-              min={0}
-              max={360}
-              display={`${activePage.shadowAngle ?? 135}°`}
-              onChange={(v) => onPatchPage({ shadowAngle: v }, true)}
-            />
-
-            {onCustomSize && (
-              <div className="control-block">
-                <label className="control-label">Page Size (W × H px)</label>
-                <div className="inspector-size-row">
-                  <input
-                    type="number"
-                    id="inspector-size-w"
-                    className="studio-input mini-num"
-                    min="200"
-                    max="4096"
-                    value={sizeW}
-                    onChange={(e) => setSizeW(e.target.value)}
-                    aria-label="Page width pixels"
-                  />
-                  <span className="mono-meta">×</span>
-                  <input
-                    type="number"
-                    id="inspector-size-h"
-                    className="studio-input mini-num"
-                    min="200"
-                    max="4096"
-                    value={sizeH}
-                    onChange={(e) => setSizeH(e.target.value)}
-                    aria-label="Page height pixels"
-                  />
-                  <button
-                    type="button"
-                    id="inspector-apply-size-btn"
-                    className="mini-action-btn"
-                    onClick={() => {
-                      const w = Math.max(200, Math.min(4096, Math.round(Number(sizeW) || ratioSpec.width)));
-                      const h = Math.max(200, Math.min(4096, Math.round(Number(sizeH) || ratioSpec.height)));
-                      onCustomSize(w, h);
-                    }}
-                  >
-                    Set
-                  </button>
-                </div>
-              </div>
-            )}
-          </div>
-        </details>
-
-        {/* 5. Image & Adjust */}
-        <details className="inspector-group">
-          <summary className="group-summary">
-            <span className="section-title">Image &amp; Adjust</span>
-            <span className="mono-hint" id="active-slot-label">{curSlotLabel}</span>
-          </summary>
-          <div className="group-body">
-            <div className="control-block">
-              <div className="segmented" id="fit-switcher" role="group" aria-label="Image fit mode">
-                {[['cover', 'Fill'], ['contain', 'Fit'], ['smart', 'Smart Fit']].map(([id, label]) => (
-                  <button
-                    key={id}
-                    type="button"
-                    className={`seg-btn${media.fit === id ? ' active' : ''}`}
-                    onClick={() => onMediaChange({ fit: id })}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="control-block">
-              <div className="mini-transform-row">
-                <button type="button" className="mini-action-btn" id="img-rot-btn" onClick={onRotate}>↻ 90°</button>
-                <button type="button" className={`mini-action-btn${media.flipH ? ' active' : ''}`} id="img-fliph-btn" onClick={onFlipH}>⇄ Flip H</button>
-                <button type="button" className={`mini-action-btn${media.flipV ? ' active' : ''}`} id="img-flipv-btn" onClick={onFlipV}>⇅ Flip V</button>
-              </div>
-            </div>
-
-            {tpl.supportsGuides && (
-              <div className="control-block" id="guides-toggle-row">
-                <div className="control-row">
-                  <label className="control-label" htmlFor="toggle-guides">Safe-Zone Guides</label>
-                  <label className="toggle-switch">
-                    <input
-                      type="checkbox"
-                      id="toggle-guides"
-                      checked={Boolean(activePage.showGuides)}
-                      onChange={(e) => onPatchPage({ showGuides: e.target.checked })}
-                    />
-                    <span className="toggle-track" />
-                  </label>
-                </div>
-              </div>
-            )}
-
-            <RangeRow id="slider-media-zoom" label="Zoom" value={media.zoom} min={100} max={200} display={`${media.zoom}%`} onChange={(v) => onMediaChange({ zoom: v }, true)} />
-
-            <div className="control-grid-2">
-              <RangeRow id="slider-pan-x" label="Move X" value={media.panX} min={-100} max={100} display={String(media.panX)} onChange={(v) => onMediaChange({ panX: v }, true)} />
-              <RangeRow id="slider-pan-y" label="Move Y" value={media.panY} min={-100} max={100} display={String(media.panY)} onChange={(v) => onMediaChange({ panY: v }, true)} />
-            </div>
-            <div className="control-grid-2">
-              <RangeRow id="slider-bright" label="Light" value={media.brightness ?? 100} min={50} max={150} display={`${media.brightness ?? 100}%`} onChange={(v) => onMediaChange({ brightness: v }, true)} />
-              <RangeRow id="slider-contrast" label="Contrast" value={media.contrast ?? 100} min={50} max={150} display={`${media.contrast ?? 100}%`} onChange={(v) => onMediaChange({ contrast: v }, true)} />
-            </div>
-            <div className="control-grid-2">
-              <RangeRow id="slider-sat" label="Color" value={media.saturation ?? 100} min={0} max={200} display={`${media.saturation ?? 100}%`} onChange={(v) => onMediaChange({ saturation: v }, true)} />
-              <RangeRow id="slider-blur" label="Blur" value={media.blur ?? 0} min={0} max={12} display={`${media.blur ?? 0}px`} onChange={(v) => onMediaChange({ blur: v }, true)} />
-            </div>
-
-            <div className="control-block" style={{ textAlign: 'right' }}>
-              <button type="button" className="text-btn subtle-btn" id="reset-img-adjust-btn" onClick={onResetMedia}>Reset Image Adjustments</button>
-            </div>
-          </div>
-        </details>
-
-        {/* 6. Instagram Card Meta */}
-        {showIG && (
-          <details className="inspector-group" id="ig-meta-group">
-            <summary className="group-summary">
-              <span className="section-title">Instagram Card</span>
-              <span className="mono-hint" id="ig-slot-hint">{curSlotLabel}</span>
-            </summary>
-            <div className="group-body">
-              <div className="control-grid-2">
+              {onCustomSize && (
                 <div className="control-block">
-                  <label className="control-label" htmlFor="ig-handle-input">@Handle</label>
-                  <input type="text" id="ig-handle-input" className="studio-input" placeholder="atelierkova" spellCheck="false" value={igMeta.handle || ''} onChange={(e) => onIGMetaChange({ handle: e.target.value }, true)} />
-                </div>
-                <div className="control-block">
-                  <label className="control-label" htmlFor="ig-likes-input">Likes</label>
-                  <input type="text" id="ig-likes-input" className="studio-input" placeholder="1,482 likes" value={igMeta.likes || ''} onChange={(e) => onIGMetaChange({ likes: e.target.value }, true)} />
-                </div>
-              </div>
-              <div className="control-block">
-                <label className="control-label" htmlFor="ig-subtitle-input">Location / Subtitle</label>
-                <input type="text" id="ig-subtitle-input" className="studio-input" placeholder="Brand Showcase" value={igMeta.subtitle || ''} onChange={(e) => onIGMetaChange({ subtitle: e.target.value }, true)} />
-              </div>
-              <div className="control-block">
-                <label className="control-label" htmlFor="ig-caption-input">Post Caption</label>
-                <input type="text" id="ig-caption-input" className="studio-input" placeholder="Swipe to see more…" value={igMeta.caption || ''} onChange={(e) => onIGMetaChange({ caption: e.target.value }, true)} />
-              </div>
-              <div className="mini-toggle-row">
-                <label className="mini-check">
-                  <input type="checkbox" checked={igMeta.verified !== undefined ? Boolean(igMeta.verified) : true} onChange={(e) => onIGMetaChange({ verified: e.target.checked })} />
-                  <span>Verified Blue Check</span>
-                </label>
-                <label className="mini-check">
-                  <input type="checkbox" checked={igMeta.liked !== undefined ? Boolean(igMeta.liked) : defaultLiked} onChange={(e) => onIGMetaChange({ liked: e.target.checked })} />
-                  <span>Red Heart Liked</span>
-                </label>
-              </div>
-            </div>
-          </details>
-        )}
-
-        {/* 7. Background & Lighting */}
-        <details className="inspector-group" open>
-          <summary className="group-summary">
-            <span className="section-title">Background</span>
-            <button type="button" className="text-btn" id="bg-upload-btn" onClick={(e) => { e.stopPropagation(); bgInputRef.current?.click(); }}>Photo</button>
-            <input ref={bgInputRef} type="file" id="bg-file-input" accept="image/*" hidden onChange={(e) => { if (e.target.files?.[0]) onUploadBackdrop(e.target.files[0]); e.target.value = ''; }} />
-          </summary>
-          <div className="group-body">
-            <div className="backdrop-grid" id="backdrop-grid" role="radiogroup" aria-label="Backdrop presets">
-              {Templates.BACKDROPS.map((bg) => (
-                <button
-                  key={bg.id}
-                  type="button"
-                  className={`bg-swatch${bg.id === activePage.backdrop ? ' active' : ''}${bg.type === 'transparent' ? ' transparent-bg' : ''}`}
-                  title={bg.label}
-                  style={
-                    bg.type === 'image'
-                      ? { backgroundImage: `url('${bg.thumb}')` }
-                      : bg.type === 'gradient'
-                        ? { background: `linear-gradient(135deg, ${bg.from}, ${bg.to})` }
-                        : undefined
-                  }
-                  onClick={() => onPatchPage({ backdrop: bg.id })}
-                />
-              ))}
-            </div>
-
-            <div className="control-block">
-              <div className="control-row">
-                <label className="control-label">Smart From Asset</label>
-                <span className="mono-hint">Auto-tuned</span>
-              </div>
-              <div className="smart-bg-grid" id="smart-bg-grid" role="radiogroup" aria-label="Asset-matched backgrounds">
-                {smartBackdropSchemes.map((s) => (
-                  <button
-                    key={s.id}
-                    type="button"
-                    className={`smart-bg-card${activePage.backdrop === s.id ? ' active' : ''}`}
-                    title={`${s.label} — ${s.desc}`}
-                    onClick={() => onPatchPage({ backdrop: s.id })}
-                  >
-                    <span className="smart-bg-swatch" style={{ background: s.preview }} />
-                    <span className="smart-bg-label">{s.label}</span>
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="control-block">
-              <div className="control-row">
-                <label className="control-label">Brand Colors</label>
-                <button type="button" className="text-btn subtle-btn" onClick={() => onPatchPage({ backdrop: 'palette-gradient' })}>Use Gradient</button>
-              </div>
-              <div className="palette-strip" id="palette-strip" aria-label="Auto-extracted colors">
-                {(activePage.palette || []).map((hex) => (
-                  <button
-                    key={hex}
-                    type="button"
-                    className="palette-chip"
-                    style={{ background: hex }}
-                    title={`Use ${hex.toUpperCase()} as background`}
-                    onClick={() => onPickPaletteColor(hex)}
-                  />
-                ))}
-              </div>
-            </div>
-
-            <div className="control-block">
-              <div className="control-row">
-                <label className="control-label">Custom Colors</label>
-                <label className="mini-check">
-                  <input
-                    type="checkbox"
-                    id="toggle-custom-gradient"
-                    checked={Boolean(activePage.customBgGradient)}
-                    onChange={(e) => onPatchPage({ customBgGradient: e.target.checked, backdrop: 'custom-color' })}
-                  />
-                  <span>2-Color</span>
-                </label>
-              </div>
-              <div className="color-duo-row">
-                <div className="color-picker-wrap">
-                  <input type="color" id="custom-bg-color" value={activePage.customBgColor} onChange={(e) => onPatchPage({ customBgColor: e.target.value, backdrop: 'custom-color' }, true)} />
-                  <span className="mono-val">{activePage.customBgColor.toUpperCase()}</span>
-                </div>
-                {activePage.customBgGradient && (
-                  <div className="color-picker-wrap">
-                    <input type="color" id="custom-bg-color2" value={activePage.customBgColor2 || '#c8b8a6'} onChange={(e) => onPatchPage({ customBgColor2: e.target.value, backdrop: 'custom-color' }, true)} />
-                    <span className="mono-val">{(activePage.customBgColor2 || '#C8B8A6').toUpperCase()}</span>
+                  <label className="control-label">Page Size (W × H px)</label>
+                  <div className="inspector-size-row">
+                    <input
+                      type="number"
+                      id="inspector-size-w"
+                      className="studio-input mini-num"
+                      min="200"
+                      max="4096"
+                      value={sizeW}
+                      onChange={(e) => setSizeW(e.target.value)}
+                      aria-label="Page width pixels"
+                    />
+                    <span className="mono-meta">×</span>
+                    <input
+                      type="number"
+                      id="inspector-size-h"
+                      className="studio-input mini-num"
+                      min="200"
+                      max="4096"
+                      value={sizeH}
+                      onChange={(e) => setSizeH(e.target.value)}
+                      aria-label="Page height pixels"
+                    />
+                    <button
+                      type="button"
+                      id="inspector-apply-size-btn"
+                      className="mini-action-btn"
+                      onClick={() => {
+                        const w = Math.max(200, Math.min(4096, Math.round(Number(sizeW) || ratioSpec.width)));
+                        const h = Math.max(200, Math.min(4096, Math.round(Number(sizeH) || ratioSpec.height)));
+                        onCustomSize(w, h);
+                      }}
+                    >
+                      Set
+                    </button>
                   </div>
+                </div>
+              )}
+            </section>
+
+            {tpl.isMulti && (
+              <section className="inspector-pane-section" id="grid-group">
+                <div className="pane-header">
+                  <span className="section-title">Grid Layout</span>
+                  <span className="mono-hint" id="grid-count-hint">{tpl.slots.length} Items</span>
+                </div>
+                <div className="control-block">
+                  <label className="control-label">Default Cell Frame</label>
+                  <div className="segmented seg-wrap" id="grid-frame-switcher">
+                    {FRAME_OPTS.map((f) => (
+                      <button
+                        key={f.id}
+                        type="button"
+                        className={`seg-btn${(activePage.gridFrame || 'card') === f.id ? ' active' : ''}`}
+                        onClick={() => onPatchPage({ gridFrame: f.id, slotFrames: {} })}
+                      >
+                        {f.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="control-grid-2">
+                  <RangeRow id="slider-grid-gap" label="Gap" value={activePage.gridGap ?? 22} min={0} max={64} display={String(activePage.gridGap ?? 22)} onChange={(v) => onPatchPage({ gridGap: v }, true)} />
+                  <RangeRow id="slider-grid-pad" label="Margin" value={activePage.gridPadding ?? 8} min={2} max={18} display={`${activePage.gridPadding ?? 8}%`} onChange={(v) => onPatchPage({ gridPadding: v }, true)} />
+                </div>
+
+                <div className="control-grid-2">
+                  <RangeRow id="slider-border-width" label="Border" value={activePage.borderWidth ?? 0} min={0} max={8} display={`${activePage.borderWidth ?? 0}px`} onChange={(v) => onPatchPage({ borderWidth: v }, true)} />
+                  <div className="control-block color-custom-row-stack">
+                    <label className="control-label" htmlFor="grid-border-color">Border Color</label>
+                    <input
+                      type="color"
+                      id="grid-border-color"
+                      className="mini-color"
+                      value={/^#[0-9a-f]{6}$/i.test(activePage.borderColor) ? activePage.borderColor : '#ffffff'}
+                      onChange={(e) => onPatchPage({ borderColor: e.target.value }, true)}
+                    />
+                  </div>
+                </div>
+
+                <div className="control-block">
+                  <div className="control-row">
+                    <label className="control-label" htmlFor="toggle-grid-numbers">Item Numbers (01, 02…)</label>
+                    <label className="toggle-switch">
+                      <input
+                        type="checkbox"
+                        id="toggle-grid-numbers"
+                        checked={Boolean(activePage.showGridNumbers)}
+                        onChange={(e) => onPatchPage({ showGridNumbers: e.target.checked })}
+                      />
+                      <span className="toggle-track" />
+                    </label>
+                  </div>
+                </div>
+              </section>
+            )}
+
+            {showCardStyle && onSlotStyleChange && (
+              <section className="inspector-pane-section" id="card-style-group">
+                <div className="pane-header">
+                  <span className="section-title">Selected Card</span>
+                  <span className="mono-hint">{curSlotLabel}</span>
+                </div>
+                <div className="control-grid-2">
+                  <RangeRow id="cs-tilt" label="Tilt" value={cardStyle.tilt || 0} min={-18} max={18} display={`${cardStyle.tilt || 0}°`} onChange={(v) => onSlotStyleChange({ tilt: v }, true)} />
+                  <RangeRow id="cs-radius" label="Corners" value={cardStyle.radius ?? activePage.radius} min={0} max={36} display={`${cardStyle.radius ?? activePage.radius}px`} onChange={(v) => onSlotStyleChange({ radius: v }, true)} />
+                </div>
+                <div className="control-grid-2">
+                  <RangeRow id="cs-shadow" label="Shadow" value={cardStyle.shadow ?? activePage.shadow} min={0} max={100} display={`${cardStyle.shadow ?? activePage.shadow}%`} onChange={(v) => onSlotStyleChange({ shadow: v }, true)} />
+                  <RangeRow id="cs-border" label="Border" value={cardStyle.borderWidth ?? activePage.borderWidth} min={0} max={10} display={`${cardStyle.borderWidth ?? activePage.borderWidth}px`} onChange={(v) => onSlotStyleChange({ borderWidth: v }, true)} />
+                </div>
+                <div className="card-style-tint-row">
+                  <label className="mini-color-chip">
+                    <span>Border</span>
+                    <input type="color" className="mini-color mini-color-inline" value={/^#[0-9a-f]{6}$/i.test(cardStyle.borderColor) ? cardStyle.borderColor : '#d47c54'} onChange={(e) => onSlotStyleChange({ borderColor: e.target.value, borderWidth: Math.max(1, cardStyle.borderWidth ?? 2) }, true)} />
+                  </label>
+                  <label className="mini-color-chip">
+                    <span>Tint</span>
+                    <input type="color" className="mini-color mini-color-inline" value={/^#[0-9a-f]{6}$/i.test(cardStyle.tint) ? cardStyle.tint : '#d47c54'} onChange={(e) => onSlotStyleChange({ tint: e.target.value }, true)} />
+                  </label>
+                  {cardStyle.tint && (
+                    <button type="button" className="text-btn subtle-btn" style={{ padding: '0 4px', fontSize: 10 }} onClick={() => onSlotStyleChange({ tint: '' })}>Clear</button>
+                  )}
+                </div>
+                <div className="control-block" style={{ textAlign: 'right', marginTop: 4 }}>
+                  <button type="button" className="text-btn subtle-btn" onClick={onResetSlotStyle}>Reset This Card</button>
+                </div>
+              </section>
+            )}
+
+            {isBoard && (
+              <section className="inspector-pane-section" id="element-group">
+                <div className="pane-header">
+                  <span className="section-title">Selected Board Item</span>
+                  <span className="mono-hint" id="selected-el-label">
+                    {selEl ? (selEl.type === 'text' ? 'Text' : selEl.type === 'palette' ? 'Palette' : (selEl.frame || selEl.type || 'Card')) : 'None'}
+                  </span>
+                </div>
+                {selEl ? (
+                  <ItemEditorFields
+                    item={selEl}
+                    assets={assets}
+                    idPrefix="el"
+                    scope="element"
+                    onChange={onElementChange}
+                    onAction={onBoardAction}
+                    onAlignItems={onAlignItems}
+                  />
+                ) : (
+                  <p className="inline-hint">Click any element on the board to customize it.</p>
                 )}
-              </div>
-            </div>
+              </section>
+            )}
 
-            <div className="control-grid-2">
-              <div className="control-block">
-                <label className="control-label">Gradient</label>
-                <div className="segmented" id="grad-type-switcher">
-                  {[['linear', 'Linear'], ['radial', 'Radial']].map(([id, label]) => (
-                    <button key={id} type="button" className={`seg-btn${(activePage.gradientType || 'linear') === id ? ' active' : ''}`} onClick={() => onPatchPage({ gradientType: id })}>
-                      {label}
-                    </button>
-                  ))}
-                </div>
+            <section className="inspector-pane-section" id="overlays-group">
+              <div className="pane-header">
+                <span className="section-title">Floating Elements</span>
+                <span className="mono-hint">{overlays.length} Added</span>
               </div>
-              <RangeRow id="slider-grad-angle" label="Angle" value={activePage.gradientAngle ?? 135} min={0} max={360} display={`${activePage.gradientAngle ?? 135}°`} onChange={(v) => onPatchPage({ gradientAngle: v }, true)} />
-            </div>
-
-            <div className="control-block">
-              <label className="control-label">Pattern</label>
-              <div className="segmented seg-wrap" id="pattern-switcher">
-                {[['none', 'None'], ['dots', 'Dots'], ['grid', 'Lines']].map(([id, label]) => (
-                  <button key={id} type="button" className={`seg-btn${(activePage.bgPattern || 'none') === id ? ' active' : ''}`} onClick={() => onPatchPage({ bgPattern: id })}>
-                    {label}
+              <div className="overlay-chips-row">
+                {[['text', '+ Text'], ['badge', '+ Badge'], ['divider', '+ Divider'], ['shape', '+ Glass'], ['watermark', '+ Logo']].map(([kind, lbl]) => (
+                  <button key={kind} type="button" className="mini-action-btn" onClick={() => onAddOverlay(kind)}>
+                    {lbl}
                   </button>
                 ))}
               </div>
-            </div>
+              {overlays.length > 0 && (
+                <div className="overlay-list">
+                  {overlays.map((ov, i) => (
+                    <button
+                      key={ov.id}
+                      type="button"
+                      className={`overlay-pill${ov.id === activePage.selectedOverlayId ? ' active' : ''}`}
+                      onClick={() => onSelectOverlay(ov.id === activePage.selectedOverlayId ? null : ov.id)}
+                    >
+                      <span>{i + 1}. {ov.type}{ov.text ? `: ${String(ov.text).slice(0, 12)}` : ''}</span>
+                      {ov.locked && <span className="lock-tag">LOCK</span>}
+                    </button>
+                  ))}
+                </div>
+              )}
+              {selOv && (
+                <div className="overlay-editor-wrap">
+                  <ItemEditorFields
+                    item={selOv}
+                    assets={assets}
+                    idPrefix="ov"
+                    scope="overlay"
+                    onChange={onOverlayChange}
+                    onAction={onOverlayAction}
+                    onAlignItems={onAlignItems}
+                  />
+                </div>
+              )}
+            </section>
+          </>
+        )}
 
-            <div className="control-block">
-              <label className="control-label">Light Shadow</label>
-              <div className="segmented seg-wrap" id="gobo-switcher">
-                {[['none', 'Clean'], ['window', 'Window'], ['foliage', 'Leaf'], ['spotlight', 'Spot']].map(([id, label]) => (
-                  <button key={id} type="button" className={`seg-btn${activePage.gobo === id ? ' active' : ''}`} onClick={() => onPatchPage({ gobo: id })}>
-                    {label}
+        {/* ==================== TAB 3: IMAGE ==================== */}
+        {activeTab === 'image' && (
+          <>
+            {hasStoryWarning && (
+              <div className={`story-collision-banner risk-${storyCollision.risk}`} id="story-collision-banner" role="alert">
+                <div className="story-collision-title">
+                  <span className="warn-dot" />
+                  <strong>UI covers artwork</strong>
+                </div>
+                <p className="story-collision-desc">{storyCollision.message}</p>
+                <div className="story-collision-actions">
+                  <button
+                    type="button"
+                    id="story-safe-fit-btn"
+                    className="mini-action-btn accent-btn"
+                    onClick={() => onPatchPage({ storySafeFit: true })}
+                  >
+                    Fit in Safe Zone
                   </button>
-                ))}
+                  <button
+                    type="button"
+                    id="story-hide-ui-btn"
+                    className="mini-action-btn"
+                    onClick={() => onPatchPage({ storyChrome: 'off', storySafeFit: false })}
+                  >
+                    Hide Story UI
+                  </button>
+                </div>
               </div>
-            </div>
+            )}
 
-            <div className="control-grid-2">
-              <RangeRow id="slider-grain" label="Grain" value={activePage.grain} min={0} max={60} display={`${activePage.grain}%`} onChange={(v) => onPatchPage({ grain: v }, true)} />
-              <RangeRow id="slider-vignette" label="Vignette" value={activePage.vignette} min={0} max={80} display={`${activePage.vignette}%`} onChange={(v) => onPatchPage({ vignette: v }, true)} />
-            </div>
-          </div>
-        </details>
+            {isStory && (
+              <section className="inspector-pane-section" id="story-controls-section">
+                <div className="pane-header">
+                  <span className="section-title">Story UI &amp; Safe Zone</span>
+                  <span className="mono-hint">{isStorySafe ? 'Safe Fit' : storyChrome}</span>
+                </div>
+                <div className="control-block">
+                  <label className="control-label">Story Overlay</label>
+                  <div className="segmented" id="story-chrome-switcher">
+                    {[['full', 'Full UI'], ['minimal', 'Bars'], ['off', 'Off']].map(([id, label]) => (
+                      <button
+                        key={id}
+                        type="button"
+                        className={`seg-btn${storyChrome === id ? ' active' : ''}`}
+                        onClick={() => onPatchPage({ storyChrome: id })}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div className="control-block">
+                  <div className="control-row">
+                    <label className="control-label" htmlFor="toggle-story-safe-fit">Fit Inside Safe Zone</label>
+                    <label className="toggle-switch">
+                      <input
+                        type="checkbox"
+                        id="toggle-story-safe-fit"
+                        checked={isStorySafe}
+                        onChange={(e) => {
+                          onPatchPage({ storySafeFit: e.target.checked });
+                          if (!e.target.checked && media.fit === 'safe') onMediaChange({ fit: 'cover' });
+                        }}
+                      />
+                      <span className="toggle-track" />
+                    </label>
+                  </div>
+                </div>
+                <div className="control-block" id="guides-toggle-row">
+                  <div className="control-row">
+                    <label className="control-label" htmlFor="toggle-guides">Show Safe-Zone Guide</label>
+                    <label className="toggle-switch">
+                      <input
+                        type="checkbox"
+                        id="toggle-guides"
+                        checked={Boolean(activePage.showGuides)}
+                        onChange={(e) => onPatchPage({ showGuides: e.target.checked })}
+                      />
+                      <span className="toggle-track" />
+                    </label>
+                  </div>
+                </div>
+              </section>
+            )}
 
-        {/* 8. Caption Text */}
-        <details className="inspector-group">
-          <summary className="group-summary">
-            <span className="section-title">Caption Text</span>
-            <label className="toggle-switch" onClick={(e) => e.stopPropagation()}>
-              <input type="checkbox" id="toggle-caption" checked={Boolean(activePage.showCaption)} onChange={(e) => onPatchPage({ showCaption: e.target.checked })} />
-              <span className="toggle-track" />
-            </label>
-          </summary>
-          <div className={`group-body caption-controls${activePage.showCaption ? '' : ' disabled'}`} id="caption-controls">
-            <div className="control-grid-2">
+            <section className="inspector-pane-section">
+              <div className="pane-header">
+                <span className="section-title">Image Fit &amp; Adjust</span>
+                <span className="mono-hint" id="active-slot-label">{curSlotLabel}</span>
+              </div>
+
               <div className="control-block">
-                <label className="control-label">Position</label>
-                <div className="segmented" id="caption-pos-switcher">
-                  {[['bottom', 'Bot'], ['top', 'Top'], ['corner', 'Cor'], ['free', 'Free']].map(([id, label]) => (
-                    <button key={id} type="button" className={`seg-btn${(activePage.captionPos || 'bottom') === id ? ' active' : ''}`} onClick={() => onPatchPage({ captionPos: id })}>
+                <div className="segmented" id="fit-switcher" role="group" aria-label="Image fit mode">
+                  {(isStory
+                    ? [['cover', 'Fill'], ['contain', 'Fit'], ['smart', 'Smart'], ['safe', 'Safe']]
+                    : [['cover', 'Fill'], ['contain', 'Fit'], ['smart', 'Smart Fit']]
+                  ).map(([id, label]) => (
+                    <button
+                      key={id}
+                      type="button"
+                      className={`seg-btn${(isStory && id === 'safe' ? isStorySafe : (!isStorySafe && media.fit === id)) ? ' active' : ''}`}
+                      onClick={() => {
+                        if (id === 'safe') {
+                          onPatchPage({ storySafeFit: true });
+                        } else {
+                          if (isStorySafe) onPatchPage({ storySafeFit: false });
+                          onMediaChange({ fit: id });
+                        }
+                      }}
+                    >
                       {label}
                     </button>
                   ))}
                 </div>
               </div>
+
               <div className="control-block">
-                <label className="control-label">Font</label>
-                <div className="segmented" id="caption-font-switcher">
-                  {[['serif', 'Ser'], ['sans', 'San'], ['mono', 'Mon']].map(([id, label]) => (
-                    <button key={id} type="button" className={`seg-btn${(activePage.captionFont || 'serif') === id ? ' active' : ''}`} onClick={() => onPatchPage({ captionFont: id })}>
-                      {label}
-                    </button>
-                  ))}
+                <div className="mini-transform-row">
+                  <button type="button" className="mini-action-btn" id="img-rot-btn" onClick={onRotate}>↻ 90°</button>
+                  <button type="button" className={`mini-action-btn${media.flipH ? ' active' : ''}`} id="img-fliph-btn" onClick={onFlipH}>⇄ Flip H</button>
+                  <button type="button" className={`mini-action-btn${media.flipV ? ' active' : ''}`} id="img-flipv-btn" onClick={onFlipV}>⇅ Flip V</button>
                 </div>
               </div>
-            </div>
 
-            {activePage.captionPos === 'free' && (
+              {!isStory && tpl.supportsGuides && (
+                <div className="control-block" id="guides-toggle-row">
+                  <div className="control-row">
+                    <label className="control-label" htmlFor="toggle-guides">Safe-Zone Guides</label>
+                    <label className="toggle-switch">
+                      <input
+                        type="checkbox"
+                        id="toggle-guides"
+                        checked={Boolean(activePage.showGuides)}
+                        onChange={(e) => onPatchPage({ showGuides: e.target.checked })}
+                      />
+                      <span className="toggle-track" />
+                    </label>
+                  </div>
+                </div>
+              )}
+
+              <RangeRow id="slider-media-zoom" label="Zoom" value={media.zoom} min={100} max={200} display={`${media.zoom}%`} onChange={(v) => onMediaChange({ zoom: v }, true)} />
+
               <div className="control-grid-2">
-                <RangeRow id="caption-x-slider" label="Free X" value={Math.round((activePage.captionX ?? 0.5) * 100)} min={5} max={95} display={`${Math.round((activePage.captionX ?? 0.5) * 100)}%`} onChange={(v) => onPatchPage({ captionX: v / 100 }, true)} />
-                <RangeRow id="caption-y-slider" label="Free Y" value={Math.round((activePage.captionY ?? 0.9) * 100)} min={5} max={95} display={`${Math.round((activePage.captionY ?? 0.9) * 100)}%`} onChange={(v) => onPatchPage({ captionY: v / 100 }, true)} />
+                <RangeRow id="slider-pan-x" label="Move X" value={media.panX} min={-100} max={100} display={String(media.panX)} onChange={(v) => onMediaChange({ panX: v }, true)} />
+                <RangeRow id="slider-pan-y" label="Move Y" value={media.panY} min={-100} max={100} display={String(media.panY)} onChange={(v) => onMediaChange({ panY: v }, true)} />
               </div>
-            )}
-
-            <div className="control-grid-2">
-              <div className="control-block">
-                <label className="control-label">Weight</label>
-                <div className="segmented" id="caption-weight-switcher">
-                  {[400, 600, 700].map((w) => (
-                    <button key={w} type="button" className={`seg-btn${(activePage.captionWeight || 400) === w ? ' active' : ''}`} onClick={() => onPatchPage({ captionWeight: w })}>
-                      {w}
-                    </button>
-                  ))}
-                </div>
+              <div className="control-grid-2">
+                <RangeRow id="slider-bright" label="Light" value={media.brightness ?? 100} min={50} max={150} display={`${media.brightness ?? 100}%`} onChange={(v) => onMediaChange({ brightness: v }, true)} />
+                <RangeRow id="slider-contrast" label="Contrast" value={media.contrast ?? 100} min={50} max={150} display={`${media.contrast ?? 100}%`} onChange={(v) => onMediaChange({ contrast: v }, true)} />
               </div>
-              <div className="control-block">
-                <label className="control-label">Align</label>
-                <div className="segmented" id="caption-align-switcher">
-                  {[['left', 'L'], ['center', 'C'], ['right', 'R']].map(([id, label]) => (
-                    <button key={id} type="button" className={`seg-btn${(activePage.captionAlign || 'left') === id ? ' active' : ''}`} onClick={() => onPatchPage({ captionAlign: id })}>
-                      {label}
-                    </button>
-                  ))}
-                </div>
+              <div className="control-grid-2">
+                <RangeRow id="slider-sat" label="Color" value={media.saturation ?? 100} min={0} max={200} display={`${media.saturation ?? 100}%`} onChange={(v) => onMediaChange({ saturation: v }, true)} />
+                <RangeRow id="slider-blur" label="Blur" value={media.blur ?? 0} min={0} max={12} display={`${media.blur ?? 0}px`} onChange={(v) => onMediaChange({ blur: v }, true)} />
               </div>
-            </div>
 
-            <div className="control-grid-2">
-              <div className="control-block">
-                <label className="control-label">BG Style</label>
-                <div className="segmented" id="caption-bg-switcher">
-                  {[['none', 'Off'], ['pill', 'Pill'], ['bar', 'Bar']].map(([id, label]) => (
-                    <button key={id} type="button" className={`seg-btn${(activePage.captionBg || 'none') === id ? ' active' : ''}`} onClick={() => onPatchPage({ captionBg: id })}>
-                      {label}
-                    </button>
-                  ))}
-                </div>
+              <div className="control-block" style={{ textAlign: 'right' }}>
+                <button type="button" className="text-btn subtle-btn" id="reset-img-adjust-btn" onClick={onResetMedia}>Reset Image Adjustments</button>
               </div>
-              <RangeRow id="caption-tracking-slider" label="Track" value={activePage.captionTracking ?? 0} min={-2} max={12} display={`${activePage.captionTracking ?? 0}px`} onChange={(v) => onPatchPage({ captionTracking: v }, true)} />
-            </div>
+            </section>
+          </>
+        )}
 
-            <div className="control-block">
-              <label className="control-label">Style</label>
-              <div className="segmented" id="caption-style-switcher">
-                {[['editorial', 'Editorial'], ['minimal', 'Minimal'], ['corner', 'Index']].map(([id, label]) => (
-                  <button key={id} type="button" className={`seg-btn${activePage.captionStyle === id ? ' active' : ''}`} onClick={() => onPatchPage({ captionStyle: id })}>
-                    {label}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="control-block">
-              <label className="control-label" htmlFor="caption-title">Title</label>
-              <input type="text" id="caption-title" className="studio-input" value={activePage.captionTitle} onChange={(e) => onPatchPage({ captionTitle: e.target.value }, true, true)} />
-            </div>
-
-            <div className="control-block">
-              <label className="control-label" htmlFor="caption-subtitle">Subtitle</label>
-              <input type="text" id="caption-subtitle" className="studio-input" value={activePage.captionSubtitle} onChange={(e) => onPatchPage({ captionSubtitle: e.target.value }, true, true)} />
-            </div>
-
-            <div className="control-grid-2">
-              <div className="control-block">
-                <label className="control-label" htmlFor="caption-year">Year</label>
-                <input type="text" id="caption-year" className="studio-input" value={activePage.captionYear} onChange={(e) => onPatchPage({ captionYear: e.target.value }, true)} />
-              </div>
-              <div className="control-block color-custom-row-stack">
-                <div className="control-row" style={{ marginBottom: 3 }}>
-                  <label className="control-label" htmlFor="caption-color">Text Col</label>
-                  <button type="button" className="text-btn subtle-btn" style={{ padding: '0 3px', fontSize: 10 }} onClick={() => onPatchPage({ captionColor: '' })}>Auto</button>
-                </div>
-                <input type="color" id="caption-color" className="mini-color" value={/^#[0-9a-f]{6}$/i.test(activePage.captionColor) ? activePage.captionColor : '#f3f2ee'} onChange={(e) => onPatchPage({ captionColor: e.target.value }, true)} />
-              </div>
-            </div>
-
-            {activePage.captionBg && activePage.captionBg !== 'none' && (
-              <div className="control-block color-custom-row-stack">
-                <div className="control-row" style={{ marginBottom: 3 }}>
-                  <label className="control-label" htmlFor="caption-bg-color">BG Color</label>
-                  <button type="button" className="text-btn subtle-btn" style={{ padding: '0 3px', fontSize: 10 }} onClick={() => onPatchPage({ captionBgColor: '' })}>Auto</button>
-                </div>
-                <input type="color" id="caption-bg-color" className="mini-color" value={/^#[0-9a-f]{6}$/i.test(activePage.captionBgColor) ? activePage.captionBgColor : '#141416'} onChange={(e) => onPatchPage({ captionBgColor: e.target.value }, true)} />
-              </div>
-            )}
-
-            <div className="control-block">
-              <div className="control-row">
-                <label className="control-label" htmlFor="toggle-palette-chips">Show Palette Chips</label>
+        {/* ==================== TAB 4: TEXT & BRAND ==================== */}
+        {activeTab === 'text' && (
+          <>
+            <section className="inspector-pane-section">
+              <div className="pane-header">
+                <span className="section-title">Caption Text</span>
                 <label className="toggle-switch">
-                  <input type="checkbox" id="toggle-palette-chips" checked={Boolean(activePage.showPaletteChips)} onChange={(e) => onPatchPage({ showPaletteChips: e.target.checked })} />
+                  <input type="checkbox" id="toggle-caption" checked={Boolean(activePage.showCaption)} onChange={(e) => onPatchPage({ showCaption: e.target.checked })} />
                   <span className="toggle-track" />
                 </label>
               </div>
-            </div>
-          </div>
-        </details>
+
+              <div className={`caption-controls${activePage.showCaption ? '' : ' disabled'}`} id="caption-controls">
+                <div className="control-grid-2">
+                  <div className="control-block">
+                    <label className="control-label">Position</label>
+                    <div className="segmented" id="caption-pos-switcher">
+                      {[['bottom', 'Bot'], ['top', 'Top'], ['corner', 'Cor'], ['free', 'Free']].map(([id, label]) => (
+                        <button key={id} type="button" className={`seg-btn${(activePage.captionPos || 'bottom') === id ? ' active' : ''}`} onClick={() => onPatchPage({ captionPos: id })}>
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="control-block">
+                    <label className="control-label">Font</label>
+                    <div className="segmented" id="caption-font-switcher">
+                      {[['serif', 'Ser'], ['sans', 'San'], ['mono', 'Mon']].map(([id, label]) => (
+                        <button key={id} type="button" className={`seg-btn${(activePage.captionFont || 'serif') === id ? ' active' : ''}`} onClick={() => onPatchPage({ captionFont: id })}>
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+
+                {activePage.captionPos === 'free' && (
+                  <div className="control-grid-2">
+                    <RangeRow id="caption-x-slider" label="Free X" value={Math.round((activePage.captionX ?? 0.5) * 100)} min={5} max={95} display={`${Math.round((activePage.captionX ?? 0.5) * 100)}%`} onChange={(v) => onPatchPage({ captionX: v / 100 }, true)} />
+                    <RangeRow id="caption-y-slider" label="Free Y" value={Math.round((activePage.captionY ?? 0.9) * 100)} min={5} max={95} display={`${Math.round((activePage.captionY ?? 0.9) * 100)}%`} onChange={(v) => onPatchPage({ captionY: v / 100 }, true)} />
+                  </div>
+                )}
+
+                <div className="control-grid-2">
+                  <div className="control-block">
+                    <label className="control-label">Weight</label>
+                    <div className="segmented" id="caption-weight-switcher">
+                      {[400, 600, 700].map((w) => (
+                        <button key={w} type="button" className={`seg-btn${(activePage.captionWeight || 400) === w ? ' active' : ''}`} onClick={() => onPatchPage({ captionWeight: w })}>
+                          {w}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="control-block">
+                    <label className="control-label">Align</label>
+                    <div className="segmented" id="caption-align-switcher">
+                      {[['left', 'L'], ['center', 'C'], ['right', 'R']].map(([id, label]) => (
+                        <button key={id} type="button" className={`seg-btn${(activePage.captionAlign || 'left') === id ? ' active' : ''}`} onClick={() => onPatchPage({ captionAlign: id })}>
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="control-grid-2">
+                  <div className="control-block">
+                    <label className="control-label">BG Style</label>
+                    <div className="segmented" id="caption-bg-switcher">
+                      {[['none', 'Off'], ['pill', 'Pill'], ['bar', 'Bar']].map(([id, label]) => (
+                        <button key={id} type="button" className={`seg-btn${(activePage.captionBg || 'none') === id ? ' active' : ''}`} onClick={() => onPatchPage({ captionBg: id })}>
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <RangeRow id="caption-tracking-slider" label="Track" value={activePage.captionTracking ?? 0} min={-2} max={12} display={`${activePage.captionTracking ?? 0}px`} onChange={(v) => onPatchPage({ captionTracking: v }, true)} />
+                </div>
+
+                <div className="control-block">
+                  <label className="control-label">Style</label>
+                  <div className="segmented" id="caption-style-switcher">
+                    {[['editorial', 'Editorial'], ['minimal', 'Minimal'], ['corner', 'Index']].map(([id, label]) => (
+                      <button key={id} type="button" className={`seg-btn${activePage.captionStyle === id ? ' active' : ''}`} onClick={() => onPatchPage({ captionStyle: id })}>
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="control-block">
+                  <label className="control-label" htmlFor="caption-title">Title</label>
+                  <input type="text" id="caption-title" className="studio-input" value={activePage.captionTitle} onChange={(e) => onPatchPage({ captionTitle: e.target.value }, true, true)} />
+                </div>
+
+                <div className="control-block">
+                  <label className="control-label" htmlFor="caption-subtitle">Subtitle</label>
+                  <input type="text" id="caption-subtitle" className="studio-input" value={activePage.captionSubtitle} onChange={(e) => onPatchPage({ captionSubtitle: e.target.value }, true, true)} />
+                </div>
+
+                <div className="control-grid-2">
+                  <div className="control-block">
+                    <label className="control-label" htmlFor="caption-year">Year</label>
+                    <input type="text" id="caption-year" className="studio-input" value={activePage.captionYear} onChange={(e) => onPatchPage({ captionYear: e.target.value }, true)} />
+                  </div>
+                  <div className="control-block color-custom-row-stack">
+                    <div className="control-row" style={{ marginBottom: 3 }}>
+                      <label className="control-label" htmlFor="caption-color">Text Col</label>
+                      <button type="button" className="text-btn subtle-btn" style={{ padding: '0 3px', fontSize: 10 }} onClick={() => onPatchPage({ captionColor: '' })}>Auto</button>
+                    </div>
+                    <input type="color" id="caption-color" className="mini-color" value={/^#[0-9a-f]{6}$/i.test(activePage.captionColor) ? activePage.captionColor : '#f3f2ee'} onChange={(e) => onPatchPage({ captionColor: e.target.value }, true)} />
+                  </div>
+                </div>
+
+                {activePage.captionBg && activePage.captionBg !== 'none' && (
+                  <div className="control-block color-custom-row-stack">
+                    <div className="control-row" style={{ marginBottom: 3 }}>
+                      <label className="control-label" htmlFor="caption-bg-color">BG Color</label>
+                      <button type="button" className="text-btn subtle-btn" style={{ padding: '0 3px', fontSize: 10 }} onClick={() => onPatchPage({ captionBgColor: '' })}>Auto</button>
+                    </div>
+                    <input type="color" id="caption-bg-color" className="mini-color" value={/^#[0-9a-f]{6}$/i.test(activePage.captionBgColor) ? activePage.captionBgColor : '#141416'} onChange={(e) => onPatchPage({ captionBgColor: e.target.value }, true)} />
+                  </div>
+                )}
+
+                <div className="control-block">
+                  <div className="control-row">
+                    <label className="control-label" htmlFor="toggle-palette-chips">Show Palette Chips</label>
+                    <label className="toggle-switch">
+                      <input type="checkbox" id="toggle-palette-chips" checked={Boolean(activePage.showPaletteChips)} onChange={(e) => onPatchPage({ showPaletteChips: e.target.checked })} />
+                      <span className="toggle-track" />
+                    </label>
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            {showIG && (
+              <section className="inspector-pane-section" id="ig-meta-group">
+                <div className="pane-header">
+                  <span className="section-title">Instagram Card</span>
+                  <span className="mono-hint" id="ig-slot-hint">{curSlotLabel}</span>
+                </div>
+                <div className="control-grid-2">
+                  <div className="control-block">
+                    <label className="control-label" htmlFor="ig-handle-input">@Handle</label>
+                    <input type="text" id="ig-handle-input" className="studio-input" placeholder="atelierkova" spellCheck="false" value={igMeta.handle || ''} onChange={(e) => onIGMetaChange({ handle: e.target.value }, true)} />
+                  </div>
+                  <div className="control-block">
+                    <label className="control-label" htmlFor="ig-likes-input">Likes</label>
+                    <input type="text" id="ig-likes-input" className="studio-input" placeholder="1,482 likes" value={igMeta.likes || ''} onChange={(e) => onIGMetaChange({ likes: e.target.value }, true)} />
+                  </div>
+                </div>
+                <div className="control-block">
+                  <label className="control-label" htmlFor="ig-subtitle-input">Location / Subtitle</label>
+                  <input type="text" id="ig-subtitle-input" className="studio-input" placeholder="Brand Showcase" value={igMeta.subtitle || ''} onChange={(e) => onIGMetaChange({ subtitle: e.target.value }, true)} />
+                </div>
+                <div className="control-block">
+                  <label className="control-label" htmlFor="ig-caption-input">Post Caption / Reply</label>
+                  <input type="text" id="ig-caption-input" className="studio-input" placeholder="Swipe to see more…" value={igMeta.caption || ''} onChange={(e) => onIGMetaChange({ caption: e.target.value }, true)} />
+                </div>
+                <div className="mini-toggle-row">
+                  <label className="mini-check">
+                    <input type="checkbox" checked={igMeta.verified !== undefined ? Boolean(igMeta.verified) : true} onChange={(e) => onIGMetaChange({ verified: e.target.checked })} />
+                    <span>Verified Check</span>
+                  </label>
+                  <label className="mini-check">
+                    <input type="checkbox" checked={igMeta.liked !== undefined ? Boolean(igMeta.liked) : defaultLiked} onChange={(e) => onIGMetaChange({ liked: e.target.checked })} />
+                    <span>Red Heart</span>
+                  </label>
+                </div>
+              </section>
+            )}
+
+            {onSaveBrandKit && (
+              <section className="inspector-pane-section" id="brand-kits-group">
+                <div className="pane-header">
+                  <span className="section-title">Brand Kits</span>
+                  <span className="mono-hint">{brandKits.length} Saved</span>
+                </div>
+                <div className="brand-kit-pills">
+                  {brandKits.map((k) => (
+                    <button
+                      key={k.id}
+                      type="button"
+                      className={`brand-kit-pill${activeKit?.id === k.id ? ' active' : ''}`}
+                      onClick={() => setSelectedKitId(k.id)}
+                    >
+                      <span className="brand-kit-dot" style={{ background: k.colors?.[4] || k.colors?.[0] || '#d47c54' }} />
+                      <span>{k.name}</span>
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    id="bk-save-new-btn"
+                    className="mini-action-btn"
+                    style={{ borderRadius: 99, padding: '3px 8px' }}
+                    onClick={() => {
+                      const createdId = onSaveBrandKit();
+                      if (createdId) setSelectedKitId(createdId);
+                    }}
+                  >
+                    + Save Page
+                  </button>
+                </div>
+
+                {activeKit && (
+                  <>
+                    <div className="control-grid-2">
+                      <div className="control-block">
+                        <label className="control-label" htmlFor="bk-name-input">Brand Name</label>
+                        <input
+                          id="bk-name-input"
+                          type="text"
+                          className="studio-input mini-inp"
+                          value={activeKit.name}
+                          onChange={(e) => onUpdateBrandKit(activeKit.id, { name: e.target.value })}
+                        />
+                      </div>
+                      <div className="control-block">
+                        <label className="control-label" htmlFor="bk-handle-input">@Handle</label>
+                        <input
+                          id="bk-handle-input"
+                          type="text"
+                          className="studio-input mini-inp"
+                          value={activeKit.handle}
+                          onChange={(e) => onUpdateBrandKit(activeKit.id, { handle: e.target.value })}
+                        />
+                      </div>
+                    </div>
+                    <div className="control-grid-2">
+                      <div className="control-block">
+                        <label className="control-label">Font</label>
+                        <div className="segmented">
+                          {[['serif', 'Ser'], ['sans', 'San'], ['mono', 'Mon']].map(([f, lbl]) => (
+                            <button key={f} type="button" className={`seg-btn${(activeKit.captionFont || activeKit.font || 'serif') === f ? ' active' : ''}`} onClick={() => onUpdateBrandKit(activeKit.id, { font: f, captionFont: f })}>
+                              {lbl}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                      <div className="control-block">
+                        <label className="control-label" htmlFor="bk-logo-select">Logo</label>
+                        <select
+                          id="bk-logo-select"
+                          className="studio-input mini-inp"
+                          value={activeKit.logoAssetId || ''}
+                          onChange={(e) => onUpdateBrandKit(activeKit.id, { logoAssetId: e.target.value })}
+                        >
+                          <option value="">None</option>
+                          {assets.map((a) => (
+                            <option key={a.id} value={a.id}>{a.name}</option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+                    <div className="control-block">
+                      <label className="control-label">Brand Colors (5)</label>
+                      <div className="brand-kit-colors">
+                        {[0, 1, 2, 3, 4].map((ci) => (
+                          <input
+                            key={ci}
+                            type="color"
+                            className="brand-kit-color-input"
+                            value={/^#[0-9a-f]{6}$/i.test(activeKit.colors?.[ci]) ? activeKit.colors[ci] : '#d47c54'}
+                            onChange={(e) => {
+                              const next = [...(activeKit.colors || ['#242423', '#6b655c', '#a99e8d', '#dad3c7', '#d47c54'])];
+                              next[ci] = e.target.value;
+                              onUpdateBrandKit(activeKit.id, { colors: next });
+                            }}
+                          />
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="bk-caption-summary">
+                      <div className="bk-cap-meta">
+                        <span className="analysis-key">Saved Caption Style</span>
+                        <span className="mono-val">
+                          {activeKit.captionStyle || 'editorial'} · {activeKit.captionFont || activeKit.font || 'serif'} {activeKit.captionWeight || 400} · {activeKit.captionPos || 'bottom'} · {activeKit.captionBg && activeKit.captionBg !== 'none' ? activeKit.captionBg : 'no bg'}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        id="bk-sync-caption-btn"
+                        className="text-btn subtle-btn"
+                        title="Save this page's caption style & colors into the selected Brand Kit"
+                        onClick={() => onUpdateBrandKit(activeKit.id, {
+                          ...extractCaptionStyle(activePage),
+                          font: activePage.captionFont || activeKit.font || 'serif',
+                        })}
+                      >
+                        Sync Style
+                      </button>
+                    </div>
+
+                    {activeKit.logoAssetId && (
+                      <label className="mini-check" style={{ marginBottom: 6 }}>
+                        <input type="checkbox" checked={includeLogo} onChange={(e) => setIncludeLogo(e.target.checked)} />
+                        <span>Stamp corner logo watermark</span>
+                      </label>
+                    )}
+
+                    <div className="brand-kit-actions">
+                      <button type="button" className="mini-action-btn" id="bk-apply-page-btn" onClick={() => onApplyBrandKit(activeKit, false, includeLogo)}>
+                        Apply to Page
+                      </button>
+                      <button type="button" className="mini-action-btn accent-btn" id="bk-apply-deck-btn" onClick={() => onApplyBrandKit(activeKit, true, includeLogo)}>
+                        Apply to Deck
+                      </button>
+                    </div>
+                    {brandKits.length > 1 && (
+                      <div style={{ textAlign: 'right', marginTop: 6 }}>
+                        <button type="button" className="text-btn subtle-btn danger-hover" style={{ fontSize: 10 }} onClick={() => onDeleteBrandKit(activeKit.id)}>
+                          Delete Kit
+                        </button>
+                      </div>
+                    )}
+                  </>
+                )}
+              </section>
+            )}
+          </>
+        )}
       </div>
     </aside>
   );
