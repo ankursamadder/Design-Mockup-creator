@@ -156,6 +156,51 @@ window.StagePalette = (() => {
     }
   }
 
+  function hexToHsl(hex) {
+    const { r, g, b } = hexToRgb(hex);
+    const rn = r / 255; const gn = g / 255; const bn = b / 255;
+    const max = Math.max(rn, gn, bn);
+    const min = Math.min(rn, gn, bn);
+    const d = max - min;
+    let h = 0;
+    let s = 0;
+    const l = (max + min) / 2;
+    if (d !== 0) {
+      s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+      if (max === rn) h = ((gn - bn) / d + (gn < bn ? 6 : 0)) / 6;
+      else if (max === gn) h = ((bn - rn) / d + 2) / 6;
+      else h = ((rn - gn) / d + 4) / 6;
+    }
+    return { h: h * 360, s: s * 100, l: l * 100 };
+  }
+
+  function hslToHex(h, s, l) {
+    const hn = ((h % 360) + 360) % 360 / 360;
+    const sn = clamp(s, 0, 100) / 100;
+    const ln = clamp(l, 0, 100) / 100;
+    if (sn === 0) {
+      const v = Math.round(ln * 255);
+      return rgbToHex(v, v, v);
+    }
+    const q = ln < 0.5 ? ln * (1 + sn) : ln + sn - ln * sn;
+    const p = 2 * ln - q;
+    const hue2rgb = (t) => {
+      let tt = t;
+      if (tt < 0) tt += 1;
+      if (tt > 1) tt -= 1;
+      if (tt < 1 / 6) return p + (q - p) * 6 * tt;
+      if (tt < 1 / 2) return q;
+      if (tt < 2 / 3) return p + (q - p) * (2 / 3 - tt) * 6;
+      return p;
+    };
+    return rgbToHex(hue2rgb(hn + 1 / 3) * 255, hue2rgb(hn) * 255, hue2rgb(hn - 1 / 3) * 255);
+  }
+
+  function shiftHue(hex, deg, satScale = 1, lightOverride = null) {
+    const hsl = hexToHsl(hex);
+    return hslToHex(hsl.h + deg, clamp(hsl.s * satScale, 6, 85), lightOverride !== null ? lightOverride : hsl.l);
+  }
+
   /**
    * Builds a soft, refined studio gradient pair from an extracted palette.
    */
@@ -170,13 +215,112 @@ window.StagePalette = (() => {
     return { from, to };
   }
 
+  /**
+   * Analyzes an asset's 5-color palette and generates 6 tailored studio backdrops.
+   */
+  function getSmartBackdropSchemes(palette) {
+    const p = palette && palette.length >= 3
+      ? palette
+      : ['#1f2023', '#6b655c', '#c8b8a6', '#e7dfd3', '#d47c54'];
+    const dark = p[0];
+    const mid = p[Math.floor(p.length * 0.45)];
+    const warm = p[Math.floor(p.length * 0.7)];
+    const light = p[p.length - 1];
+
+    // Find the most saturated tone as the design's hero accent
+    let accent = mid;
+    let bestSat = -1;
+    p.forEach((hex) => {
+      const sat = hexToHsl(hex).s;
+      if (sat > bestSat) { bestSat = sat; accent = hex; }
+    });
+
+    const compBase = bestSat > 12
+      ? shiftHue(accent, 180, 0.38, 76)
+      : mixHex(mid, '#cfd7df', 0.55);
+    const compDeep = bestSat > 12
+      ? shiftHue(accent, 165, 0.35, 58)
+      : mixHex(dark, '#95a1ad', 0.45);
+    const analogA = bestSat > 10 ? shiftHue(accent, -28, 0.65, 80) : mixHex(light, '#ebe4d9', 0.5);
+    const analogB = bestSat > 10 ? shiftHue(accent, 34, 0.55, 62) : mixHex(mid, '#c8beb0', 0.45);
+    const spotBase = mixHex(dark, '#111215', 0.62);
+    const spotGlow = mixHex(accent, '#2d2f36', 0.42);
+    const paperTop = mixHex(light, '#faf9f6', 0.72);
+    const paperBot = mixHex(warm, '#e9e5dc', 0.68);
+    const meshBase = mixHex(light, '#f1eee8', 0.6);
+
+    return [
+      {
+        id: 'smart-mesh',
+        label: 'Asset Mesh',
+        desc: 'Multi-point aurora from design',
+        isLight: isLightColor(meshBase),
+        base: meshBase,
+        spots: [accent, warm, analogA, mid],
+        preview: `radial-gradient(circle at 20% 25%, ${accent}aa, transparent 58%), radial-gradient(circle at 82% 20%, ${analogA}bb, transparent 55%), radial-gradient(circle at 75% 85%, ${mid}aa, transparent 55%), ${meshBase}`,
+      },
+      {
+        id: 'smart-spotlight',
+        label: 'Studio Glow',
+        desc: 'Dark moody stage + key light',
+        isLight: false,
+        base: spotBase,
+        glow: spotGlow,
+        accent,
+        preview: `radial-gradient(circle at 50% 42%, ${spotGlow}, ${spotBase} 78%)`,
+      },
+      {
+        id: 'smart-complementary',
+        label: 'Contrast Pair',
+        desc: 'Balanced complementary hue',
+        isLight: isLightColor(compBase),
+        from: compBase,
+        to: compDeep,
+        preview: `linear-gradient(135deg, ${compBase}, ${compDeep})`,
+      },
+      {
+        id: 'smart-editorial',
+        label: 'Duo Wash',
+        desc: 'Soft architectural color wash',
+        isLight: isLightColor(analogA),
+        from: analogA,
+        to: analogB,
+        preview: `linear-gradient(140deg, ${analogA}, ${analogB})`,
+      },
+      {
+        id: 'smart-paper',
+        label: 'Tinted Paper',
+        desc: 'High-key matte tinted paper',
+        isLight: true,
+        from: paperTop,
+        to: paperBot,
+        accent,
+        preview: `linear-gradient(160deg, ${paperTop}, ${paperBot})`,
+      },
+      {
+        id: 'smart-halo',
+        label: 'Brand Halo',
+        desc: 'Soft concentric studio bloom',
+        isLight: isLightColor(mixHex(dark, '#18191c', 0.4)),
+        outer: mixHex(dark, '#16171a', 0.52),
+        mid: mixHex(mid, accent, 0.36),
+        inner: mixHex(light, accent, 0.25),
+        preview: `radial-gradient(circle at 50% 50%, ${mixHex(light, accent, 0.25)} 0%, ${mixHex(mid, accent, 0.36)} 46%, ${mixHex(dark, '#16171a', 0.52)} 100%)`,
+      },
+    ];
+  }
+
   return {
     extract,
     hexToRgb,
     rgbToHex,
+    hexToHsl,
+    hslToHex,
+    shiftHue,
     luminance,
     isLightColor,
     mixHex,
     buildStudioGradient,
+    getSmartBackdropSchemes,
   };
 })();

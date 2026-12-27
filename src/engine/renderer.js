@@ -382,6 +382,11 @@ window.StageRenderer = (() => {
       const pair = window.StagePalette.buildStudioGradient(state.palette);
       return window.StagePalette.isLightColor(pair.from);
     }
+    if (String(state.backdrop || '').startsWith('smart-')) {
+      const schemes = window.StagePalette.getSmartBackdropSchemes(state.palette);
+      const found = schemes.find((s) => s.id === state.backdrop);
+      if (found) return found.isLight;
+    }
     if (state.backdrop === 'custom-image') {
       return false;
     }
@@ -410,6 +415,77 @@ window.StageRenderer = (() => {
     return grad;
   }
 
+  function drawSmartBackdrop(ctx, w, h, state) {
+    const schemes = window.StagePalette.getSmartBackdropSchemes(state.palette);
+    const scheme = schemes.find((s) => s.id === state.backdrop) || schemes[0];
+    const maxDim = Math.max(w, h);
+
+    if (scheme.id === 'smart-mesh') {
+      ctx.fillStyle = scheme.base;
+      ctx.fillRect(0, 0, w, h);
+      const spots = [
+        [0.16, 0.22, 0.62, scheme.spots[0], 0.58],
+        [0.86, 0.18, 0.58, scheme.spots[2], 0.64],
+        [0.78, 0.84, 0.64, scheme.spots[3], 0.52],
+        [0.24, 0.82, 0.54, scheme.spots[1], 0.46],
+      ];
+      spots.forEach(([px, py, rad, col, alpha]) => {
+        const rgb = window.StagePalette.hexToRgb(col);
+        const g = ctx.createRadialGradient(w * px, h * py, 0, w * px, h * py, maxDim * rad);
+        g.addColorStop(0, `rgba(${rgb.r}, ${rgb.g}, ${rgb.b}, ${alpha})`);
+        g.addColorStop(0.55, `rgba(${rgb.r}, ${rgb.g}, ${rgb.b}, ${alpha * 0.28})`);
+        g.addColorStop(1, `rgba(${rgb.r}, ${rgb.g}, ${rgb.b}, 0)`);
+        ctx.fillStyle = g;
+        ctx.fillRect(0, 0, w, h);
+      });
+      // Soft central luminous lift so mockups sit clearly above the mesh
+      const lift = ctx.createRadialGradient(w * 0.5, h * 0.48, 0, w * 0.5, h * 0.5, maxDim * 0.52);
+      lift.addColorStop(0, 'rgba(255,255,255,0.22)');
+      lift.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.fillStyle = lift;
+      ctx.fillRect(0, 0, w, h);
+      return;
+    }
+
+    if (scheme.id === 'smart-spotlight') {
+      ctx.fillStyle = scheme.base;
+      ctx.fillRect(0, 0, w, h);
+      const key = ctx.createRadialGradient(w * 0.5, h * 0.36, 0, w * 0.5, h * 0.44, maxDim * 0.68);
+      key.addColorStop(0, scheme.glow);
+      key.addColorStop(0.62, scheme.base);
+      key.addColorStop(1, '#08090b');
+      ctx.fillStyle = key;
+      ctx.fillRect(0, 0, w, h);
+      // Subtle floor horizon gradient
+      const floor = ctx.createLinearGradient(0, h * 0.58, 0, h);
+      floor.addColorStop(0, 'rgba(255,255,255,0)');
+      floor.addColorStop(0.5, 'rgba(255,255,255,0.035)');
+      floor.addColorStop(1, 'rgba(0,0,0,0.26)');
+      ctx.fillStyle = floor;
+      ctx.fillRect(0, h * 0.58, w, h * 0.42);
+      return;
+    }
+
+    if (scheme.id === 'smart-halo') {
+      const g = ctx.createRadialGradient(w * 0.5, h * 0.48, maxDim * 0.04, w * 0.5, h * 0.5, maxDim * 0.72);
+      g.addColorStop(0, scheme.inner);
+      g.addColorStop(0.42, scheme.mid);
+      g.addColorStop(1, scheme.outer);
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, w, h);
+      return;
+    }
+
+    // smart-complementary, smart-editorial, smart-paper
+    ctx.fillStyle = createBackdropGradient(ctx, w, h, scheme.from, scheme.to, state);
+    ctx.fillRect(0, 0, w, h);
+    const bloom = ctx.createRadialGradient(w * 0.24, h * 0.14, 0, w * 0.24, h * 0.14, maxDim * 0.76);
+    bloom.addColorStop(0, scheme.id === 'smart-paper' ? 'rgba(255,255,255,0.42)' : 'rgba(255,255,255,0.22)');
+    bloom.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = bloom;
+    ctx.fillRect(0, 0, w, h);
+  }
+
   function drawBackdropRaw(ctx, w, h, state, images, isExport) {
     if (state.backdrop === 'transparent') {
       if (!isExport) {
@@ -417,6 +493,11 @@ window.StageRenderer = (() => {
       } else {
         ctx.clearRect(0, 0, w, h);
       }
+      return;
+    }
+
+    if (String(state.backdrop || '').startsWith('smart-')) {
+      drawSmartBackdrop(ctx, w, h, state);
       return;
     }
 
@@ -526,18 +607,18 @@ window.StageRenderer = (() => {
     }
     const bgImg = images.backdrops[state.backdrop];
     const hasCustom = Boolean(images.customBackdrop?.src);
+    const usesPalette = state.backdrop === 'palette-gradient' || String(state.backdrop || '').startsWith('smart-');
     const key = [
       w, h, state.backdrop, state.customBgColor, state.customBgGradient ? state.customBgColor2 : '',
       state.gradientType || 'linear', state.gradientAngle ?? 135,
       state.bgPattern || 'none', state.gobo,
-      state.backdrop === 'palette-gradient' ? (state.palette || []).join(',') : '',
+      usesPalette ? (state.palette || []).join(',') : '',
       bgImg?.naturalWidth || 0,
       hasCustom && state.backdrop === 'custom-image' ? images.customBackdrop.naturalWidth : 0,
     ].join('|');
 
     let cached = backdropCache.get(key);
     if (cached) {
-      // Refresh LRU order
       backdropCache.delete(key);
       backdropCache.set(key, cached);
     } else {
@@ -588,9 +669,9 @@ window.StageRenderer = (() => {
   // ==========================================================================
 
   function drawMacBook(ctx, w, h, state, images, finish, shadow) {
-    const scrAspect = 16 / 9.15;
-    const maxW = w * 0.74;
-    const maxH = h * 0.68;
+    const scrAspect = 16 / 10.1; // Authentic MacBook Pro Liquid Retina XDR ratio
+    const maxW = w * 0.76;
+    const maxH = h * 0.71;
     let scrW = maxW;
     let scrH = scrW / scrAspect;
     if (scrH > maxH) {
@@ -598,123 +679,188 @@ window.StageRenderer = (() => {
       scrW = scrH * scrAspect;
     }
 
-    const bezel = Math.max(10, scrW * 0.021);
-    const lidW = scrW + bezel * 2;
-    const lidH = scrH + bezel * 2.15;
-    const baseW = lidW * 1.18;
-    const baseH = Math.max(14, lidH * 0.044);
+    // Ultra-thin modern MacBook Pro bezels (~1.05% side/top, slightly taller bottom chin)
+    const sideBezel = Math.max(4, scrW * 0.0105);
+    const topBezel = Math.max(4.5, scrW * 0.0115);
+    const chinBezel = Math.max(9, scrW * 0.022);
+    const frameRim = Math.max(1.8, scrW * 0.0032);
+    const lidW = scrW + sideBezel * 2;
+    const lidH = scrH + topBezel + chinBezel;
+    const baseW = lidW * 1.15;
+    const baseH = Math.max(11, lidH * 0.036);
     const lidX = -lidW / 2;
     const lidY = -(lidH + baseH) / 2;
 
     if (finish.id === 'none') {
       const r = state.radius * (scrW / 800);
       ctx.save();
-      applyShadow(ctx, shadow, 0, scrH * 0.07, scrH * 0.14);
+      applyShadow(ctx, shadow, 0, scrH * 0.06, scrH * 0.14);
       roundedRect(ctx, -scrW / 2, -scrH / 2, scrW, scrH, r);
       ctx.fillStyle = '#111';
       ctx.fill();
       clearShadow(ctx);
       ctx.clip();
       drawImageInRect(ctx, images.slots.main, -scrW / 2, -scrH / 2, scrW, scrH, state.slotMedia.main);
-      drawGlassSheen(ctx, -scrW / 2, -scrH / 2, scrW, scrH, 0.06);
+      drawGlassSheen(ctx, -scrW / 2, -scrH / 2, scrW, scrH, 0.045);
       ctx.restore();
       return;
     }
 
-    // Soft contact ground shadow beneath laptop base
+    // Dual-layer photorealistic ground shadow (wide ambient + crisp dark contact line)
     if (shadow > 0) {
       ctx.save();
-      const sy = lidY + lidH + baseH * 0.92;
-      const gGrad = ctx.createRadialGradient(0, sy, baseW * 0.08, 0, sy, baseW * 0.56);
-      gGrad.addColorStop(0, `rgba(10,9,8,${shadow * 0.42})`);
-      gGrad.addColorStop(0.65, `rgba(10,9,8,${shadow * 0.14})`);
-      gGrad.addColorStop(1, 'rgba(10,9,8,0)');
-      ctx.fillStyle = gGrad;
+      const sy = lidY + lidH + baseH * 0.96;
+      const ambGrad = ctx.createRadialGradient(0, sy + baseH * 0.18, baseW * 0.06, 0, sy + baseH * 0.18, baseW * 0.58);
+      ambGrad.addColorStop(0, `rgba(8,8,10,${shadow * 0.32})`);
+      ambGrad.addColorStop(0.55, `rgba(8,8,10,${shadow * 0.11})`);
+      ambGrad.addColorStop(1, 'rgba(8,8,10,0)');
+      ctx.fillStyle = ambGrad;
       ctx.beginPath();
-      ctx.ellipse(0, sy, baseW * 0.56, baseH * 2.2, 0, 0, Math.PI * 2);
+      ctx.ellipse(0, sy + baseH * 0.18, baseW * 0.58, baseH * 2.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      const contactGrad = ctx.createRadialGradient(0, sy, baseW * 0.02, 0, sy, baseW * 0.49);
+      contactGrad.addColorStop(0, `rgba(0,0,0,${Math.min(0.75, shadow * 0.58)})`);
+      contactGrad.addColorStop(0.84, `rgba(0,0,0,${shadow * 0.24})`);
+      contactGrad.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = contactGrad;
+      ctx.beginPath();
+      ctx.ellipse(0, sy, baseW * 0.49, baseH * 0.42, 0, 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
     }
 
-    // Outer metallic lid shell
-    const lidR = Math.max(12, lidW * 0.024);
+    const lidR = Math.max(9, lidW * 0.019);
+    const ox = lidX - frameRim;
+    const oy = lidY - frameRim;
+    const ow = lidW + frameRim * 2;
+    const oh = lidH + frameRim * 2;
+
     ctx.save();
-    applyShadow(ctx, shadow, 0, lidH * 0.045, lidH * 0.11, 0.85);
-    const bodyGrad = ctx.createLinearGradient(lidX, lidY, lidX + lidW, lidY + lidH);
+    // Soft lid drop shadow
+    applyShadow(ctx, shadow, 0, lidH * 0.035, lidH * 0.095, 0.72);
+    const bodyGrad = ctx.createLinearGradient(ox, oy, ox + ow, oy + oh * 0.6);
     bodyGrad.addColorStop(0, finish.edge);
+    bodyGrad.addColorStop(0.18, finish.light ? '#f2f3f5' : '#4a4c54');
     bodyGrad.addColorStop(0.5, finish.body);
+    bodyGrad.addColorStop(0.82, finish.light ? '#cfd2d8' : '#232429');
     bodyGrad.addColorStop(1, finish.edge);
     ctx.fillStyle = bodyGrad;
-    roundedRect(ctx, lidX - 3, lidY - 3, lidW + 6, lidH + 6, lidR + 3);
+    roundedRect(ctx, ox, oy, ow, oh, lidR + frameRim);
     ctx.fill();
     clearShadow(ctx);
 
-    // Inner dark glass bezel
-    ctx.fillStyle = finish.bezel;
+    // Ultra-thin dark glass bezel inside anodized aluminum rim
+    ctx.fillStyle = '#070709';
     roundedRect(ctx, lidX, lidY, lidW, lidH, lidR);
     ctx.fill();
 
-    // Rim highlight
-    ctx.strokeStyle = 'rgba(255,255,255,0.22)';
-    ctx.lineWidth = 1.5;
-    roundedRect(ctx, lidX - 2, lidY - 2, lidW + 4, lidH + 4, lidR + 2);
+    // Fine chamfered aluminum highlight around top & sides
+    const rimStroke = ctx.createLinearGradient(ox, oy, ox, oy + oh);
+    rimStroke.addColorStop(0, 'rgba(255,255,255,0.42)');
+    rimStroke.addColorStop(0.22, 'rgba(255,255,255,0.14)');
+    rimStroke.addColorStop(0.8, 'rgba(255,255,255,0.06)');
+    rimStroke.addColorStop(1, 'rgba(0,0,0,0.35)');
+    ctx.strokeStyle = rimStroke;
+    ctx.lineWidth = Math.max(0.9, scrW * 0.0012);
+    roundedRect(ctx, ox + 0.5, oy + 0.5, ow - 1, oh - 1, lidR + frameRim - 0.5);
     ctx.stroke();
 
-    // Screen content
-    const sx = lidX + bezel;
-    const sy = lidY + bezel * 0.92;
+    // Screen aperture
+    const sx = lidX + sideBezel;
+    const sy = lidY + topBezel;
+    const sr = Math.max(4, lidR * 0.42);
     ctx.save();
-    roundedRect(ctx, sx, sy, scrW, scrH, Math.max(6, lidR * 0.45));
+    roundedRect(ctx, sx, sy, scrW, scrH, sr);
     ctx.clip();
-    drawImageInRect(ctx, images.slots.main, sx, sy, scrW, scrH, state.slotMedia.main, '#0e0e10');
-    drawGlassSheen(ctx, sx, sy, scrW, scrH, 0.075);
+    drawImageInRect(ctx, images.slots.main, sx, sy, scrW, scrH, state.slotMedia.main, '#0b0b0d');
+    // Subtle anti-reflective glass diagonal sheen
+    drawGlassSheen(ctx, sx, sy, scrW, scrH, 0.05);
 
-    // Subtle MacBook notch
-    const notchW = scrW * 0.13;
-    const notchH = Math.max(8, bezel * 0.92);
-    ctx.fillStyle = finish.bezel;
-    roundedRect(ctx, -notchW / 2, sy - 2, notchW, notchH + 2, notchH * 0.38);
-    ctx.fill();
-    // Camera lens dot
-    ctx.fillStyle = '#252932';
+    // Refined smaller MacBook Pro camera notch
+    const notchW = scrW * 0.098;
+    const notchH = Math.max(7, Math.min(18, scrH * 0.025));
+    ctx.fillStyle = '#070709';
     ctx.beginPath();
-    ctx.arc(0, sy + notchH * 0.42, Math.max(2, notchH * 0.16), 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
-
-    // Laptop bottom metallic deck
-    const baseX = -baseW / 2;
-    const baseY = lidY + lidH - 2;
-    const deckGrad = ctx.createLinearGradient(baseX, baseY, baseX + baseW, baseY);
-    deckGrad.addColorStop(0, finish.edge);
-    deckGrad.addColorStop(0.14, finish.body);
-    deckGrad.addColorStop(0.5, finish.light ? '#eceef1' : '#3a3b41');
-    deckGrad.addColorStop(0.86, finish.body);
-    deckGrad.addColorStop(1, finish.edge);
-    ctx.fillStyle = deckGrad;
-    ctx.beginPath();
-    ctx.moveTo(baseX + 3, baseY);
-    ctx.lineTo(baseX + baseW - 3, baseY);
-    ctx.quadraticCurveTo(baseX + baseW, baseY, baseX + baseW, baseY + baseH * 0.35);
-    ctx.lineTo(baseX + baseW, baseY + baseH * 0.55);
-    ctx.quadraticCurveTo(baseX + baseW, baseY + baseH, baseX + baseW - baseH * 1.4, baseY + baseH);
-    ctx.lineTo(baseX + baseH * 1.4, baseY + baseH);
-    ctx.quadraticCurveTo(baseX, baseY + baseH, baseX, baseY + baseH * 0.55);
-    ctx.lineTo(baseX, baseY + baseH * 0.35);
-    ctx.quadraticCurveTo(baseX, baseY, baseX + 3, baseY);
+    ctx.moveTo(-notchW / 2 - 2, sy - 1);
+    ctx.lineTo(notchW / 2 + 2, sy - 1);
+    ctx.lineTo(notchW / 2, sy + notchH - 4);
+    ctx.quadraticCurveTo(notchW / 2, sy + notchH, notchW / 2 - 4, sy + notchH);
+    ctx.lineTo(-notchW / 2 + 4, sy + notchH);
+    ctx.quadraticCurveTo(-notchW / 2, sy + notchH, -notchW / 2, sy + notchH - 4);
     ctx.closePath();
     ctx.fill();
 
-    // Center thumb-open notch
-    const thumbW = baseW * 0.125;
-    const thumbH = baseH * 0.36;
-    ctx.fillStyle = 'rgba(0,0,0,0.22)';
-    roundedRect(ctx, -thumbW / 2, baseY - 1, thumbW, thumbH + 1, thumbH * 0.55);
+    // Sapphire FaceTime camera lens inside notch
+    const camR = Math.max(1.6, notchH * 0.22);
+    ctx.fillStyle = '#181c24';
+    ctx.beginPath();
+    ctx.arc(0, sy + notchH * 0.48, camR, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#385478';
+    ctx.beginPath();
+    ctx.arc(-camR * 0.25, sy + notchH * 0.42, camR * 0.34, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    // Faint inner bezel glass edge
+    ctx.strokeStyle = 'rgba(255,255,255,0.06)';
+    ctx.lineWidth = 0.8;
+    roundedRect(ctx, sx, sy, scrW, scrH, sr);
+    ctx.stroke();
+
+    // Subtle dark hinge recess bar across bottom chin
+    const hingeY = lidY + lidH - chinBezel * 0.56;
+    ctx.fillStyle = 'rgba(255,255,255,0.05)';
+    ctx.fillRect(lidX + lidR, hingeY + chinBezel * 0.54, lidW - lidR * 2, 1);
+
+    // Sculpted unibody aluminum bottom deck
+    const baseX = -baseW / 2;
+    const baseY = lidY + lidH;
+    const deckGrad = ctx.createLinearGradient(baseX, baseY, baseX + baseW, baseY);
+    deckGrad.addColorStop(0, finish.light ? '#9c9fa6' : '#18191c');
+    deckGrad.addColorStop(0.06, finish.edge);
+    deckGrad.addColorStop(0.16, finish.light ? '#eceef1' : '#3d3f47');
+    deckGrad.addColorStop(0.5, finish.light ? '#f7f8fa' : '#4b4e57');
+    deckGrad.addColorStop(0.84, finish.light ? '#e4e6ea' : '#383a42');
+    deckGrad.addColorStop(0.94, finish.edge);
+    deckGrad.addColorStop(1, finish.light ? '#92959c' : '#16171a');
+    ctx.fillStyle = deckGrad;
+    ctx.beginPath();
+    ctx.moveTo(baseX + 2, baseY);
+    ctx.lineTo(baseX + baseW - 2, baseY);
+    ctx.quadraticCurveTo(baseX + baseW, baseY, baseX + baseW, baseY + baseH * 0.34);
+    ctx.lineTo(baseX + baseW, baseY + baseH * 0.52);
+    ctx.quadraticCurveTo(baseX + baseW, baseY + baseH, baseX + baseW - baseH * 1.55, baseY + baseH);
+    ctx.lineTo(baseX + baseH * 1.55, baseY + baseH);
+    ctx.quadraticCurveTo(baseX, baseY + baseH, baseX, baseY + baseH * 0.52);
+    ctx.lineTo(baseX, baseY + baseH * 0.34);
+    ctx.quadraticCurveTo(baseX, baseY, baseX + 2, baseY);
+    ctx.closePath();
     ctx.fill();
 
-    // Subtle hinge seam line
-    ctx.fillStyle = 'rgba(0,0,0,0.32)';
-    ctx.fillRect(lidX + 4, baseY, lidW - 8, 2);
+    // Bottom edge vertical thickness shading on deck
+    const deckShade = ctx.createLinearGradient(0, baseY, 0, baseY + baseH);
+    deckShade.addColorStop(0, 'rgba(255,255,255,0.28)');
+    deckShade.addColorStop(0.22, 'rgba(255,255,255,0)');
+    deckShade.addColorStop(0.75, 'rgba(0,0,0,0.16)');
+    deckShade.addColorStop(1, 'rgba(0,0,0,0.44)');
+    ctx.fillStyle = deckShade;
+    ctx.fill();
+
+    // Precision thumb-open notch scoop
+    const thumbW = baseW * 0.115;
+    const thumbH = baseH * 0.36;
+    const scoopGrad = ctx.createLinearGradient(0, baseY, 0, baseY + thumbH);
+    scoopGrad.addColorStop(0, 'rgba(0,0,0,0.45)');
+    scoopGrad.addColorStop(1, 'rgba(0,0,0,0.16)');
+    ctx.fillStyle = scoopGrad;
+    roundedRect(ctx, -thumbW / 2, baseY - 0.5, thumbW, thumbH + 0.5, thumbH * 0.65);
+    ctx.fill();
+
+    // Crisp recessed hinge seam
+    ctx.fillStyle = 'rgba(0,0,0,0.52)';
+    ctx.fillRect(lidX + 8, baseY - 0.5, lidW - 16, 1.4);
 
     ctx.restore();
   }
@@ -731,14 +877,14 @@ window.StageRenderer = (() => {
     }
 
     const frameless = finish.id === 'none';
-    const barH = frameless ? 0 : Math.max(36, Math.min(54, cw * 0.044));
+    const barH = frameless ? 0 : Math.max(32, Math.min(48, cw * 0.04));
     const totalH = ch + barH;
     const x = -cw / 2;
     const y = -totalH / 2;
-    const r = Math.max(4, state.radius * (cw / 900));
+    const r = Math.max(6, state.radius * (cw / 900));
 
     ctx.save();
-    applyShadow(ctx, shadow, 0, totalH * 0.06, totalH * 0.15, 1.05);
+    applyShadow(ctx, shadow, 0, totalH * 0.055, totalH * 0.14, 0.95);
     roundedRect(ctx, x, y, cw, totalH, r);
     ctx.fillStyle = frameless ? '#111' : finish.barBg;
     ctx.fill();
@@ -749,40 +895,33 @@ window.StageRenderer = (() => {
     ctx.clip();
 
     if (!frameless) {
-      // Header bar
       ctx.fillStyle = finish.barBg;
       ctx.fillRect(x, y, cw, barH);
-
-      // Traffic lights
-      const dotR = barH * 0.125;
+      const dotR = barH * 0.13;
       const dotY = y + barH / 2;
       const startX = x + barH * 0.52;
-      const colors = ['#ff5f57', '#febc2e', '#28c840'];
-      colors.forEach((col, i) => {
+      ['#ff5f57', '#febc2e', '#28c840'].forEach((col, i) => {
         ctx.fillStyle = col;
         ctx.beginPath();
-        ctx.arc(startX + i * dotR * 3.15, dotY, dotR, 0, Math.PI * 2);
+        ctx.arc(startX + i * dotR * 3.1, dotY, dotR, 0, Math.PI * 2);
         ctx.fill();
+        ctx.strokeStyle = 'rgba(0,0,0,0.12)';
+        ctx.lineWidth = 0.75;
+        ctx.stroke();
       });
 
-      // Pill address bar
       const pillW = cw * 0.36;
       const pillH = barH * 0.56;
-      const pillX = -pillW / 2;
-      const pillY = y + (barH - pillH) / 2;
       ctx.fillStyle = finish.light ? 'rgba(0,0,0,0.055)' : 'rgba(255,255,255,0.08)';
-      roundedRect(ctx, pillX, pillY, pillW, pillH, pillH / 2);
+      roundedRect(ctx, -pillW / 2, y + (barH - pillH) / 2, pillW, pillH, pillH / 2);
       ctx.fill();
 
-      // URL text
-      const url = (state.browserUrl || 'atelierkova.studio').trim();
       ctx.fillStyle = finish.barInk;
       ctx.font = `500 ${Math.round(barH * 0.27)}px "Plus Jakarta Sans", sans-serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(url, 0, dotY + 0.5, pillW - 24);
+      ctx.fillText((state.browserUrl || 'atelierkova.studio').trim(), 0, dotY + 0.5, pillW - 24);
 
-      // Divider
       ctx.fillStyle = finish.light ? 'rgba(0,0,0,0.08)' : 'rgba(255,255,255,0.09)';
       ctx.fillRect(x, y + barH - 1, cw, 1);
     }
@@ -790,179 +929,247 @@ window.StageRenderer = (() => {
     drawImageInRect(ctx, images.slots.main, x, y + barH, cw, ch, state.slotMedia.main);
     ctx.restore();
 
-    // Subtle crisp outer rim
-    ctx.strokeStyle = finish.light ? 'rgba(255,255,255,0.55)' : 'rgba(255,255,255,0.16)';
-    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = finish.light ? 'rgba(255,255,255,0.6)' : 'rgba(255,255,255,0.16)';
+    ctx.lineWidth = 1;
     roundedRect(ctx, x, y, cw, totalH, r);
     ctx.stroke();
 
     ctx.restore();
   }
 
-  function drawSinglePhone(ctx, cx, cy, phH, img, media, finish, shadow, radiusOverride, deviceStyle = 'phone') {
-    const aspect = deviceStyle === 'android' ? 9 / 20 : 9 / 19.3;
-    const phW = phH * aspect;
-    const r = radiusOverride !== undefined
-      ? radiusOverride
-      : (deviceStyle === 'android' ? phW * 0.11 : (deviceStyle === 'card' ? phW * 0.08 : phW * 0.17));
-    const bezel = Math.max(6, phW * (deviceStyle === 'android' ? 0.022 : (deviceStyle === 'clay' ? 0.048 : 0.036)));
-    const frameThick = Math.max(3, phW * (deviceStyle === 'clay' ? 0.038 : (deviceStyle === 'android' ? 0.014 : 0.017)));
+  function drawPhoneChrome(ctx, sw, sh, finish, shadow, deviceStyle = 'phone') {
+    const isAndroid = deviceStyle === 'android';
+    const isClay = deviceStyle === 'clay';
+    const isCard = deviceStyle === 'card' || finish.id === 'none';
+    const isFrameless = deviceStyle === 'frameless';
 
-    ctx.save();
-    ctx.translate(cx, cy);
+    // Real flagship ultra-thin bezels (iPhone 16 Pro ≈ 1.4%, Android S25 ≈ 1.1%)
+    const bezel = (isFrameless || isCard)
+      ? 0
+      : Math.max(3, sw * (isAndroid ? 0.012 : (isClay ? 0.022 : 0.0155)));
+    const rail = (isFrameless || isCard)
+      ? 0
+      : Math.max(2, sw * (isClay ? 0.016 : (isAndroid ? 0.010 : 0.012)));
 
-    if (finish.id === 'none' || deviceStyle === 'frameless' || deviceStyle === 'card') {
-      const flatR = deviceStyle === 'frameless' ? Math.max(6, phW * 0.04) : (deviceStyle === 'card' ? Math.max(12, phW * 0.09) : r);
-      applyShadow(ctx, shadow, 0, phH * 0.055, phH * 0.12);
-      roundedRect(ctx, -phW / 2, -phH / 2, phW, phH, flatR);
-      ctx.fillStyle = '#111';
+    const sr = isFrameless ? 0 : (isCard ? Math.max(10, sw * 0.07) : (isAndroid ? Math.max(10, sw * 0.075) : Math.max(14, sw * 0.14)));
+    const bx = -sw / 2 - bezel;
+    const by = -sh / 2 - bezel;
+    const bw = sw + bezel * 2;
+    const bh = sh + bezel * 2;
+    const br = sr + bezel * 0.9;
+
+    const ox = bx - rail;
+    const oy = by - rail;
+    const ow = bw + rail * 2;
+    const oh = bh + rail * 2;
+    const or = br + rail * 0.85;
+
+    return { isAndroid, isClay, isCard, isFrameless, bezel, rail, sr, bx, by, bw, bh, br, ox, oy, ow, oh, or };
+  }
+
+  function paintPhoneHardware(ctx, sw, sh, finish, shadow, deviceStyle, drawContentFn) {
+    const m = drawPhoneChrome(ctx, sw, sh, finish, shadow, deviceStyle);
+
+    // Dual-layer studio shadow for grounded physical realism
+    if (!m.isFrameless && shadow > 0) {
+      ctx.save();
+      applyShadow(ctx, shadow * 0.9, sw * 0.018, sh * 0.045, sh * 0.115, 0.95);
+      roundedRect(ctx, m.ox, m.oy, m.ow, m.oh, m.or);
+      ctx.fillStyle = '#09090b';
       ctx.fill();
       clearShadow(ctx);
+      ctx.restore();
+    }
+
+    if (m.isFrameless || m.isCard) {
+      ctx.save();
+      roundedRect(ctx, -sw / 2, -sh / 2, sw, sh, m.sr);
+      ctx.fillStyle = '#0d0d0f';
+      ctx.fill();
       ctx.clip();
-      drawImageInRect(ctx, img, -phW / 2, -phH / 2, phW, phH, media);
-      if (deviceStyle !== 'frameless') drawGlassSheen(ctx, -phW / 2, -phH / 2, phW, phH, 0.06);
+      drawContentFn(-sw / 2, -sh / 2, sw, sh, m);
+      if (!m.isFrameless) drawGlassSheen(ctx, -sw / 2, -sh / 2, sw, sh, 0.05);
       ctx.restore();
       return;
     }
 
-    const ox = -phW / 2 - frameThick;
-    const oy = -phH / 2 - frameThick;
-    const ow = phW + frameThick * 2;
-    const oh = phH + frameThick * 2;
-
-    if (deviceStyle === 'clay') {
-      // Sculpted matte clay frame (no side buttons, soft monochrome body)
-      const clayColor = finish.light ? '#ece9e2' : '#252529';
-      const clayInner = finish.light ? '#ded9cf' : '#1b1b1e';
-      applyShadow(ctx, shadow, phW * 0.02, phH * 0.055, phH * 0.13, 1.0);
-      roundedRect(ctx, ox, oy, ow, oh, r + frameThick * 1.1);
-      ctx.fillStyle = clayColor;
+    if (m.isClay) {
+      // Sculpted matte ceramic/clay 3D bevel (light top-left, shade bottom-right)
+      const base = finish.light ? '#edeae3' : '#26272b';
+      const hi = finish.light ? '#ffffff' : '#3a3b42';
+      const lo = finish.light ? '#cbc5b9' : '#141518';
+      const clayGrad = ctx.createLinearGradient(m.ox, m.oy, m.ox + m.ow, m.oy + m.oh);
+      clayGrad.addColorStop(0, hi);
+      clayGrad.addColorStop(0.28, base);
+      clayGrad.addColorStop(0.8, base);
+      clayGrad.addColorStop(1, lo);
+      ctx.fillStyle = clayGrad;
+      roundedRect(ctx, m.ox, m.oy, m.ow, m.oh, m.or);
       ctx.fill();
-      clearShadow(ctx);
-      ctx.strokeStyle = finish.light ? 'rgba(255,255,255,0.75)' : 'rgba(255,255,255,0.12)';
-      ctx.lineWidth = 1.5;
-      roundedRect(ctx, ox + 1, oy + 1, ow - 2, oh - 2, r + frameThick - 1);
+
+      // Soft sculpted top highlight rim
+      ctx.strokeStyle = finish.light ? 'rgba(255,255,255,0.85)' : 'rgba(255,255,255,0.16)';
+      ctx.lineWidth = Math.max(1, sw * 0.004);
+      roundedRect(ctx, m.ox + 0.8, m.oy + 0.8, m.ow - 1.6, m.oh - 1.6, m.or - 0.8);
       ctx.stroke();
 
-      const sx = -phW / 2 + bezel * 0.72;
-      const sy = -phH / 2 + bezel * 0.72;
-      const sw = phW - bezel * 1.44;
-      const sh = phH - bezel * 1.44;
-      ctx.save();
-      roundedRect(ctx, sx, sy, sw, sh, Math.max(8, r - bezel * 0.35));
-      ctx.fillStyle = clayInner;
+      // Subtle recessed inner gasket
+      ctx.fillStyle = finish.light ? '#d8d2c6' : '#151518';
+      roundedRect(ctx, m.bx, m.by, m.bw, m.bh, m.br);
       ctx.fill();
+
+      ctx.save();
+      roundedRect(ctx, -sw / 2, -sh / 2, sw, sh, m.sr);
       ctx.clip();
-      drawImageInRect(ctx, img, sx, sy, sw, sh, media, clayInner);
-      ctx.restore();
+      drawContentFn(-sw / 2, -sh / 2, sw, sh, m);
+      drawGlassSheen(ctx, -sw / 2, -sh / 2, sw, sh, 0.03);
       ctx.restore();
       return;
     }
 
-    // Side hardware buttons (iPhone / Android)
+    // Ultra-slim machined hardware buttons (Titanium iPhone / Android)
+    const btnT = Math.max(1.8, sw * 0.008);
     ctx.fillStyle = finish.edge;
-    if (deviceStyle === 'android') {
-      // Right power + volume rocker
-      roundedRect(ctx, ox + ow - 1, -phH * 0.28, 3.5, phH * 0.12, 2);
+    if (m.isAndroid) {
+      roundedRect(ctx, m.ox + m.ow - 0.6, -sh * 0.27, btnT, sh * 0.11, btnT / 2);
       ctx.fill();
-      roundedRect(ctx, ox + ow - 1, -phH * 0.12, 3.5, phH * 0.065, 2);
+      roundedRect(ctx, m.ox + m.ow - 0.6, -sh * 0.125, btnT, sh * 0.056, btnT / 2);
       ctx.fill();
     } else {
-      roundedRect(ctx, ox - 3, -phH * 0.25, 4, phH * 0.075, 2);
+      // Action button
+      roundedRect(ctx, m.ox - btnT + 0.6, -sh * 0.305, btnT, sh * 0.032, btnT / 2);
       ctx.fill();
-      roundedRect(ctx, ox - 3, -phH * 0.155, 4, phH * 0.075, 2);
+      // Volume Up / Down
+      roundedRect(ctx, m.ox - btnT + 0.6, -sh * 0.24, btnT, sh * 0.062, btnT / 2);
       ctx.fill();
-      roundedRect(ctx, ox + ow - 1, -phH * 0.2, 4, phH * 0.11, 2);
+      roundedRect(ctx, m.ox - btnT + 0.6, -sh * 0.16, btnT, sh * 0.062, btnT / 2);
+      ctx.fill();
+      // Side power button
+      roundedRect(ctx, m.ox + m.ow - 0.6, -sh * 0.205, btnT, sh * 0.095, btnT / 2);
       ctx.fill();
     }
 
-    // Outer metallic band + drop shadow
-    applyShadow(ctx, shadow, phW * 0.03, phH * 0.06, phH * 0.125, 1.05);
-    const bandGrad = ctx.createLinearGradient(ox, oy, ox + ow, oy + oh);
-    bandGrad.addColorStop(0, finish.edge);
-    bandGrad.addColorStop(0.28, finish.body);
-    bandGrad.addColorStop(0.55, finish.edge);
-    bandGrad.addColorStop(0.85, finish.body);
-    bandGrad.addColorStop(1, finish.edge);
-    ctx.fillStyle = bandGrad;
-    roundedRect(ctx, ox, oy, ow, oh, r + frameThick);
-    ctx.fill();
-    clearShadow(ctx);
-
-    // Inner glass bezel
-    ctx.fillStyle = finish.bezel;
-    roundedRect(ctx, -phW / 2, -phH / 2, phW, phH, r);
+    // Multi-stop brushed titanium / anodized aluminum chamfered rail
+    const railGrad = ctx.createLinearGradient(m.ox, m.oy, m.ox + m.ow, m.oy + m.oh);
+    railGrad.addColorStop(0, finish.light ? '#ffffff' : '#656872');
+    railGrad.addColorStop(0.12, finish.edge);
+    railGrad.addColorStop(0.32, finish.body);
+    railGrad.addColorStop(0.5, finish.light ? '#eceef1' : '#52555e');
+    railGrad.addColorStop(0.68, finish.body);
+    railGrad.addColorStop(0.88, finish.edge);
+    railGrad.addColorStop(1, finish.light ? '#a6a9b0' : '#26272c');
+    ctx.fillStyle = railGrad;
+    roundedRect(ctx, m.ox, m.oy, m.ow, m.oh, m.or);
     ctx.fill();
 
-    // Screen
-    const sx = -phW / 2 + bezel;
-    const sy = -phH / 2 + bezel;
-    const sw = phW - bezel * 2;
-    const sh = phH - bezel * 2;
-    const sr = Math.max(8, r - bezel * 0.72);
+    // Subtle antenna breaks on sides (real hardware detail)
+    ctx.fillStyle = 'rgba(0,0,0,0.28)';
+    const antH = Math.max(1.2, sh * 0.004);
+    ctx.fillRect(m.ox, -sh * 0.39, m.rail + 0.5, antH);
+    ctx.fillRect(m.ox + m.ow - m.rail - 0.5, -sh * 0.39, m.rail + 0.5, antH);
+    ctx.fillRect(m.ox, sh * 0.39, m.rail + 0.5, antH);
+    ctx.fillRect(m.ox + m.ow - m.rail - 0.5, sh * 0.39, m.rail + 0.5, antH);
 
+    // Ultra-thin dark optical glass bezel
+    ctx.fillStyle = '#060608';
+    roundedRect(ctx, m.bx, m.by, m.bw, m.bh, m.br);
+    ctx.fill();
+
+    // Screen content
     ctx.save();
-    roundedRect(ctx, sx, sy, sw, sh, sr);
+    roundedRect(ctx, -sw / 2, -sh / 2, sw, sh, m.sr);
     ctx.clip();
-    drawImageInRect(ctx, img, sx, sy, sw, sh, media, '#0d0d0f');
-    drawGlassSheen(ctx, sx, sy, sw, sh, 0.085);
+    drawContentFn(-sw / 2, -sh / 2, sw, sh, m);
+    drawGlassSheen(ctx, -sw / 2, -sh / 2, sw, sh, 0.055);
 
-    if (deviceStyle === 'android') {
-      // Punch-hole camera dot
-      const camR = Math.max(4, sw * 0.025);
-      ctx.fillStyle = '#09090b';
+    // Camera cutout (Dynamic Island / Android punch-hole)
+    if (m.isAndroid) {
+      const camR = Math.max(3, sw * 0.0175);
+      const cy = -sh / 2 + sw * 0.04;
+      ctx.fillStyle = '#050507';
       ctx.beginPath();
-      ctx.arc(0, sy + sw * 0.048, camR, 0, Math.PI * 2);
+      ctx.arc(0, cy, camR, 0, Math.PI * 2);
       ctx.fill();
-      ctx.fillStyle = '#1f2530';
+      ctx.fillStyle = '#1d2738';
       ctx.beginPath();
-      ctx.arc(0, sy + sw * 0.048, camR * 0.48, 0, Math.PI * 2);
+      ctx.arc(0, cy, camR * 0.52, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(130, 175, 235, 0.45)';
+      ctx.beginPath();
+      ctx.arc(-camR * 0.18, cy - camR * 0.18, camR * 0.22, 0, Math.PI * 2);
       ctx.fill();
     } else {
-      // Dynamic Island
-      const diW = sw * 0.305;
-      const diH = Math.max(12, sw * 0.082);
-      ctx.fillStyle = '#09090b';
-      roundedRect(ctx, -diW / 2, sy + sw * 0.028, diW, diH, diH / 2);
+      const diW = sw * 0.275;
+      const diH = Math.max(9, sw * 0.068);
+      const dy = -sh / 2 + sw * 0.026;
+      ctx.fillStyle = '#050507';
+      roundedRect(ctx, -diW / 2, dy, diW, diH, diH / 2);
       ctx.fill();
-      ctx.fillStyle = '#1e222b';
+      // FaceID sensor + sapphire front lens
+      ctx.fillStyle = '#12151c';
       ctx.beginPath();
-      ctx.arc(diW * 0.28, sy + sw * 0.028 + diH / 2, diH * 0.19, 0, Math.PI * 2);
+      ctx.arc(-diW * 0.26, dy + diH / 2, diH * 0.19, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#182132';
+      ctx.beginPath();
+      ctx.arc(diW * 0.28, dy + diH / 2, diH * 0.24, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(120, 170, 235, 0.45)';
+      ctx.beginPath();
+      ctx.arc(diW * 0.26, dy + diH * 0.42, diH * 0.09, 0, Math.PI * 2);
       ctx.fill();
     }
     ctx.restore();
 
-    // Subtle specular metallic outline
-    ctx.strokeStyle = 'rgba(255,255,255,0.26)';
-    ctx.lineWidth = 1.4;
-    roundedRect(ctx, ox + 1, oy + 1, ow - 2, oh - 2, r + frameThick - 1);
+    // Micro-hairline inner glass rim + outer chamfer glint
+    ctx.strokeStyle = 'rgba(255,255,255,0.09)';
+    ctx.lineWidth = 0.7;
+    roundedRect(ctx, -sw / 2, -sh / 2, sw, sh, m.sr);
     ctx.stroke();
 
+    const outerGlint = ctx.createLinearGradient(m.ox, m.oy, m.ox + m.ow, m.oy + m.oh);
+    outerGlint.addColorStop(0, 'rgba(255,255,255,0.48)');
+    outerGlint.addColorStop(0.28, 'rgba(255,255,255,0.12)');
+    outerGlint.addColorStop(0.72, 'rgba(255,255,255,0.05)');
+    outerGlint.addColorStop(1, 'rgba(255,255,255,0.22)');
+    ctx.strokeStyle = outerGlint;
+    ctx.lineWidth = Math.max(0.8, sw * 0.0028);
+    roundedRect(ctx, m.ox + 0.5, m.oy + 0.5, m.ow - 1, m.oh - 1, m.or - 0.5);
+    ctx.stroke();
+  }
+
+  function drawSinglePhone(ctx, cx, cy, phH, img, media, finish, shadow, radiusOverride, deviceStyle = 'phone') {
+    const aspect = deviceStyle === 'android' ? 9 / 20 : 9 / 19.5;
+    const sw = phH * aspect;
+    const sh = phH;
+    ctx.save();
+    ctx.translate(cx, cy);
+    paintPhoneHardware(ctx, sw, sh, finish, shadow, deviceStyle, (x, y, w, h) => {
+      drawImageInRect(ctx, img, x, y, w, h, media, '#0b0b0d');
+    });
     ctx.restore();
   }
 
   function drawIPhone(ctx, w, h, state, images, finish, shadow) {
-    const phH = Math.min(h * 0.78, w * 0.88);
+    const phH = Math.min(h * 0.82, w * 0.9);
     drawSinglePhone(ctx, 0, 0, phH, images.slots.main, state.slotMedia.main, finish, shadow, undefined, state.deviceStyle || 'phone');
   }
 
   function drawDualPhone(ctx, w, h, state, images, finish, shadow) {
-    const phH = Math.min(h * 0.7, w * 0.62);
-    const gap = phH * 0.26;
+    const phH = Math.min(h * 0.74, w * 0.65);
+    const gap = phH * 0.255;
     const style = state.deviceStyle || 'phone';
 
-    // Back left phone
     ctx.save();
     ctx.translate(-gap * 0.92, -phH * 0.03);
-    ctx.rotate(-0.08);
+    ctx.rotate(-0.075);
     currentHitSlot = 'secondary';
     drawSinglePhone(ctx, 0, 0, phH * 0.93, images.slots.secondary || images.slots.main, state.slotMedia.secondary, finish, shadow * 0.85, undefined, style);
     ctx.restore();
 
-    // Front right hero phone
     ctx.save();
     ctx.translate(gap * 0.88, phH * 0.03);
-    ctx.rotate(0.06);
+    ctx.rotate(0.055);
     currentHitSlot = 'main';
     drawSinglePhone(ctx, 0, 0, phH, images.slots.main, state.slotMedia.main, finish, shadow * 1.1, undefined, style);
     ctx.restore();
@@ -971,50 +1178,62 @@ window.StageRenderer = (() => {
   function drawMultiDevice(ctx, w, h, state, images, finish, shadow) {
     const baseScale = Math.min(w / 1600, h / 1000);
 
-    // 1. Back-center laptop
+    // 1. Back-center MacBook Pro
     ctx.save();
     ctx.translate(0, -h * 0.03);
     currentHitSlot = 'main';
-    drawMacBook(ctx, w * 0.92, h * 0.92, state, images, finish, shadow * 0.82);
+    drawMacBook(ctx, w * 0.92, h * 0.92, state, images, finish, shadow * 0.8);
     ctx.restore();
 
-    // 2. Left overlapping tablet
-    const tabW = 330 * baseScale;
-    const tabH = 440 * baseScale;
+    // 2. Left overlapping iPad Pro (ultra-thin modern bezel)
+    const tabW = 328 * baseScale;
+    const tabH = 438 * baseScale;
     ctx.save();
     ctx.translate(-w * 0.295, h * 0.14);
-    ctx.rotate(-0.045);
-    const tr = 24 * baseScale;
-    const tb = 14 * baseScale;
-    applyShadow(ctx, shadow, 12 * baseScale, 26 * baseScale, 52 * baseScale, 1.1);
-    ctx.fillStyle = finish.id === 'none' ? '#111' : finish.body;
-    roundedRect(ctx, -tabW / 2 - 3, -tabH / 2 - 3, tabW + 6, tabH + 6, tr + 3);
+    ctx.rotate(-0.04);
+    const tr = 20 * baseScale;
+    const tb = Math.max(4.5, 8.5 * baseScale);
+    const rail = Math.max(2, 3.2 * baseScale);
+    applyShadow(ctx, shadow, 10 * baseScale, 22 * baseScale, 46 * baseScale, 1.0);
+    const tabGrad = ctx.createLinearGradient(-tabW / 2, -tabH / 2, tabW / 2, tabH / 2);
+    tabGrad.addColorStop(0, finish.light ? '#f2f3f5' : '#555861');
+    tabGrad.addColorStop(0.5, finish.id === 'none' ? '#111' : finish.body);
+    tabGrad.addColorStop(1, finish.edge);
+    ctx.fillStyle = tabGrad;
+    roundedRect(ctx, -tabW / 2 - rail, -tabH / 2 - rail, tabW + rail * 2, tabH + rail * 2, tr + rail);
     ctx.fill();
     clearShadow(ctx);
 
     if (finish.id !== 'none') {
-      ctx.fillStyle = finish.bezel;
+      ctx.fillStyle = '#060608';
       roundedRect(ctx, -tabW / 2, -tabH / 2, tabW, tabH, tr);
       ctx.fill();
     }
 
     ctx.save();
     const pad = finish.id === 'none' ? 0 : tb;
-    roundedRect(ctx, -tabW / 2 + pad, -tabH / 2 + pad, tabW - pad * 2, tabH - pad * 2, Math.max(8, tr - pad * 0.6));
+    roundedRect(ctx, -tabW / 2 + pad, -tabH / 2 + pad, tabW - pad * 2, tabH - pad * 2, Math.max(6, tr - pad * 0.65));
     ctx.clip();
     currentHitSlot = 'tertiary';
     drawImageInRect(ctx, images.slots.tertiary || images.slots.main, -tabW / 2 + pad, -tabH / 2 + pad, tabW - pad * 2, tabH - pad * 2, state.slotMedia.tertiary);
-    drawGlassSheen(ctx, -tabW / 2 + pad, -tabH / 2 + pad, tabW - pad * 2, tabH - pad * 2, 0.08);
-    ctx.restore();
+    drawGlassSheen(ctx, -tabW / 2 + pad, -tabH / 2 + pad, tabW - pad * 2, tabH - pad * 2, 0.05);
     ctx.restore();
 
-    // 3. Right overlapping titanium phone
-    const phH = Math.min(h * 0.48, w * 0.34);
+    if (finish.id !== 'none') {
+      ctx.strokeStyle = 'rgba(255,255,255,0.28)';
+      ctx.lineWidth = 0.9;
+      roundedRect(ctx, -tabW / 2 - rail + 0.5, -tabH / 2 - rail + 0.5, tabW + rail * 2 - 1, tabH + rail * 2 - 1, tr + rail - 0.5);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    // 3. Right overlapping flagship phone
+    const phH = Math.min(h * 0.49, w * 0.34);
     ctx.save();
     ctx.translate(w * 0.305, h * 0.165);
-    ctx.rotate(0.055);
+    ctx.rotate(0.05);
     currentHitSlot = 'secondary';
-    drawSinglePhone(ctx, 0, 0, phH, images.slots.secondary || images.slots.main, state.slotMedia.secondary, finish, shadow * 1.15);
+    drawSinglePhone(ctx, 0, 0, phH, images.slots.secondary || images.slots.main, state.slotMedia.secondary, finish, shadow * 1.12, undefined, state.deviceStyle || 'phone');
     ctx.restore();
   }
 
@@ -1588,24 +1807,32 @@ window.StageRenderer = (() => {
 
     ctx.save();
     if (isPhoneWrap) {
-      const bezel = Math.max(8, cw * 0.032);
-      const outerR = r + bezel * 0.9;
-      applyShadow(ctx, shadow, 0, ch * 0.055, ch * 0.14, 1.08);
+      const bezel = Math.max(4, cw * (dev === 'clay' ? 0.022 : 0.015));
+      const rail = Math.max(2, cw * 0.01);
+      const outerR = r + bezel + rail * 0.65;
+      applyShadow(ctx, shadow, 0, ch * 0.048, ch * 0.13, 1.0);
       if (dev === 'clay') {
-        ctx.fillStyle = finish.light ? '#ece9e2' : '#252529';
+        const clayGrad = ctx.createLinearGradient(x - bezel - rail, y - bezel - rail, x + cw + bezel + rail, y + ch + bezel + rail);
+        clayGrad.addColorStop(0, finish.light ? '#ffffff' : '#3a3b42');
+        clayGrad.addColorStop(0.5, finish.light ? '#ece9e2' : '#252529');
+        clayGrad.addColorStop(1, finish.light ? '#c9c3b8' : '#141518');
+        ctx.fillStyle = clayGrad;
       } else {
-        const bgGrad = ctx.createLinearGradient(x - bezel, y - bezel, x + cw + bezel, y + ch + bezel);
-        bgGrad.addColorStop(0, finish.edge);
-        bgGrad.addColorStop(0.5, finish.body);
+        const bgGrad = ctx.createLinearGradient(x - bezel - rail, y - bezel - rail, x + cw + bezel + rail, y + ch + bezel + rail);
+        bgGrad.addColorStop(0, finish.light ? '#ffffff' : '#5e616b');
+        bgGrad.addColorStop(0.45, finish.body);
         bgGrad.addColorStop(1, finish.edge);
         ctx.fillStyle = bgGrad;
       }
-      roundedRect(ctx, x - bezel, y - bezel, cw + bezel * 2, ch + bezel * 2, outerR);
+      roundedRect(ctx, x - bezel - rail, y - bezel - rail, cw + (bezel + rail) * 2, ch + (bezel + rail) * 2, outerR);
       ctx.fill();
       clearShadow(ctx);
-      ctx.strokeStyle = 'rgba(255,255,255,0.24)';
-      ctx.lineWidth = 1.4;
-      roundedRect(ctx, x - bezel + 1, y - bezel + 1, cw + bezel * 2 - 2, ch + bezel * 2 - 2, outerR - 1);
+      ctx.fillStyle = dev === 'clay' ? (finish.light ? '#d8d2c6' : '#151518') : '#060608';
+      roundedRect(ctx, x - bezel, y - bezel, cw + bezel * 2, ch + bezel * 2, r + bezel * 0.8);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(255,255,255,0.28)';
+      ctx.lineWidth = 0.9;
+      roundedRect(ctx, x - bezel - rail + 0.5, y - bezel - rail + 0.5, cw + (bezel + rail) * 2 - 1, ch + (bezel + rail) * 2 - 1, outerR - 0.5);
       ctx.stroke();
     } else if (dev !== 'frameless') {
       applyShadow(ctx, shadow, 0, ch * 0.055, ch * 0.13, 1.05);
@@ -1768,9 +1995,9 @@ window.StageRenderer = (() => {
     const isCard = dev === 'card' || finish.id === 'none';
     const isAndroid = dev === 'android';
     const isClay = dev === 'clay';
-    const maxH = h * (isFrameless ? 0.94 : (isCard ? 0.86 : 0.83));
-    const maxW = w * (isFrameless ? 0.94 : 0.72);
-    const aspect = isAndroid ? 9 / 20 : 9 / 16;
+    const maxH = h * (isFrameless ? 0.94 : (isCard ? 0.88 : 0.86));
+    const maxW = w * (isFrameless ? 0.94 : 0.78);
+    const aspect = isAndroid ? 9 / 20 : 9 / 19.3;
     let sh = maxH;
     let sw = sh * aspect;
     if (sw > maxW) {
@@ -1778,218 +2005,125 @@ window.StageRenderer = (() => {
       sh = sw / aspect;
     }
 
-    const r = isFrameless ? 0 : (isCard ? Math.max(12, sw * 0.05) : (isAndroid ? Math.max(14, sw * 0.068) : Math.max(18, sw * 0.115)));
-    const x = -sw / 2;
-    const y = -sh / 2;
-    const bezel = (isFrameless || isCard) ? 0 : Math.max(6, sw * (isAndroid ? 0.024 : (isClay ? 0.052 : 0.036)));
-    const frameThick = (isFrameless || isCard) ? 0 : Math.max(3, sw * (isClay ? 0.022 : 0.016));
     const meta = state.slotMeta?.main || {};
     const handle = (meta.handle || toHandle(state.captionTitle)).replace(/^@/, '');
 
     ctx.save();
-    if (!isFrameless) {
-      const ox = x - bezel - frameThick;
-      const oy = y - bezel - frameThick;
-      const ow = sw + (bezel + frameThick) * 2;
-      const oh = sh + (bezel + frameThick) * 2;
-      const outerR = r + bezel * 0.75 + frameThick * 0.6;
+    paintPhoneHardware(ctx, sw, sh, finish, shadow, dev, (x, y, cw, ch) => {
+      drawImageInRect(ctx, images.slots.main, x, y, cw, ch, state.slotMedia.main, '#121215');
 
-      // Hardware side buttons for realistic phone mockups
-      if (!isCard && !isClay) {
-        ctx.fillStyle = finish.edge;
-        if (isAndroid) {
-          roundedRect(ctx, ox + ow - 1, -sh * 0.28, 3.5, sh * 0.12, 2);
-          ctx.fill();
-          roundedRect(ctx, ox + ow - 1, -sh * 0.12, 3.5, sh * 0.06, 2);
-          ctx.fill();
-        } else {
-          roundedRect(ctx, ox - 3, -sh * 0.26, 4, sh * 0.068, 2);
-          ctx.fill();
-          roundedRect(ctx, ox - 3, -sh * 0.17, 4, sh * 0.068, 2);
-          ctx.fill();
-          roundedRect(ctx, ox + ow - 1, -sh * 0.21, 4, sh * 0.1, 2);
-          ctx.fill();
-        }
+      // Subtle top/bottom UI readability scrims
+      const topScrim = ctx.createLinearGradient(0, y, 0, y + ch * 0.19);
+      topScrim.addColorStop(0, 'rgba(0,0,0,0.48)');
+      topScrim.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = topScrim;
+      ctx.fillRect(x, y, cw, ch * 0.19);
+
+      const botScrim = ctx.createLinearGradient(0, y + ch * 0.82, 0, y + ch);
+      botScrim.addColorStop(0, 'rgba(0,0,0,0)');
+      botScrim.addColorStop(1, 'rgba(0,0,0,0.52)');
+      ctx.fillStyle = botScrim;
+      ctx.fillRect(x, y + ch * 0.82, cw, ch * 0.18);
+
+      const uiTopShift = (!isFrameless && !isCard && !isClay)
+        ? (isAndroid ? ch * 0.028 : ch * 0.044)
+        : 0;
+
+      // Progress bars
+      const pPad = cw * 0.05;
+      const barGap = cw * 0.015;
+      const segW = (cw - pPad * 2 - barGap * 2) / 3;
+      const barY = y + ch * 0.026 + uiTopShift;
+      for (let i = 0; i < 3; i++) {
+        ctx.fillStyle = i === 0 ? 'rgba(255,255,255,0.92)' : 'rgba(255,255,255,0.34)';
+        roundedRect(ctx, x + pPad + i * (segW + barGap), barY, segW, Math.max(2.2, ch * 0.0038), 2);
+        ctx.fill();
       }
 
-      applyShadow(ctx, shadow, 0, sh * 0.055, sh * 0.13, 1.05);
-      if (isCard) {
-        ctx.fillStyle = '#111';
-      } else if (isClay) {
-        ctx.fillStyle = finish.light ? '#ece9e2' : '#26262a';
-      } else {
-        const bandGrad = ctx.createLinearGradient(ox, oy, ox + ow, oy + oh);
-        bandGrad.addColorStop(0, finish.edge);
-        bandGrad.addColorStop(0.35, finish.body);
-        bandGrad.addColorStop(0.7, finish.edge);
-        bandGrad.addColorStop(1, finish.body);
-        ctx.fillStyle = bandGrad;
-      }
-      roundedRect(ctx, ox, oy, ow, oh, outerR);
+      // Story header handle
+      const avR = cw * 0.045;
+      const avX = x + pPad + avR;
+      const avY = barY + ch * 0.042;
+      ctx.fillStyle = state.palette?.[0] || '#d47c54';
+      ctx.beginPath();
+      ctx.arc(avX, avY, avR, 0, Math.PI * 2);
       ctx.fill();
-      clearShadow(ctx);
-
-      if (!isCard && !isClay) {
-        // Dark inner glass bezel
-        ctx.fillStyle = finish.bezel;
-        roundedRect(ctx, x - bezel, y - bezel, sw + bezel * 2, sh + bezel * 2, r + bezel * 0.55);
-        ctx.fill();
-        // Specular rim
-        ctx.strokeStyle = 'rgba(255,255,255,0.25)';
-        ctx.lineWidth = 1.4;
-        roundedRect(ctx, ox + 1, oy + 1, ow - 2, oh - 2, outerR - 1);
-        ctx.stroke();
-      } else if (isClay) {
-        ctx.strokeStyle = finish.light ? 'rgba(255,255,255,0.75)' : 'rgba(255,255,255,0.12)';
-        ctx.lineWidth = 1.5;
-        roundedRect(ctx, ox + 1, oy + 1, ow - 2, oh - 2, outerR - 1);
-        ctx.stroke();
-      }
-    }
-
-    ctx.save();
-    roundedRect(ctx, x, y, sw, sh, r);
-    ctx.clip();
-
-    drawImageInRect(ctx, images.slots.main, x, y, sw, sh, state.slotMedia.main, '#161618');
-
-    // Subtle top/bottom UI readability scrims
-    const topScrim = ctx.createLinearGradient(0, y, 0, y + sh * 0.18);
-    topScrim.addColorStop(0, 'rgba(0,0,0,0.48)');
-    topScrim.addColorStop(1, 'rgba(0,0,0,0)');
-    ctx.fillStyle = topScrim;
-    ctx.fillRect(x, y, sw, sh * 0.18);
-
-    const botScrim = ctx.createLinearGradient(0, y + sh * 0.82, 0, y + sh);
-    botScrim.addColorStop(0, 'rgba(0,0,0,0)');
-    botScrim.addColorStop(1, 'rgba(0,0,0,0.52)');
-    ctx.fillStyle = botScrim;
-    ctx.fillRect(x, y + sh * 0.82, sw, sh * 0.18);
-
-    // Hardware cutout (Dynamic Island on iPhone / punch-hole on Android)
-    let uiTopShift = 0;
-    if (!isFrameless && !isCard && !isClay) {
-      if (isAndroid) {
-        const camR = Math.max(4, sw * 0.022);
-        ctx.fillStyle = '#09090b';
-        ctx.beginPath();
-        ctx.arc(0, y + sw * 0.044, camR, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = '#1f2530';
-        ctx.beginPath();
-        ctx.arc(0, y + sw * 0.044, camR * 0.48, 0, Math.PI * 2);
-        ctx.fill();
-        uiTopShift = sh * 0.03;
-      } else {
-        const diW = sw * 0.29;
-        const diH = Math.max(10, sw * 0.072);
-        ctx.fillStyle = '#09090b';
-        roundedRect(ctx, -diW / 2, y + sw * 0.026, diW, diH, diH / 2);
-        ctx.fill();
-        ctx.fillStyle = '#1e222b';
-        ctx.beginPath();
-        ctx.arc(diW * 0.28, y + sw * 0.026 + diH / 2, diH * 0.19, 0, Math.PI * 2);
-        ctx.fill();
-        uiTopShift = sh * 0.045;
-      }
-    }
-
-    // Progress bars
-    const pPad = sw * 0.05;
-    const barGap = sw * 0.015;
-    const segW = (sw - pPad * 2 - barGap * 2) / 3;
-    const barY = y + sh * 0.028 + uiTopShift;
-    for (let i = 0; i < 3; i++) {
-      ctx.fillStyle = i === 0 ? 'rgba(255,255,255,0.92)' : 'rgba(255,255,255,0.34)';
-      roundedRect(ctx, x + pPad + i * (segW + barGap), barY, segW, Math.max(2.5, sh * 0.004), 2);
-      ctx.fill();
-    }
-
-    // Story header handle
-    const avR = sw * 0.044;
-    const avX = x + pPad + avR;
-    const avY = barY + sh * 0.042;
-    ctx.fillStyle = state.palette?.[0] || '#d47c54';
-    ctx.beginPath();
-    ctx.arc(avX, avY, avR, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = '#fff';
-    ctx.font = `700 ${Math.round(avR * 0.9)}px "Plus Jakarta Sans", sans-serif`;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText((handle || 'S').charAt(0).toUpperCase(), avX, avY + 0.5);
-
-    ctx.textAlign = 'left';
-    ctx.font = `600 ${Math.round(sw * 0.036)}px "Plus Jakarta Sans", sans-serif`;
-    ctx.fillText(handle, avX + avR + sw * 0.028, avY);
-    ctx.fillStyle = 'rgba(255,255,255,0.72)';
-    ctx.font = `400 ${Math.round(sw * 0.032)}px "Plus Jakarta Sans", sans-serif`;
-    ctx.fillText('2h', x + sw - pPad - sw * 0.06, avY);
-
-    // Reply pill
-    const pillH = sh * 0.056;
-    const pillY = y + sh - sh * 0.088;
-    const pillW = sw - pPad * 2 - sw * 0.14;
-    ctx.strokeStyle = 'rgba(255,255,255,0.68)';
-    ctx.lineWidth = Math.max(1.2, sw * 0.004);
-    roundedRect(ctx, x + pPad, pillY, pillW, pillH, pillH / 2);
-    ctx.stroke();
-
-    ctx.fillStyle = 'rgba(255,255,255,0.85)';
-    ctx.font = `400 ${Math.round(sw * 0.034)}px "Plus Jakarta Sans", sans-serif`;
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(meta.caption || 'Send message', x + pPad + pillH * 0.45, pillY + pillH / 2, pillW - pillH * 0.7);
-
-    // Right heart icon
-    const rcx = x + sw - pPad - sw * 0.055;
-    const rcy = pillY + pillH / 2;
-    const hs = sw * 0.034;
-    ctx.beginPath();
-    ctx.moveTo(rcx, rcy + hs * 0.5);
-    ctx.bezierCurveTo(rcx - hs * 0.78, rcy - hs * 0.12, rcx - hs * 0.4, rcy - hs * 0.68, rcx, rcy - hs * 0.18);
-    ctx.bezierCurveTo(rcx + hs * 0.4, rcy - hs * 0.68, rcx + hs * 0.78, rcy - hs * 0.12, rcx, rcy + hs * 0.5);
-    if (meta.liked) {
-      ctx.fillStyle = '#ed4956';
-      ctx.fill();
-    } else {
-      ctx.strokeStyle = '#fff';
-      ctx.stroke();
-    }
-
-    // Home indicator bar on phone frames
-    if (!isFrameless && !isCard) {
-      ctx.fillStyle = 'rgba(255,255,255,0.52)';
-      const barW = sw * 0.34;
-      roundedRect(ctx, -barW / 2, y + sh - Math.max(10, sh * 0.018), barW, Math.max(3, sh * 0.0055), 4);
-      ctx.fill();
-    }
-
-    // Optional UI safe-zone guides
-    if (state.showGuides) {
-      ctx.strokeStyle = 'rgba(212, 124, 84, 0.9)';
-      ctx.fillStyle = 'rgba(212, 124, 84, 0.14)';
-      ctx.lineWidth = 2;
-      ctx.setLineDash([8, 6]);
-      const topZone = sh * 0.13 + uiTopShift;
-      const botZone = sh * 0.16;
-      ctx.fillRect(x, y, sw, topZone);
-      ctx.fillRect(x, y + sh - botZone, sw, botZone);
-      ctx.strokeRect(x + 2, y + topZone, sw - 4, sh - topZone - botZone);
-      ctx.setLineDash([]);
-      const pillLabelW = Math.round(sw * 0.44);
-      const pillLabelH = Math.round(sw * 0.068);
-      roundedRect(ctx, -pillLabelW / 2, y + topZone + 10, pillLabelW, pillLabelH, pillLabelH / 2);
-      ctx.fillStyle = 'rgba(18, 16, 14, 0.84)';
-      ctx.fill();
-      ctx.fillStyle = '#ff9c6e';
-      ctx.font = `600 ${Math.round(sw * 0.028)}px "JetBrains Mono", monospace`;
+      ctx.fillStyle = '#fff';
+      ctx.font = `700 ${Math.round(avR * 0.9)}px "Plus Jakarta Sans", sans-serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText('SAFE STORY AREA', 0, y + topZone + 10 + pillLabelH / 2 + 0.5);
-    }
+      ctx.fillText((handle || 'S').charAt(0).toUpperCase(), avX, avY + 0.5);
 
-    ctx.restore();
+      ctx.textAlign = 'left';
+      ctx.font = `600 ${Math.round(cw * 0.036)}px "Plus Jakarta Sans", sans-serif`;
+      ctx.fillText(handle, avX + avR + cw * 0.028, avY);
+      ctx.fillStyle = 'rgba(255,255,255,0.74)';
+      ctx.font = `400 ${Math.round(cw * 0.032)}px "Plus Jakarta Sans", sans-serif`;
+      ctx.fillText('2h', x + cw - pPad - cw * 0.06, avY);
+
+      // Reply pill
+      const pillH = ch * 0.054;
+      const pillY = y + ch - ch * 0.088;
+      const pillW = cw - pPad * 2 - cw * 0.14;
+      ctx.strokeStyle = 'rgba(255,255,255,0.68)';
+      ctx.lineWidth = Math.max(1.2, cw * 0.0038);
+      roundedRect(ctx, x + pPad, pillY, pillW, pillH, pillH / 2);
+      ctx.stroke();
+
+      ctx.fillStyle = 'rgba(255,255,255,0.88)';
+      ctx.font = `400 ${Math.round(cw * 0.034)}px "Plus Jakarta Sans", sans-serif`;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(meta.caption || 'Send message', x + pPad + pillH * 0.45, pillY + pillH / 2, pillW - pillH * 0.7);
+
+      // Heart icon
+      const rcx = x + cw - pPad - cw * 0.055;
+      const rcy = pillY + pillH / 2;
+      const hs = cw * 0.034;
+      ctx.beginPath();
+      ctx.moveTo(rcx, rcy + hs * 0.5);
+      ctx.bezierCurveTo(rcx - hs * 0.78, rcy - hs * 0.12, rcx - hs * 0.4, rcy - hs * 0.68, rcx, rcy - hs * 0.18);
+      ctx.bezierCurveTo(rcx + hs * 0.4, rcy - hs * 0.68, rcx + hs * 0.78, rcy - hs * 0.12, rcx, rcy + hs * 0.5);
+      if (meta.liked) {
+        ctx.fillStyle = '#ed4956';
+        ctx.fill();
+      } else {
+        ctx.strokeStyle = '#fff';
+        ctx.stroke();
+      }
+
+      // Home indicator bar on phone frames
+      if (!isFrameless && !isCard) {
+        ctx.fillStyle = 'rgba(255,255,255,0.52)';
+        const barW = cw * 0.34;
+        roundedRect(ctx, -barW / 2, y + ch - Math.max(8, ch * 0.015), barW, Math.max(2.5, ch * 0.005), 4);
+        ctx.fill();
+      }
+
+      // Optional UI safe-zone guides
+      if (state.showGuides) {
+        ctx.strokeStyle = 'rgba(212, 124, 84, 0.9)';
+        ctx.fillStyle = 'rgba(212, 124, 84, 0.14)';
+        ctx.lineWidth = 2;
+        ctx.setLineDash([8, 6]);
+        const topZone = ch * 0.13 + uiTopShift;
+        const botZone = ch * 0.16;
+        ctx.fillRect(x, y, cw, topZone);
+        ctx.fillRect(x, y + ch - botZone, cw, botZone);
+        ctx.strokeRect(x + 2, y + topZone, cw - 4, ch - topZone - botZone);
+        ctx.setLineDash([]);
+        const pillLabelW = Math.round(cw * 0.44);
+        const pillLabelH = Math.round(cw * 0.068);
+        roundedRect(ctx, -pillLabelW / 2, y + topZone + 10, pillLabelW, pillLabelH, pillLabelH / 2);
+        ctx.fillStyle = 'rgba(18, 16, 14, 0.84)';
+        ctx.fill();
+        ctx.fillStyle = '#ff9c6e';
+        ctx.font = `600 ${Math.round(cw * 0.028)}px "JetBrains Mono", monospace`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('SAFE STORY AREA', 0, y + topZone + 10 + pillLabelH / 2 + 0.5);
+      }
+    });
     ctx.restore();
   }
 

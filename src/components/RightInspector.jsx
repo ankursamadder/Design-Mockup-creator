@@ -1,5 +1,5 @@
 import React, { useRef } from 'react';
-import { Templates } from '../engine/index.js';
+import { Palette, Templates } from '../engine/index.js';
 import { DEFAULT_SLOT_MEDIA, getSlotLabel, isIGSceneOrCell, supportsDeviceStyle } from '../state/studioTypes.js';
 
 const DEVICE_STYLES = [
@@ -494,6 +494,27 @@ export default function RightInspector({
                   onClick={() => onPatchPage({ backdrop: bg.id })}
                 />
               ))}
+            </div>
+
+            <div className="control-block">
+              <div className="control-row">
+                <label className="control-label">Smart From Asset</label>
+                <span className="mono-hint">Auto-tuned</span>
+              </div>
+              <div className="smart-bg-grid" id="smart-bg-grid" role="radiogroup" aria-label="Asset-matched backgrounds">
+                {Palette.getSmartBackdropSchemes(activePage.palette).map((s) => (
+                  <button
+                    key={s.id}
+                    type="button"
+                    className={`smart-bg-card${activePage.backdrop === s.id ? ' active' : ''}`}
+                    title={`${s.label} — ${s.desc}`}
+                    onClick={() => onPatchPage({ backdrop: s.id })}
+                  >
+                    <span className="smart-bg-swatch" style={{ background: s.preview }} />
+                    <span className="smart-bg-label">{s.label}</span>
+                  </button>
+                ))}
+              </div>
             </div>
 
             <div className="control-block">

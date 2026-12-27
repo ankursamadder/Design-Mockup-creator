@@ -2261,4 +2261,54 @@ input:focus-visible,
   bottom: 58px;
 }
 
+/* Smart Asset-Analyzing Backdrop Grid */
+.smart-bg-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+
+.smart-bg-card {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 0;
+  background: transparent;
+  border: none;
+  text-align: center;
+  cursor: pointer;
+}
+
+.smart-bg-swatch {
+  width: 100%;
+  height: 30px;
+  border-radius: var(--radius-xs);
+  border: 1.5px solid var(--border);
+  transition: transform var(--transition), border-color var(--transition), box-shadow var(--transition);
+}
+
+.smart-bg-card:hover .smart-bg-swatch {
+  transform: translateY(-1px);
+  border-color: var(--border-strong);
+}
+
+.smart-bg-card.active .smart-bg-swatch {
+  border-color: var(--warm);
+  box-shadow: 0 0 0 1.5px var(--warm);
+}
+
+.smart-bg-label {
+  font-size: 9.5px;
+  font-weight: 500;
+  color: var(--ink-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.smart-bg-card.active .smart-bg-label {
+  color: var(--ink);
+}
+
+
 

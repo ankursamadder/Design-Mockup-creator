@@ -777,8 +777,8 @@ export default function App() {
           }}
           onAutoStyle={() => {
             syncPaletteForAsset(activeAssetId);
-            patchActivePage({ backdrop: 'palette-gradient', gobo: 'foliage', showCaption: true, showPaletteChips: true, grain: 14, vignette: 16 });
-            showToast('Styled using brand palette');
+            patchActivePage({ backdrop: 'smart-mesh', gobo: 'none', showCaption: true, showPaletteChips: true, grain: 10, vignette: 10 });
+            showToast('Styled with smart asset mesh');
           }}
           onUploadForActiveSlot={() => {
             uploadTargetSlotRef.current = activePage.templateId === 'free-board' ? null : activePage.activeSlot;

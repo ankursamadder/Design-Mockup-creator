@@ -29,16 +29,21 @@ window.StageTemplates = (() => {
   ];
 
   const BACKDROPS = [
-    { id: 'plaster',     label: 'Sunlit Plaster',    type: 'image',       src: 'assets/backdrop-plaster.jpg', thumb: 'assets/backdrop-plaster.jpg', isLight: true },
-    { id: 'stone',       label: 'Dark Slate',        type: 'image',       src: 'assets/backdrop-stone.jpg',   thumb: 'assets/backdrop-stone.jpg',   isLight: false },
-    { id: 'alabaster',   label: 'Gallery Alabaster', type: 'gradient',    from: '#f2efe9', to: '#dfd9ce', isLight: true },
-    { id: 'linen',       label: 'Warm Sand',         type: 'gradient',    from: '#e8ddd0', to: '#cabaa6', isLight: true },
-    { id: 'graphite',    label: 'Matte Graphite',    type: 'gradient',    from: '#27272a', to: '#121214', isLight: false },
-    { id: 'sage',        label: 'Muted Sage',        type: 'gradient',    from: '#dde3da', to: '#b7c2b3', isLight: true },
-    { id: 'forest',      label: 'Deep Forest',       type: 'gradient',    from: '#2f3d33', to: '#161e19', isLight: false },
-    { id: 'clay',        label: 'Terracotta Mist',   type: 'gradient',    from: '#e6cfc3', to: '#c79e8d', isLight: true },
-    { id: 'slate-blue',  label: 'Nordic Slate',      type: 'gradient',    from: '#d7dfe5', to: '#a9b7c4', isLight: true },
-    { id: 'transparent', label: 'Transparent PNG',   type: 'transparent', isLight: true },
+    { id: 'plaster',       label: 'Sunlit Plaster',    type: 'image',       src: 'assets/backdrop-plaster.jpg', thumb: 'assets/backdrop-plaster.jpg', isLight: true },
+    { id: 'stone',         label: 'Dark Slate',        type: 'image',       src: 'assets/backdrop-stone.jpg',   thumb: 'assets/backdrop-stone.jpg',   isLight: false },
+    { id: 'alabaster',     label: 'Gallery Alabaster', type: 'gradient',    from: '#f2efe9', to: '#dfd9ce', isLight: true },
+    { id: 'linen',         label: 'Warm Sand',         type: 'gradient',    from: '#e8ddd0', to: '#cabaa6', isLight: true },
+    { id: 'champagne',     label: 'Champagne Silk',    type: 'gradient',    from: '#f0e7da', to: '#d2c0a8', isLight: true },
+    { id: 'warm-concrete', label: 'Warm Concrete',     type: 'gradient',    from: '#d8d5ce', to: '#b6b1a8', isLight: true },
+    { id: 'graphite',      label: 'Matte Graphite',    type: 'gradient',    from: '#27272a', to: '#121214', isLight: false },
+    { id: 'midnight',      label: 'Midnight Studio',   type: 'gradient',    from: '#1b2232', to: '#0b0e15', isLight: false },
+    { id: 'espresso',      label: 'Rich Espresso',     type: 'gradient',    from: '#392c25', to: '#18120f', isLight: false },
+    { id: 'sage',          label: 'Muted Sage',        type: 'gradient',    from: '#dde3da', to: '#b7c2b3', isLight: true },
+    { id: 'forest',        label: 'Deep Forest',       type: 'gradient',    from: '#2f3d33', to: '#161e19', isLight: false },
+    { id: 'clay',          label: 'Terracotta Mist',   type: 'gradient',    from: '#e6cfc3', to: '#c79e8d', isLight: true },
+    { id: 'slate-blue',    label: 'Nordic Slate',      type: 'gradient',    from: '#d7dfe5', to: '#a9b7c4', isLight: true },
+    { id: 'mist-glass',    label: 'Mist Glass',        type: 'gradient',    from: '#e9ecf2', to: '#cfd7e3', isLight: true },
+    { id: 'transparent',   label: 'Transparent PNG',   type: 'transparent', isLight: true },
   ];
 
   const LIST = [
