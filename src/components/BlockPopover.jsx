@@ -29,6 +29,7 @@ export default function BlockPopover({
   onSlotStyleChange,
   onResetSlotStyle,
   onBoardAction,
+  onDuplicateSlot,
 }) {
   if (!open) return null;
 
@@ -59,9 +60,26 @@ export default function BlockPopover({
           <span className="popover-dot" />
           <strong id="popover-slot-title">{title}</strong>
         </div>
-        <button type="button" className="icon-btn popover-close" id="popover-close-btn" aria-label="Close block editor" onClick={onClose}>
-          ×
-        </button>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+          {onDuplicateSlot && (
+            <button
+              type="button"
+              id="popover-dup-slot-btn"
+              className="text-btn subtle-btn"
+              style={{ fontSize: 10.5, padding: '2px 6px' }}
+              title="Duplicate this card as a free movable card on the page"
+              onClick={() => {
+                onDuplicateSlot(activePage.activeSlot);
+                onClose();
+              }}
+            >
+              Duplicate
+            </button>
+          )}
+          <button type="button" className="icon-btn popover-close" id="popover-close-btn" aria-label="Close block editor" onClick={onClose}>
+            ×
+          </button>
+        </div>
       </div>
 
       <div className="popover-section">

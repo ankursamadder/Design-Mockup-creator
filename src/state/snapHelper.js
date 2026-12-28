@@ -1,11 +1,66 @@
-// Magnetic edge, center, margin & equal-spacing snap calculator across all cards & elements
+// Magnetic edge, center, margin, equal-spacing (px), and size snapping across all cards & elements
 const SNAP_THRESHOLD = 0.014;
+const SIZE_SNAP_THRESHOLD = 0.016;
+const NEARBY_GAP_MAX = 0.28;
+
+export function computeSizeSnap(candW, candH, otherTargets, activeId, docW = 1920, docH = 1080, opts = {}) {
+  if (opts.bypass) {
+    return { w: candW, h: candH, sizes: [], sizeBadge: `${Math.round(candW * docW)} × ${Math.round(candH * docH)} px` };
+  }
+  const others = (otherTargets || []).filter((o) => o && o.id !== activeId);
+  let outW = candW;
+  let outH = candH;
+  let bestW = null;
+  let bestDW = SIZE_SNAP_THRESHOLD;
+  let bestH = null;
+  let bestDH = SIZE_SNAP_THRESHOLD;
+
+  others.forEach((o) => {
+    const ow = o.w ?? 0;
+    const oh = o.h ?? 0;
+    if (ow > 0.02) {
+      const dw = Math.abs(candW - ow);
+      if (dw < bestDW) {
+        bestDW = dw;
+        bestW = o;
+      }
+    }
+    if (oh > 0.02) {
+      const dh = Math.abs(candH - oh);
+      if (dh < bestDH) {
+        bestDH = dh;
+        bestH = o;
+      }
+    }
+  });
+
+  const sizes = [];
+  if (bestW) {
+    outW = bestW.w;
+    sizes.push({ axis: 'w', target: bestW, px: Math.round(outW * docW) });
+  }
+  if (bestH) {
+    outH = bestH.h;
+    sizes.push({ axis: 'h', target: bestH, px: Math.round(outH * docH) });
+  }
+
+  return {
+    w: outW,
+    h: outH,
+    matchedW: bestW,
+    matchedH: bestH,
+    sizes,
+    sizeBadge: `${Math.round(outW * docW)} × ${Math.round(outH * docH)} px`,
+  };
+}
 
 export function computeSnap(candidateX, candidateY, elW, elH, otherTargets, activeId, opts = {}) {
   if (opts.bypass) {
     return { x: candidateX, y: candidateY, guides: null };
   }
   const threshold = opts.threshold || SNAP_THRESHOLD;
+  const docW = opts.docW || 1920;
+  const docH = opts.docH || 1080;
   const halfW = elW / 2;
   const halfH = elH / 2;
   const others = (otherTargets || []).filter((o) => o && o.id !== activeId);
@@ -42,7 +97,6 @@ export function computeSnap(candidateX, candidateY, elW, elH, otherTargets, acti
     );
   });
 
-  // Candidate edges/centers relative to candidate center
   const candXs = [
     { offset: 0, val: candidateX, kind: 'C' },
     { offset: halfW, val: candidateX - halfW, kind: 'L' },
@@ -78,12 +132,12 @@ export function computeSnap(candidateX, candidateY, elW, elH, otherTargets, acti
     }
   }
 
-  const finalX = bestX ? bestX.snapped : candidateX;
-  const finalY = bestY ? bestY.snapped : candidateY;
-  const cLeft = finalX - halfW;
-  const cRight = finalX + halfW;
-  const cTop = finalY - halfH;
-  const cBot = finalY + halfH;
+  let outX = bestX ? bestX.snapped : candidateX;
+  let outY = bestY ? bestY.snapped : candidateY;
+  let cLeft = outX - halfW;
+  let cRight = outX + halfW;
+  let cTop = outY - halfH;
+  let cBot = outY + halfH;
 
   const xGuides = [];
   const yGuides = [];
@@ -114,7 +168,41 @@ export function computeSnap(candidateX, candidateY, elW, elH, otherTargets, acti
     });
   }
 
-  // Equal horizontal gap detection between two neighbors overlapping vertically
+  // Gather existing pairwise horizontal & vertical gaps among sibling cards for pattern matching
+  const refHGaps = [];
+  const refVGaps = [];
+  for (let i = 0; i < others.length; i++) {
+    const a = others[i];
+    const ax1 = (a.x ?? 0.5) - (a.w ?? 0.28) / 2;
+    const ax2 = (a.x ?? 0.5) + (a.w ?? 0.28) / 2;
+    const ay1 = (a.y ?? 0.5) - (a.h ?? 0.12) / 2;
+    const ay2 = (a.y ?? 0.5) + (a.h ?? 0.12) / 2;
+    for (let j = i + 1; j < others.length; j++) {
+      const b = others[j];
+      const bx1 = (b.x ?? 0.5) - (b.w ?? 0.28) / 2;
+      const bx2 = (b.x ?? 0.5) + (b.w ?? 0.28) / 2;
+      const by1 = (b.y ?? 0.5) - (b.h ?? 0.12) / 2;
+      const by2 = (b.y ?? 0.5) + (b.h ?? 0.12) / 2;
+      if (Math.min(ay2, by2) - Math.max(ay1, by1) > -0.02) {
+        const g = bx1 >= ax2 ? bx1 - ax2 : (ax1 >= bx2 ? ax1 - bx2 : -1);
+        if (g > 0.008 && g < 0.35) {
+          const left = bx1 >= ax2 ? { x2: ax2, y: (Math.max(ay1, by1) + Math.min(ay2, by2)) / 2 } : { x2: bx2, y: (Math.max(ay1, by1) + Math.min(ay2, by2)) / 2 };
+          const right = bx1 >= ax2 ? bx1 : ax1;
+          refHGaps.push({ size: g, x1: left.x2, x2: right, pos: left.y });
+        }
+      }
+      if (Math.min(ax2, bx2) - Math.max(ax1, bx1) > -0.02) {
+        const g = by1 >= ay2 ? by1 - ay2 : (ay1 >= by2 ? ay1 - by2 : -1);
+        if (g > 0.008 && g < 0.35) {
+          const top = by1 >= ay2 ? { y2: ay2, x: (Math.max(ax1, bx1) + Math.min(ax2, bx2)) / 2 } : { y2: by2, x: (Math.max(ax1, bx1) + Math.min(ax2, bx2)) / 2 };
+          const bot = by1 >= ay2 ? by1 : ay1;
+          refVGaps.push({ size: g, y1: top.y2, y2: bot, pos: top.x });
+        }
+      }
+    }
+  }
+
+  // Horizontal neighbor spacing (midpoint equal gap + pairwise match + live px readout)
   const hNeighbors = others.filter((o) => {
     const oh = (o.h ?? 0.12) / 2;
     const oTop = (o.y ?? 0.5) - oh;
@@ -122,26 +210,89 @@ export function computeSnap(candidateX, candidateY, elW, elH, otherTargets, acti
     return Math.min(cBot, oBot) - Math.max(cTop, oTop) > -0.02;
   }).sort((a, b) => (a.x ?? 0.5) - (b.x ?? 0.5));
 
-  const leftOf = hNeighbors.filter((o) => (o.x ?? 0.5) + (o.w ?? 0.28) / 2 < cLeft + 0.01);
-  const rightOf = hNeighbors.filter((o) => (o.x ?? 0.5) - (o.w ?? 0.28) / 2 > cRight - 0.01);
-  let snappedGapX = finalX;
-  if (leftOf.length && rightOf.length) {
-    const L = leftOf[leftOf.length - 1];
-    const R = rightOf[0];
-    const lRight = (L.x ?? 0.5) + (L.w ?? 0.28) / 2;
-    const rLeft = (R.x ?? 0.5) - (R.w ?? 0.28) / 2;
+  const leftOf = hNeighbors.filter((o) => (o.x ?? 0.5) + (o.w ?? 0.28) / 2 <= cLeft + 0.008);
+  const rightOf = hNeighbors.filter((o) => (o.x ?? 0.5) - (o.w ?? 0.28) / 2 >= cRight - 0.008);
+  const nearestL = leftOf.length ? leftOf[leftOf.length - 1] : null;
+  const nearestR = rightOf.length ? rightOf[0] : null;
+
+  let matchedEqualH = false;
+  if (nearestL && nearestR) {
+    const lRight = (nearestL.x ?? 0.5) + (nearestL.w ?? 0.28) / 2;
+    const rLeft = (nearestR.x ?? 0.5) - (nearestR.w ?? 0.28) / 2;
     const idealCenter = (lRight + rLeft) / 2;
     const gap = idealCenter - halfW - lRight;
-    if (gap > 0.008 && Math.abs(finalX - idealCenter) < threshold) {
-      snappedGapX = idealCenter;
+    if (gap > 0.006 && Math.abs(outX - idealCenter) < threshold) {
+      outX = idealCenter;
+      cLeft = outX - halfW;
+      cRight = outX + halfW;
+      matchedEqualH = true;
+      const pxStr = `${Math.round(gap * docW)}px`;
       gaps.push(
-        { axis: 'x', x1: lRight, x2: idealCenter - halfW, pos: finalY },
-        { axis: 'x', x1: idealCenter + halfW, x2: rLeft, pos: finalY },
+        { axis: 'x', x1: lRight, x2: cLeft, pos: outY, equal: true, label: pxStr },
+        { axis: 'x', x1: cRight, x2: rLeft, pos: outY, equal: true, label: pxStr },
       );
     }
   }
 
-  // Equal vertical gap detection between two neighbors overlapping horizontally
+  // Pairwise horizontal spacing snap (e.g. matching an existing A–B gap)
+  if (!matchedEqualH && refHGaps.length) {
+    for (const ref of refHGaps) {
+      if (nearestL) {
+        const lRight = (nearestL.x ?? 0.5) + (nearestL.w ?? 0.28) / 2;
+        const targetLeft = lRight + ref.size;
+        if (Math.abs(cLeft - targetLeft) < threshold) {
+          outX = targetLeft + halfW;
+          cLeft = outX - halfW;
+          cRight = outX + halfW;
+          matchedEqualH = true;
+          const pxStr = `${Math.round(ref.size * docW)}px`;
+          gaps.push(
+            { axis: 'x', x1: ref.x1, x2: ref.x2, pos: ref.pos, equal: true, label: pxStr },
+            { axis: 'x', x1: lRight, x2: cLeft, pos: outY, equal: true, label: pxStr },
+          );
+          break;
+        }
+      }
+      if (nearestR) {
+        const rLeft = (nearestR.x ?? 0.5) - (nearestR.w ?? 0.28) / 2;
+        const targetRight = rLeft - ref.size;
+        if (Math.abs(cRight - targetRight) < threshold) {
+          outX = targetRight - halfW;
+          cLeft = outX - halfW;
+          cRight = outX + halfW;
+          matchedEqualH = true;
+          const pxStr = `${Math.round(ref.size * docW)}px`;
+          gaps.push(
+            { axis: 'x', x1: ref.x1, x2: ref.x2, pos: ref.pos, equal: true, label: pxStr },
+            { axis: 'x', x1: cRight, x2: rLeft, pos: outY, equal: true, label: pxStr },
+          );
+          break;
+        }
+      }
+    }
+  }
+
+  // Always show nearby card spacing in px even when not equal-matched!
+  if (!matchedEqualH) {
+    if (nearestL) {
+      const lRight = (nearestL.x ?? 0.5) + (nearestL.w ?? 0.28) / 2;
+      const g = cLeft - lRight;
+      if (g > 0.006 && g < NEARBY_GAP_MAX) {
+        const yMid = (Math.max(cTop, (nearestL.y ?? 0.5) - (nearestL.h ?? 0.12) / 2) + Math.min(cBot, (nearestL.y ?? 0.5) + (nearestL.h ?? 0.12) / 2)) / 2;
+        gaps.push({ axis: 'x', x1: lRight, x2: cLeft, pos: Math.max(0.04, Math.min(0.96, yMid)), equal: false, label: `${Math.round(g * docW)}px` });
+      }
+    }
+    if (nearestR) {
+      const rLeft = (nearestR.x ?? 0.5) - (nearestR.w ?? 0.28) / 2;
+      const g = rLeft - cRight;
+      if (g > 0.006 && g < NEARBY_GAP_MAX) {
+        const yMid = (Math.max(cTop, (nearestR.y ?? 0.5) - (nearestR.h ?? 0.12) / 2) + Math.min(cBot, (nearestR.y ?? 0.5) + (nearestR.h ?? 0.12) / 2)) / 2;
+        gaps.push({ axis: 'x', x1: cRight, x2: rLeft, pos: Math.max(0.04, Math.min(0.96, yMid)), equal: false, label: `${Math.round(g * docW)}px` });
+      }
+    }
+  }
+
+  // Vertical neighbor spacing (midpoint equal gap + pairwise match + live px readout)
   const vNeighbors = others.filter((o) => {
     const ow = (o.w ?? 0.28) / 2;
     const oLeft = (o.x ?? 0.5) - ow;
@@ -149,29 +300,87 @@ export function computeSnap(candidateX, candidateY, elW, elH, otherTargets, acti
     return Math.min(cRight, oRight) - Math.max(cLeft, oLeft) > -0.02;
   }).sort((a, b) => (a.y ?? 0.5) - (b.y ?? 0.5));
 
-  const above = vNeighbors.filter((o) => (o.y ?? 0.5) + (o.h ?? 0.12) / 2 < cTop + 0.01);
-  const below = vNeighbors.filter((o) => (o.y ?? 0.5) - (o.h ?? 0.12) / 2 > cBot - 0.01);
-  let snappedGapY = finalY;
-  if (above.length && below.length) {
-    const A = above[above.length - 1];
-    const B = below[0];
-    const aBot = (A.y ?? 0.5) + (A.h ?? 0.12) / 2;
-    const bTop = (B.y ?? 0.5) - (B.h ?? 0.12) / 2;
+  const above = vNeighbors.filter((o) => (o.y ?? 0.5) + (o.h ?? 0.12) / 2 <= cTop + 0.008);
+  const below = vNeighbors.filter((o) => (o.y ?? 0.5) - (o.h ?? 0.12) / 2 >= cBot - 0.008);
+  const nearestA = above.length ? above[above.length - 1] : null;
+  const nearestB = below.length ? below[0] : null;
+
+  let matchedEqualV = false;
+  if (nearestA && nearestB) {
+    const aBot = (nearestA.y ?? 0.5) + (nearestA.h ?? 0.12) / 2;
+    const bTop = (nearestB.y ?? 0.5) - (nearestB.h ?? 0.12) / 2;
     const idealCenterY = (aBot + bTop) / 2;
     const gap = idealCenterY - halfH - aBot;
-    if (gap > 0.008 && Math.abs(finalY - idealCenterY) < threshold) {
-      snappedGapY = idealCenterY;
+    if (gap > 0.006 && Math.abs(outY - idealCenterY) < threshold) {
+      outY = idealCenterY;
+      cTop = outY - halfH;
+      cBot = outY + halfH;
+      matchedEqualV = true;
+      const pxStr = `${Math.round(gap * docH)}px`;
       gaps.push(
-        { axis: 'y', y1: aBot, y2: idealCenterY - halfH, pos: snappedGapX },
-        { axis: 'y', y1: idealCenterY + halfH, y2: bTop, pos: snappedGapX },
+        { axis: 'y', y1: aBot, y2: cTop, pos: outX, equal: true, label: pxStr },
+        { axis: 'y', y1: cBot, y2: bTop, pos: outX, equal: true, label: pxStr },
       );
     }
   }
 
-  const outX = snappedGapX;
-  const outY = snappedGapY;
-  const hasGuides = xGuides.length > 0 || yGuides.length > 0 || gaps.length > 0;
+  if (!matchedEqualV && refVGaps.length) {
+    for (const ref of refVGaps) {
+      if (nearestA) {
+        const aBot = (nearestA.y ?? 0.5) + (nearestA.h ?? 0.12) / 2;
+        const targetTop = aBot + ref.size;
+        if (Math.abs(cTop - targetTop) < threshold) {
+          outY = targetTop + halfH;
+          cTop = outY - halfH;
+          cBot = outY + halfH;
+          matchedEqualV = true;
+          const pxStr = `${Math.round(ref.size * docH)}px`;
+          gaps.push(
+            { axis: 'y', y1: ref.y1, y2: ref.y2, pos: ref.pos, equal: true, label: pxStr },
+            { axis: 'y', y1: aBot, y2: cTop, pos: outX, equal: true, label: pxStr },
+          );
+          break;
+        }
+      }
+      if (nearestB) {
+        const bTop = (nearestB.y ?? 0.5) - (nearestB.h ?? 0.12) / 2;
+        const targetBot = bTop - ref.size;
+        if (Math.abs(cBot - targetBot) < threshold) {
+          outY = targetBot - halfH;
+          cTop = outY - halfH;
+          cBot = outY + halfH;
+          matchedEqualV = true;
+          const pxStr = `${Math.round(ref.size * docH)}px`;
+          gaps.push(
+            { axis: 'y', y1: ref.y1, y2: ref.y2, pos: ref.pos, equal: true, label: pxStr },
+            { axis: 'y', y1: cBot, y2: bTop, pos: outX, equal: true, label: pxStr },
+          );
+          break;
+        }
+      }
+    }
+  }
 
+  if (!matchedEqualV) {
+    if (nearestA) {
+      const aBot = (nearestA.y ?? 0.5) + (nearestA.h ?? 0.12) / 2;
+      const g = cTop - aBot;
+      if (g > 0.006 && g < NEARBY_GAP_MAX) {
+        const xMid = (Math.max(cLeft, (nearestA.x ?? 0.5) - (nearestA.w ?? 0.28) / 2) + Math.min(cRight, (nearestA.x ?? 0.5) + (nearestA.w ?? 0.28) / 2)) / 2;
+        gaps.push({ axis: 'y', y1: aBot, y2: cTop, pos: Math.max(0.04, Math.min(0.96, xMid)), equal: false, label: `${Math.round(g * docH)}px` });
+      }
+    }
+    if (nearestB) {
+      const bTop = (nearestB.y ?? 0.5) - (nearestB.h ?? 0.12) / 2;
+      const g = bTop - cBot;
+      if (g > 0.006 && g < NEARBY_GAP_MAX) {
+        const xMid = (Math.max(cLeft, (nearestB.x ?? 0.5) - (nearestB.w ?? 0.28) / 2) + Math.min(cRight, (nearestB.x ?? 0.5) + (nearestB.w ?? 0.28) / 2)) / 2;
+        gaps.push({ axis: 'y', y1: cBot, y2: bTop, pos: Math.max(0.04, Math.min(0.96, xMid)), equal: false, label: `${Math.round(g * docH)}px` });
+      }
+    }
+  }
+
+  const hasGuides = xGuides.length > 0 || yGuides.length > 0 || gaps.length > 0;
   return {
     x: outX,
     y: outY,

@@ -3442,11 +3442,29 @@ window.StageRenderer = (() => {
         ctx.fillText('LOCK', -ew / 2 + 19, -eh / 2 - 14);
       } else {
         const hs = Math.max(9, Math.min(13, Math.min(w, h) * 0.015));
+        const stemLen = Math.max(18, Math.min(28, Math.min(w, h) * 0.032));
+        // Rotate stem + knob at top center
+        ctx.strokeStyle = '#d47c54';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(0, -eh / 2 - 4);
+        ctx.lineTo(0, -eh / 2 - 4 - stemLen);
+        ctx.stroke();
+
         ctx.fillStyle = '#ffffff';
         ctx.strokeStyle = '#d47c54';
         ctx.lineWidth = 2;
         ctx.beginPath();
-        ctx.arc(ew / 2 + 4, eh / 2 + 4, hs * 0.55, 0, Math.PI * 2);
+        ctx.arc(0, -eh / 2 - 4 - stemLen, hs * 0.62, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        // Corner resize handle
+        ctx.fillStyle = '#ffffff';
+        ctx.strokeStyle = '#d47c54';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(ew / 2 + 4, eh / 2 + 4, hs * 0.58, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
       }
@@ -3525,11 +3543,12 @@ window.StageRenderer = (() => {
       }
     });
 
-    // Equal-spacing gap indicators
+    // Card spacing / equal-gap indicators with true document px labels
     (guides.gaps || []).forEach((gap) => {
-      ctx.strokeStyle = '#ff4d6d';
-      ctx.fillStyle = '#ff4d6d';
-      ctx.lineWidth = 1.6;
+      const col = gap.equal ? '#ff4d6d' : '#ff7e4d';
+      ctx.strokeStyle = col;
+      ctx.fillStyle = col;
+      ctx.lineWidth = gap.equal ? 1.8 : 1.4;
       ctx.setLineDash([]);
       if (gap.axis === 'x') {
         const y = Math.round(gap.pos * h) + 0.5;
@@ -3545,16 +3564,15 @@ window.StageRenderer = (() => {
         ctx.lineTo(x2, y + 5);
         ctx.stroke();
         const midX = (x1 + x2) / 2;
-        const label = `${Math.round(x2 - x1)}`;
-        if (x2 - x1 >= 26) {
-          roundedRect(ctx, midX - 13, y - 18, 26, 14, 4);
-          ctx.fill();
-          ctx.fillStyle = '#fff';
-          ctx.font = '600 9px "JetBrains Mono", monospace';
-          ctx.textAlign = 'center';
-          ctx.textBaseline = 'middle';
-          ctx.fillText(label, midX, y - 10.5);
-        }
+        const label = gap.label || `${Math.round(x2 - x1)}px`;
+        ctx.font = '600 9.5px "JetBrains Mono", monospace';
+        const pillW = Math.max(30, ctx.measureText(label).width + 10);
+        roundedRect(ctx, midX - pillW / 2, y - 19, pillW, 15, 4);
+        ctx.fill();
+        ctx.fillStyle = '#fff';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(label, midX, y - 11);
       } else {
         const x = Math.round(gap.pos * w) + 0.5;
         const y1 = Math.round(gap.y1 * h);
@@ -3569,18 +3587,95 @@ window.StageRenderer = (() => {
         ctx.lineTo(x + 5, y2);
         ctx.stroke();
         const midY = (y1 + y2) / 2;
-        const label = `${Math.round(y2 - y1)}`;
-        if (y2 - y1 >= 26) {
-          roundedRect(ctx, x + 7, midY - 7, 26, 14, 4);
-          ctx.fill();
-          ctx.fillStyle = '#fff';
-          ctx.font = '600 9px "JetBrains Mono", monospace';
-          ctx.textAlign = 'center';
-          ctx.textBaseline = 'middle';
-          ctx.fillText(label, x + 20, midY + 0.5);
-        }
+        const label = gap.label || `${Math.round(y2 - y1)}px`;
+        ctx.font = '600 9.5px "JetBrains Mono", monospace';
+        const pillW = Math.max(30, ctx.measureText(label).width + 10);
+        roundedRect(ctx, x + 7, midY - 7.5, pillW, 15, 4);
+        ctx.fill();
+        ctx.fillStyle = '#fff';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(label, x + 7 + pillW / 2, midY + 0.5);
       }
     });
+
+    // Matched Size Snapping dimension bars (same W / same H in true px)
+    (guides.sizes || []).forEach((sz) => {
+      const col = '#0ea5e9';
+      ctx.strokeStyle = col;
+      ctx.fillStyle = col;
+      ctx.lineWidth = 1.8;
+      ctx.setLineDash([]);
+      const drawWBar = (bx, by, bw, lbl) => {
+        const x1 = Math.round(bx - bw / 2);
+        const x2 = Math.round(bx + bw / 2);
+        const y = Math.round(by) + 0.5;
+        ctx.beginPath();
+        ctx.moveTo(x1, y);
+        ctx.lineTo(x2, y);
+        ctx.moveTo(x1, y - 5);
+        ctx.lineTo(x1, y + 5);
+        ctx.moveTo(x2, y - 5);
+        ctx.lineTo(x2, y + 5);
+        ctx.stroke();
+        ctx.font = '600 9.5px "JetBrains Mono", monospace';
+        const pillW = Math.max(34, ctx.measureText(lbl).width + 10);
+        roundedRect(ctx, bx - pillW / 2, y + 4, pillW, 15, 4);
+        ctx.fill();
+        ctx.fillStyle = '#fff';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(lbl, bx, y + 12);
+        ctx.fillStyle = col;
+      };
+      const drawHBar = (bx, by, bh, lbl) => {
+        const y1 = Math.round(by - bh / 2);
+        const y2 = Math.round(by + bh / 2);
+        const x = Math.round(bx) + 0.5;
+        ctx.beginPath();
+        ctx.moveTo(x, y1);
+        ctx.lineTo(x, y2);
+        ctx.moveTo(x - 5, y1);
+        ctx.lineTo(x + 5, y1);
+        ctx.moveTo(x - 5, y2);
+        ctx.lineTo(x + 5, y2);
+        ctx.stroke();
+        ctx.font = '600 9.5px "JetBrains Mono", monospace';
+        const pillW = Math.max(34, ctx.measureText(lbl).width + 10);
+        roundedRect(ctx, x + 6, by - 7.5, pillW, 15, 4);
+        ctx.fill();
+        ctx.fillStyle = '#fff';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(lbl, x + 6 + pillW / 2, by + 0.5);
+        ctx.fillStyle = col;
+      };
+      const t = sz.target;
+      const cur = sz.current;
+      if (sz.axis === 'w' && t && cur) {
+        drawWBar(t.x * w, (t.y + t.h / 2) * h + 12, t.w * w, `${sz.px}px`);
+        drawWBar(cur.x * w, (cur.y + cur.h / 2) * h + 12, cur.w * w, `${sz.px}px`);
+      } else if (sz.axis === 'h' && t && cur) {
+        drawHBar((t.x + t.w / 2) * w + 12, t.y * h, t.h * h, `${sz.px}px`);
+        drawHBar((cur.x + cur.w / 2) * w + 12, cur.y * h, cur.h * h, `${sz.px}px`);
+      }
+    });
+
+    // Live floating readout badge (resize W×H px or rotate angle °)
+    const badge = guides.sizeBadge || guides.rotateBadge;
+    if (badge && badge.text) {
+      ctx.font = '600 10.5px "JetBrains Mono", monospace';
+      const pw = ctx.measureText(badge.text).width + 16;
+      const bx = Math.max(pw / 2 + 6, Math.min(w - pw / 2 - 6, badge.x * w));
+      const by = Math.max(18, Math.min(h - 18, badge.y * h));
+      roundedRect(ctx, bx - pw / 2, by - 10, pw, 20, 6);
+      ctx.fillStyle = badge.color || 'rgba(18, 16, 14, 0.9)';
+      ctx.fill();
+      ctx.fillStyle = '#fff';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(badge.text, bx, by + 0.5);
+    }
 
     ctx.restore();
   }
@@ -3588,6 +3683,7 @@ window.StageRenderer = (() => {
   function hitTestItems(list, normX, normY, canvasW, canvasH) {
     const px = (normX - 0.5) * canvasW;
     const py = (normY - 0.5) * canvasH;
+    const stemLen = Math.max(18, Math.min(28, Math.min(canvasW, canvasH) * 0.032));
     for (let i = list.length - 1; i >= 0; i--) {
       const el = list[i];
       const { cx, cy, ew, eh } = getElementBounds(el, canvasW, canvasH);
@@ -3596,6 +3692,11 @@ window.StageRenderer = (() => {
       const dy = py - cy;
       const lx = dx * Math.cos(rad) - dy * Math.sin(rad);
       const ly = dx * Math.sin(rad) + dy * Math.cos(rad);
+      // Top-center rotate knob
+      if (!el.locked && Math.hypot(lx, ly - (-eh / 2 - 4 - stemLen)) <= Math.max(16, Math.min(canvasW, canvasH) * 0.032)) {
+        return { element: el, mode: 'rotate' };
+      }
+      // Bottom-right corner resize handle
       if (!el.locked && Math.hypot(lx - (ew / 2 + 4), ly - (eh / 2 + 4)) <= Math.max(18, Math.min(canvasW, canvasH) * 0.034)) {
         return { element: el, mode: 'resize' };
       }

@@ -3146,3 +3146,75 @@ input:focus-visible,
     grid-template-columns: 1fr;
   }
 }
+
+/* --- Floating Selection Action Bar (Duplicate / Rotate / Lock / Delete) --- */
+.selection-action-bar {
+  position: absolute;
+  transform: translate(-50%, 0);
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px 6px;
+  border-radius: 99px;
+  background: color-mix(in srgb, var(--bg-elevated) 95%, transparent);
+  backdrop-filter: blur(10px);
+  border: 1px solid var(--border-strong);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.42);
+  z-index: 28;
+  white-space: nowrap;
+  animation: pop-in 120ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.sel-act-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 7px;
+  border-radius: 99px;
+  border: none;
+  background: transparent;
+  color: var(--ink);
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background var(--transition), color var(--transition);
+}
+
+.sel-act-btn:hover:not(:disabled) {
+  background: var(--bg-hover);
+}
+
+.sel-act-btn:disabled {
+  opacity: 0.38;
+  cursor: not-allowed;
+}
+
+.sel-act-btn.active {
+  background: color-mix(in srgb, var(--warm) 22%, transparent);
+  color: var(--warm);
+}
+
+.sel-act-angle {
+  height: 24px;
+  padding: 0 5px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--warm);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.sel-act-angle:hover:not(:disabled) {
+  background: var(--bg-hover);
+}
+
+.sel-act-sep {
+  width: 1px;
+  height: 14px;
+  background: var(--border-strong);
+  margin: 0 2px;
+}

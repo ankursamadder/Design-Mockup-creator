@@ -1458,6 +1458,25 @@ export default function App() {
           onAddOverlay={handleAddOverlay}
           onSelectOverlay={handleSelectOverlay}
           onUpdateOverlay={handleUpdateOverlay}
+          onOverlayAction={handleOverlayAction}
+          onDuplicateSlot={(slotId) => {
+            updateActivePage((p) => {
+              const assetId = p.slots?.[slotId] || p.slots?.main || 'sample-web';
+              const frame = p.slotFrames?.[slotId] || (p.templateId === 'ig-carousel' || p.templateId === 'ig-post' ? 'ig-post' : (p.templateId === 'iphone' || p.templateId === 'ig-story' ? 'phone' : (p.templateId === 'browser' ? 'browser' : (p.templateId === 'poster' ? 'poster' : (p.gridFrame || 'card')))));
+              const cs = p.slotStyle?.[slotId] || {};
+              const baseItem = createOverlayItem(frame, assets, p.palette, (p.overlays || []).length);
+              const dupCard = {
+                ...baseItem,
+                assetId,
+                x: Math.min(0.88, (baseItem.x ?? 0.5) + 0.04),
+                y: Math.min(0.88, (baseItem.y ?? 0.5) + 0.04),
+                rotation: cs.tilt || 0,
+                radius: cs.radius ?? p.radius ?? 14,
+              };
+              return { ...p, overlays: [...(p.overlays || []), dupCard], selectedOverlayId: dupCard.id };
+            });
+            showToast('Duplicated card');
+          }}
           onMoveScene={handleMoveScene}
           onMoveSlotCard={handleMoveSlotCard}
           onBoardDragEnd={() => setIsDraft(false)}

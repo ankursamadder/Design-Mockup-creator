@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Renderer, Templates } from '../engine/index.js';
 import { getRatioSpec, getSlotLabel } from '../state/studioTypes.js';
 import { getResolvedImages } from '../state/imageStore.js';
-import { computeSnap } from '../state/snapHelper.js';
+import { computeSizeSnap, computeSnap } from '../state/snapHelper.js';
 import BlockPopover from './BlockPopover.jsx';
 
 const ADD_CHIPS = [
@@ -81,6 +81,7 @@ const PageCard = React.memo(function PageCard({
   onSelectOverlay,
   onBoardDragEnd,
   onUpdateOverlay,
+  onOverlayAction,
   onMoveScene,
   onMoveSlotCard,
   registerRef,
@@ -200,6 +201,11 @@ const PageCard = React.memo(function PageCard({
                   origY: ovHit.element.y ?? 0.5,
                   origW: ovHit.element.w ?? 0.2,
                   origH: ovHit.element.h ?? 0.1,
+                  origRot: ovHit.element.rotation || 0,
+                  startAngle: Math.atan2(
+                    (pos.y - (ovHit.element.y ?? 0.5)) * ratio.height,
+                    (pos.x - (ovHit.element.x ?? 0.5)) * ratio.width,
+                  ) * (180 / Math.PI),
                   snapTargets: [
                     ...(page.overlays || []).filter((o) => o.id !== ovHit.element.id),
                     ...Renderer.getSlotBoxesNorm(canvas),
@@ -269,22 +275,58 @@ const PageCard = React.memo(function PageCard({
               if (Math.abs(dx) + Math.abs(dy) > 0.008) d.moved = true;
 
               if (d.kind === 'overlay') {
+                if (d.mode === 'rotate') {
+                  const curAngle = Math.atan2(
+                    (pos.y - d.origY) * ratio.height,
+                    (pos.x - d.origX) * ratio.width,
+                  ) * (180 / Math.PI);
+                  let nextRot = d.origRot + (curAngle - d.startAngle);
+                  while (nextRot > 180) nextRot -= 360;
+                  while (nextRot < -180) nextRot += 360;
+                  if (e.shiftKey) nextRot = Math.round(nextRot / 15) * 15;
+                  else if (Math.abs(nextRot) < 2.5) nextRot = 0;
+                  else if (Math.abs(Math.abs(nextRot) - 90) < 2.5) nextRot = Math.sign(nextRot) * 90;
+                  else nextRot = Math.round(nextRot);
+                  setSnapGuides({
+                    rotateBadge: {
+                      x: d.origX,
+                      y: Math.max(0.06, d.origY - d.origH / 2 - 0.08),
+                      text: `${nextRot}°`,
+                      color: nextRot % 15 === 0 ? '#d47c54' : 'rgba(18, 16, 14, 0.9)',
+                    },
+                  });
+                  onUpdateOverlay(index, d.id, { rotation: nextRot });
+                  return;
+                }
                 if (d.mode === 'move') {
                   const rawX = Math.max(0.03, Math.min(0.97, d.origX + dx));
                   const rawY = Math.max(0.03, Math.min(0.97, d.origY + dy));
-                  const snapped = computeSnap(rawX, rawY, d.origW, d.origH, d.snapTargets, d.id, { bypass: e.altKey });
+                  const snapped = computeSnap(rawX, rawY, d.origW, d.origH, d.snapTargets, d.id, {
+                    bypass: e.altKey,
+                    docW: ratio.width,
+                    docH: ratio.height,
+                  });
                   setSnapGuides(snapped.guides);
                   onUpdateOverlay(index, d.id, {
                     x: Math.max(0.03, Math.min(0.97, snapped.x)),
                     y: Math.max(0.03, Math.min(0.97, snapped.y)),
                   });
                 } else {
-                  setSnapGuides(null);
                   const factor = Math.max(0.2, 1 + (dx + dy) * 1.45);
-                  onUpdateOverlay(index, d.id, {
-                    w: Math.max(0.05, Math.min(0.92, d.origW * factor)),
-                    h: Math.max(0.025, Math.min(0.92, d.origH * factor)),
+                  const rawW = Math.max(0.05, Math.min(0.92, d.origW * factor));
+                  const rawH = Math.max(0.025, Math.min(0.92, d.origH * factor));
+                  const sz = computeSizeSnap(rawW, rawH, d.snapTargets, d.id, ratio.width, ratio.height, { bypass: e.altKey });
+                  const currentBox = { x: d.origX, y: d.origY, w: sz.w, h: sz.h };
+                  setSnapGuides({
+                    sizes: sz.sizes.map((s) => ({ ...s, current: currentBox })),
+                    sizeBadge: {
+                      x: d.origX,
+                      y: Math.min(0.96, d.origY + sz.h / 2 + 0.055),
+                      text: sz.sizeBadge,
+                      color: sz.sizes.length ? '#0ea5e9' : 'rgba(18, 16, 14, 0.9)',
+                    },
                   });
+                  onUpdateOverlay(index, d.id, { w: sz.w, h: sz.h });
                 }
                 return;
               }
@@ -302,7 +344,7 @@ const PageCard = React.memo(function PageCard({
                 ob.h,
                 d.snapTargets,
                 d.kind === 'slotCard' ? `slot:${d.slotId}` : 'scene:base',
-                { bypass: e.altKey },
+                { bypass: e.altKey, docW: ratio.width, docH: ratio.height },
               );
               const sdx = snapped.x - ob.x;
               const sdy = snapped.y - ob.y;
@@ -322,7 +364,9 @@ const PageCard = React.memo(function PageCard({
             const ovHover = Renderer.hitTestOverlay(page, pos.x, pos.y, canvas.width, canvas.height);
             if (ovHover) {
               onHoverSlot(null, 0, 0);
-              canvas.style.cursor = ovHover.element.locked ? 'not-allowed' : (ovHover.mode === 'resize' ? 'nwse-resize' : 'grab');
+              canvas.style.cursor = ovHover.element.locked
+                ? 'not-allowed'
+                : (ovHover.mode === 'rotate' ? 'crosshair' : (ovHover.mode === 'resize' ? 'nwse-resize' : 'grab'));
               return;
             }
 
@@ -367,6 +411,95 @@ const PageCard = React.memo(function PageCard({
             else onClickSlot(index, null, 0, 0);
           }}
         />
+
+        {/* Floating Selection Quick-Action Bar (Duplicate / Rotate / Lock / Delete) */}
+        {(() => {
+          const sel = isActive && !snapGuides && page.selectedOverlayId
+            ? (page.overlays || []).find((o) => o.id === page.selectedOverlayId)
+            : null;
+          if (!sel) return null;
+          const topPct = Math.min(92, Math.max(8, ((sel.y ?? 0.5) + (sel.h ?? 0.2) / 2) * 100 + 3.5));
+          const leftPct = Math.min(82, Math.max(18, (sel.x ?? 0.5) * 100));
+          const placeAbove = topPct > 84;
+          const finalTop = placeAbove
+            ? Math.max(6, ((sel.y ?? 0.5) - (sel.h ?? 0.2) / 2) * 100 - 11)
+            : topPct;
+          const rot = Math.round(sel.rotation || 0);
+          return (
+            <div
+              className="selection-action-bar"
+              id="selection-action-bar"
+              style={{ left: `${leftPct}%`, top: `${finalTop}%` }}
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={(e) => e.stopPropagation()}
+            >
+              <button
+                type="button"
+                className="sel-act-btn"
+                id="sel-dup-btn"
+                title="Duplicate (Ctrl+D)"
+                aria-label="Duplicate selected item"
+                onClick={() => onOverlayAction?.('dup')}
+              >
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <rect x="9" y="9" width="13" height="13" rx="2" />
+                  <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+                </svg>
+                <span>Dup</span>
+              </button>
+              <span className="sel-act-sep" />
+              <button
+                type="button"
+                className="sel-act-btn"
+                id="sel-rot-left-btn"
+                title="Rotate -15°"
+                disabled={Boolean(sel.locked)}
+                onClick={() => onUpdateOverlay(index, sel.id, { rotation: ((rot - 15 + 180) % 360) - 180 }, false)}
+              >
+                ↺
+              </button>
+              <button
+                type="button"
+                className="sel-act-angle"
+                title="Click to reset rotation to 0°"
+                disabled={Boolean(sel.locked)}
+                onClick={() => onUpdateOverlay(index, sel.id, { rotation: 0 }, false)}
+              >
+                {rot}°
+              </button>
+              <button
+                type="button"
+                className="sel-act-btn"
+                id="sel-rot-right-btn"
+                title="Rotate +15°"
+                disabled={Boolean(sel.locked)}
+                onClick={() => onUpdateOverlay(index, sel.id, { rotation: ((rot + 15 + 180) % 360) - 180 }, false)}
+              >
+                ↻
+              </button>
+              <span className="sel-act-sep" />
+              <button
+                type="button"
+                className={`sel-act-btn${sel.locked ? ' active' : ''}`}
+                title={sel.locked ? 'Unlock' : 'Lock'}
+                onClick={() => onOverlayAction?.('lock')}
+              >
+                {sel.locked ? '🔒' : '🔓'}
+              </button>
+              <button
+                type="button"
+                className="sel-act-btn danger-hover"
+                id="sel-del-btn"
+                title="Delete (Del)"
+                disabled={Boolean(sel.locked)}
+                onClick={() => onOverlayAction?.('del')}
+              >
+                ✕
+              </button>
+            </div>
+          );
+        })()}
+
         <div className="stage-drop-overlay" hidden={!dropOver}>
           <div className="stage-drop-pill">Drop to place on <strong>this page</strong></div>
         </div>
@@ -409,6 +542,8 @@ export default function StageViewport({
   onClosePopover,
   onSelectOverlay,
   onUpdateOverlay,
+  onOverlayAction,
+  onDuplicateSlot,
   onMoveScene,
   onMoveSlotCard,
   onBoardDragEnd,
@@ -555,6 +690,7 @@ export default function StageViewport({
               onClickSlot={handleClickSlot}
               onSelectOverlay={onSelectOverlay}
               onUpdateOverlay={onUpdateOverlay}
+              onOverlayAction={onOverlayAction}
               onMoveScene={onMoveScene}
               onMoveSlotCard={onMoveSlotCard}
               onBoardDragEnd={(pgIdx) => onBoardDragEnd(pgIdx)}
@@ -605,6 +741,7 @@ export default function StageViewport({
           onSlotStyleChange={onSlotStyleChange}
           onResetSlotStyle={onResetSlotStyle}
           onBoardAction={onBoardAction}
+          onDuplicateSlot={onDuplicateSlot}
         />
       </div>
 
