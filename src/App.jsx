@@ -8,6 +8,7 @@ import {
   createPageSnapshot,
   defaultBoardElements,
   getRatioSpec,
+  migrateLegacyPage,
   sanitizeFilename,
   triggerDownload,
 } from './state/studioTypes.js';
@@ -123,7 +124,7 @@ export default function App() {
       }
 
       if (parsedAutosave?.pages?.length && mounted) {
-        setPages(parsedAutosave.pages.map((p) => createPageSnapshot(p)));
+        setPages(parsedAutosave.pages.map((p) => createPageSnapshot(migrateLegacyPage(p))));
         setActivePageIndex(Math.max(0, Math.min(parsedAutosave.pages.length - 1, parsedAutosave.activePageIndex || 0)));
         if (parsedAutosave.projectTitle) setProjectTitle(parsedAutosave.projectTitle);
         if (parsedAutosave.appTheme === 'light' || parsedAutosave.appTheme === 'dark') {
@@ -325,13 +326,14 @@ export default function App() {
   }, [restoreSnapshot, showToast]);
 
   // Active asset, analysis & palette
-  const activeSelEl = useMemo(() => {
-    if (activePage.templateId !== 'free-board') return null;
-    return (activePage.elements || []).find((e) => e.id === activePage.selectedElementId) || null;
-  }, [activePage]);
+  const activeSelOv = useMemo(() => (
+    activePage.selectedOverlayId
+      ? (activePage.overlays || []).find((o) => o.id === activePage.selectedOverlayId) || null
+      : null
+  ), [activePage.overlays, activePage.selectedOverlayId]);
 
-  const activeAssetId = activeSelEl && activeSelEl.type === 'image'
-    ? activeSelEl.assetId
+  const activeAssetId = activeSelOv && (activeSelOv.type === 'image' || activeSelOv.type === 'watermark')
+    ? activeSelOv.assetId
     : activePage.slots[activePage.activeSlot] || activePage.slots.main;
   const activeAsset = getAssetById(assets, activeAssetId);
   const analysis = useMemo(() => getAnalysisForAsset(activeAsset), [activeAsset, renderTick]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -368,17 +370,19 @@ export default function App() {
       return {
         ...p,
         templateId: tpl.id,
+        hideBaseScene: false,
+        sceneX: 0,
+        sceneY: 0,
         finish: tpl.defaultFinish,
         backdrop: tpl.defaultBackdrop,
         angle: tpl.defaultAngle,
         scale: tpl.defaultScale,
         activeSlot: tpl.slots[0].id,
         slotFrames: {},
+        slotStyle: {},
         deviceStyle: nextDevice,
         slots: nextSlots,
         palette: nextPal,
-        elements: tpl.isBoard && (!p.elements || !p.elements.length) ? defaultBoardElements() : p.elements,
-        selectedElementId: tpl.isBoard && (!p.elements || !p.elements.length) ? 'el-1' : p.selectedElementId,
         captionTitle: !userCaptionEdited && hero?.suggestedTitle ? hero.suggestedTitle : p.captionTitle,
         captionSubtitle: !userCaptionEdited && hero?.suggestedSubtitle ? hero.suggestedSubtitle : p.captionSubtitle,
         // Strictly lock user's chosen showcase size unless Smart Match explicitly sets syncRatio
@@ -394,13 +398,13 @@ export default function App() {
       const aInfo = getAnalysisForAsset(asset);
       const pal = getPaletteForAsset(asset);
       updateActivePage((p) => {
-        if (p.templateId === 'free-board') {
-          const sel = (p.elements || []).find((e) => e.id === p.selectedElementId);
-          if (sel && sel.type === 'image') {
+        if (p.selectedOverlayId) {
+          const sel = (p.overlays || []).find((o) => o.id === p.selectedOverlayId);
+          if (sel && (sel.type === 'image' || sel.type === 'watermark')) {
             return {
               ...p,
               palette: pal || p.palette,
-              elements: p.elements.map((e) => (e.id === sel.id ? { ...e, assetId } : e)),
+              overlays: p.overlays.map((o) => (o.id === sel.id ? { ...o, assetId } : o)),
             };
           }
         }
@@ -487,16 +491,17 @@ export default function App() {
 
         updateActivePage((p) => {
           const tpl = Templates.getById(p.templateId);
-          if (tpl.isBoard) {
-            const addedEl = {
-              id: `el-${Date.now()}-${idx}`, type: 'image', frame: 'card', assetId: asset.id,
-              x: 0.45 + (idx % 4) * 0.04, y: 0.45 + (idx % 4) * 0.04, w: 0.34, h: 0.4,
-              rotation: 0, radius: 14, shadow: 76, opacity: 100, borderWidth: 0, fit: 'cover',
+          if (p.hideBaseScene) {
+            const addedCard = {
+              ...createOverlayItem('card', [asset], pal || p.palette, (p.overlays || []).length),
+              assetId: asset.id,
+              x: 0.45 + (idx % 4) * 0.04,
+              y: 0.45 + (idx % 4) * 0.04,
             };
             return {
               ...p,
-              elements: [...(p.elements || []), addedEl],
-              selectedElementId: addedEl.id,
+              overlays: [...(p.overlays || []), addedCard],
+              selectedOverlayId: addedCard.id,
               palette: idx === 0 && pal ? pal : p.palette,
               captionTitle: idx === 0 && asset.suggestedTitle ? asset.suggestedTitle : p.captionTitle,
               captionSubtitle: idx === 0 && asset.suggestedSubtitle ? asset.suggestedSubtitle : p.captionSubtitle,
@@ -549,7 +554,7 @@ export default function App() {
   // Page management
   const handleAddPage = useCallback((starterId = null) => {
     const nextNum = pages.length + 1;
-    const tplCycle = ['grid-4up', 'ig-carousel', 'ig-story', 'free-board', 'brand-sheet'];
+    const tplCycle = ['grid-4up', 'ig-carousel', 'ig-story', 'brand-sheet', 'cards'];
     const tplId = starterId || tplCycle[(nextNum - 2) % tplCycle.length];
     const tpl = Templates.getById(tplId);
     const np = createPageSnapshot({
@@ -622,19 +627,37 @@ export default function App() {
     setScrollTargetId(movedId);
   }, [pages]);
 
-  // Image, IG meta & board element helpers
+  // Image, IG meta & universal card/scene move helpers
   const handleMediaChange = useCallback((patch, draft = false) => {
     updateActivePage((p) => {
-      if (p.templateId === 'free-board' && patch.fit) {
-        return {
-          ...p,
-          elements: (p.elements || []).map((e) => (e.id === p.selectedElementId ? { ...e, fit: patch.fit } : e)),
-        };
+      if (p.selectedOverlayId && patch.fit) {
+        const sel = (p.overlays || []).find((o) => o.id === p.selectedOverlayId);
+        if (sel && sel.type === 'image') {
+          return { ...p, overlays: p.overlays.map((o) => (o.id === sel.id ? { ...o, fit: patch.fit } : o)) };
+        }
       }
       const cur = { ...DEFAULT_SLOT_MEDIA(), ...(p.slotMedia[p.activeSlot] || {}) };
       return { ...p, slotMedia: { ...p.slotMedia, [p.activeSlot]: { ...cur, ...patch } } };
     }, draft);
   }, [updateActivePage]);
+
+  const handleMoveScene = useCallback((pgIdx, sceneX, sceneY) => {
+    markDraft();
+    setPages((prev) => prev.map((p, i) => (i === pgIdx ? { ...p, sceneX, sceneY } : p)));
+  }, [markDraft]);
+
+  const handleMoveSlotCard = useCallback((pgIdx, slotId, offsetX, offsetY) => {
+    markDraft();
+    setPages((prev) => prev.map((p, i) => {
+      if (i !== pgIdx) return p;
+      const cur = p.slotStyle?.[slotId] || {};
+      return {
+        ...p,
+        activeSlot: slotId,
+        slotStyle: { ...(p.slotStyle || {}), [slotId]: { ...cur, offsetX, offsetY } },
+      };
+    }));
+  }, [markDraft]);
 
   const handleIGMetaChange = useCallback((patch, draft = false) => {
     updateActivePage((p) => {
@@ -757,7 +780,7 @@ export default function App() {
       return { ...p, overlays: [...ovs, item], selectedOverlayId: item.id };
     });
     setPopoverOpen(false);
-    showToast(`Added ${kind} overlay`);
+    showToast(`Added ${kind}`);
   }, [assets, showToast, updateActivePage]);
 
   const handleSelectOverlay = useCallback((pgIdx, ovId) => {
@@ -1247,7 +1270,7 @@ export default function App() {
       if (Array.isArray(data.brandKits) && data.brandKits.length) {
         setBrandKits(data.brandKits);
       }
-      setPages(data.pages.map((p) => createPageSnapshot(p)));
+      setPages(data.pages.map((p) => createPageSnapshot(migrateLegacyPage(p))));
       setActivePageIndex(Math.max(0, Math.min(data.pages.length - 1, data.activePageIndex || 0)));
       if (data.projectTitle) setProjectTitle(data.projectTitle);
       if (data.appTheme) setAppTheme(data.appTheme);
@@ -1292,19 +1315,16 @@ export default function App() {
       if (inInput) return;
 
       const hasOv = Boolean(activePage.selectedOverlayId && (activePage.overlays || []).some((o) => o.id === activePage.selectedOverlayId));
-      const hasBoardEl = activePage.templateId === 'free-board' && Boolean(activePage.selectedElementId && (activePage.elements || []).some((el) => el.id === activePage.selectedElementId));
-      if (!hasOv && !hasBoardEl) return;
+      if (!hasOv) return;
 
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'd') {
         e.preventDefault();
-        if (hasOv) handleOverlayAction('dup');
-        else handleBoardAction('dup');
+        handleOverlayAction('dup');
         return;
       }
       if (e.key === 'Delete' || e.key === 'Backspace') {
         e.preventDefault();
-        if (hasOv) handleOverlayAction('del');
-        else handleBoardAction('del');
+        handleOverlayAction('del');
         return;
       }
       if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)) {
@@ -1312,20 +1332,16 @@ export default function App() {
         const step = e.shiftKey ? 0.025 : 0.005;
         const dx = e.key === 'ArrowLeft' ? -step : (e.key === 'ArrowRight' ? step : 0);
         const dy = e.key === 'ArrowUp' ? -step : (e.key === 'ArrowDown' ? step : 0);
-        const list = hasOv ? (activePage.overlays || []) : (activePage.elements || []);
-        const targetId = hasOv ? activePage.selectedOverlayId : activePage.selectedElementId;
-        const item = list.find((it) => it.id === targetId);
+        const item = (activePage.overlays || []).find((it) => it.id === activePage.selectedOverlayId);
         if (!item) return;
         if (item.locked) {
           showToast('Item is locked — unlock first');
           return;
         }
-        const patch = {
+        handleOverlayChange({
           x: Math.max(0.02, Math.min(0.98, (item.x ?? 0.5) + dx)),
           y: Math.max(0.02, Math.min(0.98, (item.y ?? 0.5) + dy)),
-        };
-        if (hasOv) handleOverlayChange(patch, true);
-        else handleElementChange(patch, true);
+        }, true);
       }
     };
     document.addEventListener('keydown', onKey);
@@ -1371,6 +1387,7 @@ export default function App() {
           const tpl = Templates.getById(activePage.templateId);
           updateActivePage((p) => ({
             ...p,
+            sceneX: 0, sceneY: 0, hideBaseScene: false, slotStyle: {},
             scale: tpl.defaultScale, angle: tpl.defaultAngle, shadow: 68, shadowStyle: 'ambient', shadowColor: '#0a0908', shadowAngle: 135,
             radius: 16, grain: 12, vignette: 18, gobo: 'none', bgPattern: 'none', gradientType: 'linear', gradientAngle: 135,
             showGuides: false, borderWidth: 0, slotMedia: { ...p.slotMedia, [p.activeSlot]: DEFAULT_SLOT_MEDIA() },
@@ -1430,7 +1447,6 @@ export default function App() {
           onMovePage={handleMovePage}
           onDuplicatePage={handleDuplicatePage}
           onDeletePage={handleDeletePage}
-          onAddBoardElement={handleAddBoardElement}
           onDropFiles={(files) => handleUploadedFiles(files, activePage.activeSlot)}
           onOpenPopover={(pgIdx, slotId, pos) => {
             setActivePageIndex(pgIdx);
@@ -1439,18 +1455,11 @@ export default function App() {
             setPopoverOpen(true);
           }}
           onClosePopover={() => setPopoverOpen(false)}
-          onSelectElement={(pgIdx, elId) => {
-            setPages((prev) => prev.map((p, i) => (
-              i === pgIdx ? { ...p, selectedElementId: elId, ...(elId ? { selectedOverlayId: null } : {}) } : p
-            )));
-          }}
-          onUpdateElement={(pgIdx, elId, patch) => {
-            markDraft();
-            setPages((prev) => prev.map((p, i) => (i === pgIdx ? { ...p, elements: (p.elements || []).map((e) => (e.id === elId ? { ...e, ...patch } : e)) } : p)));
-          }}
           onAddOverlay={handleAddOverlay}
           onSelectOverlay={handleSelectOverlay}
           onUpdateOverlay={handleUpdateOverlay}
+          onMoveScene={handleMoveScene}
+          onMoveSlotCard={handleMoveSlotCard}
           onBoardDragEnd={() => setIsDraft(false)}
           onOpenAutoDesign={() => setAutoDesignOpen(true)}
           storyCollisionActive={Boolean(
@@ -1463,26 +1472,20 @@ export default function App() {
           )}
           onFixStoryClick={() => setRequestedInspectorTab('image')}
           onUploadForActiveSlot={() => {
-            uploadTargetSlotRef.current = activePage.templateId === 'free-board' ? null : activePage.activeSlot;
+            uploadTargetSlotRef.current = activePage.activeSlot;
             fileInputRef.current?.click();
           }}
           onAssignAssetToActive={handleAssignAsset}
           onMediaChange={handleMediaChange}
           onResetMedia={() => {
-            updateActivePage((p) => {
-              if (p.templateId === 'free-board') {
-                return { ...p, elements: (p.elements || []).map((e) => (e.id === p.selectedElementId ? { ...e, fit: 'cover' } : e)) };
-              }
-              return { ...p, slotMedia: { ...p.slotMedia, [p.activeSlot]: DEFAULT_SLOT_MEDIA() } };
-            });
+            updateActivePage((p) => ({ ...p, slotMedia: { ...p.slotMedia, [p.activeSlot]: DEFAULT_SLOT_MEDIA() } }));
             showToast('Image adjustments reset');
           }}
           onRotate={() => handleMediaChange({ rotate: (((activePage.slotMedia[activePage.activeSlot]?.rotate || 0) + 90) % 360) })}
           onFlipH={() => handleMediaChange({ flipH: !activePage.slotMedia[activePage.activeSlot]?.flipH })}
           onFlipV={() => handleMediaChange({ flipV: !activePage.slotMedia[activePage.activeSlot]?.flipV })}
           onFrameChange={(frame) => {
-            if (activePage.templateId === 'free-board') handleElementChange({ frame });
-            else updateActivePage((p) => ({ ...p, slotFrames: { ...(p.slotFrames || {}), [p.activeSlot]: frame } }));
+            updateActivePage((p) => ({ ...p, slotFrames: { ...(p.slotFrames || {}), [p.activeSlot]: frame } }));
           }}
           onIGMetaChange={handleIGMetaChange}
           onSlotStyleChange={handleSlotStyleChange}

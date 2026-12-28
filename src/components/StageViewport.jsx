@@ -5,7 +5,7 @@ import { getResolvedImages } from '../state/imageStore.js';
 import { computeSnap } from '../state/snapHelper.js';
 import BlockPopover from './BlockPopover.jsx';
 
-const BOARD_CHIPS = [
+const ADD_CHIPS = [
   ['card', '+ Card'],
   ['ig-post', '+ IG Post'],
   ['phone', '+ Phone'],
@@ -19,19 +19,11 @@ const BOARD_CHIPS = [
   ['palette', '+ Palette'],
 ];
 
-const OVERLAY_CHIPS = [
-  ['text', '+ Text'],
-  ['badge', '+ Badge'],
-  ['divider', '+ Divider'],
-  ['shape', '+ Glass'],
-  ['watermark', '+ Logo'],
-];
-
 const STARTER_CHIPS = [
   ['grid-4up', '+ 4-Up Grid'],
   ['ig-carousel', '+ IG Carousel'],
   ['ig-story', '+ IG Story'],
-  ['free-board', '+ Free Board'],
+  ['brand-sheet', '+ Brand Sheet'],
 ];
 
 function computeDisplaySize(pageState, viewportRect) {
@@ -86,11 +78,11 @@ const PageCard = React.memo(function PageCard({
   onDropFiles,
   onHoverSlot,
   onClickSlot,
-  onSelectElement,
   onSelectOverlay,
   onBoardDragEnd,
-  onUpdateElement,
   onUpdateOverlay,
+  onMoveScene,
+  onMoveSlotCard,
   registerRef,
 }) {
   const canvasRef = useRef(null);
@@ -184,7 +176,7 @@ const PageCard = React.memo(function PageCard({
         <canvas
           ref={canvasRef}
           className="page-canvas"
-          style={{ cursor: page.templateId === 'free-board' ? 'grab' : 'default' }}
+          style={{ cursor: 'default' }}
           onPointerDown={(e) => {
             if (!isActive) onActivate(index);
             const canvas = canvasRef.current;
@@ -192,7 +184,7 @@ const PageCard = React.memo(function PageCard({
             const pos = norm(e);
             handledOverlayClickRef.current = false;
 
-            // 1. Check floating overlays on ANY page first
+            // 1. Check added mockups / cards / overlays on top first
             const ovHit = Renderer.hitTestOverlay(page, pos.x, pos.y, canvas.width, canvas.height);
             if (ovHit) {
               handledOverlayClickRef.current = true;
@@ -219,28 +211,23 @@ const PageCard = React.memo(function PageCard({
               onSelectOverlay(index, null);
             }
 
-            // 2. Free Collage Board elements
-            if (page.templateId !== 'free-board') return;
-            const hit = Renderer.hitTestBoardElement(page, pos.x, pos.y, canvas.width, canvas.height);
-            if (hit) {
-              onSelectElement(index, hit.element.id);
-              if (!hit.element.locked) {
+            // 2. Base template card / mockup drag-to-move (or click-to-edit)
+            if (!page.hideBaseScene) {
+              const hit = Renderer.hitTestSlot(canvas, pos.x, pos.y);
+              if (hit) {
+                const isCardDraggable = tpl.isMulti || page.templateId === 'ig-carousel';
+                const cs = page.slotStyle?.[hit.slotId] || {};
                 dragRef.current = {
-                  kind: 'element',
-                  id: hit.element.id,
-                  mode: hit.mode,
+                  kind: isCardDraggable ? 'slotCard' : 'scene',
+                  slotId: hit.slotId,
                   startX: pos.x,
                   startY: pos.y,
-                  origX: hit.element.x,
-                  origY: hit.element.y,
-                  origW: hit.element.w,
-                  origH: hit.element.h,
+                  origX: isCardDraggable ? (cs.offsetX || 0) : (page.sceneX || 0),
+                  origY: isCardDraggable ? (cs.offsetY || 0) : (page.sceneY || 0),
                   moved: false,
                 };
                 canvas.setPointerCapture(e.pointerId);
               }
-            } else {
-              onSelectElement(index, null);
             }
           }}
           onPointerMove={(e) => {
@@ -252,30 +239,50 @@ const PageCard = React.memo(function PageCard({
               onHoverSlot(null, 0, 0);
               const dx = pos.x - d.startX;
               const dy = pos.y - d.startY;
-              if (Math.abs(dx) + Math.abs(dy) > 0.006) d.moved = true;
-              const updater = d.kind === 'overlay' ? onUpdateOverlay : onUpdateElement;
-              const siblings = d.kind === 'overlay' ? (page.overlays || []) : (page.elements || []);
-              if (d.mode === 'move') {
-                const rawX = Math.max(0.03, Math.min(0.97, d.origX + dx));
-                const rawY = Math.max(0.03, Math.min(0.97, d.origY + dy));
-                const snapped = computeSnap(rawX, rawY, d.origW, d.origH, siblings, d.id);
-                setSnapGuides(snapped.guides);
-                updater(index, d.id, {
-                  x: Math.max(0.03, Math.min(0.97, snapped.x)),
-                  y: Math.max(0.03, Math.min(0.97, snapped.y)),
-                });
+              if (Math.abs(dx) + Math.abs(dy) > 0.008) d.moved = true;
+
+              if (d.kind === 'overlay') {
+                const siblings = page.overlays || [];
+                if (d.mode === 'move') {
+                  const rawX = Math.max(0.03, Math.min(0.97, d.origX + dx));
+                  const rawY = Math.max(0.03, Math.min(0.97, d.origY + dy));
+                  const snapped = computeSnap(rawX, rawY, d.origW, d.origH, siblings, d.id);
+                  setSnapGuides(snapped.guides);
+                  onUpdateOverlay(index, d.id, {
+                    x: Math.max(0.03, Math.min(0.97, snapped.x)),
+                    y: Math.max(0.03, Math.min(0.97, snapped.y)),
+                  });
+                } else {
+                  setSnapGuides(null);
+                  const factor = Math.max(0.2, 1 + (dx + dy) * 1.45);
+                  onUpdateOverlay(index, d.id, {
+                    w: Math.max(0.05, Math.min(0.92, d.origW * factor)),
+                    h: Math.max(0.025, Math.min(0.92, d.origH * factor)),
+                  });
+                }
+                return;
+              }
+
+              if (!d.moved) return;
+              canvas.style.cursor = 'grabbing';
+              const scaleDiv = ((page.scale ?? 100) / 100) || 1;
+              let nextX = Math.max(-0.46, Math.min(0.46, d.origX + (d.kind === 'slotCard' ? dx / scaleDiv : dx)));
+              let nextY = Math.max(-0.46, Math.min(0.46, d.origY + (d.kind === 'slotCard' ? dy / scaleDiv : dy)));
+              const gx = [];
+              const gy = [];
+              if (Math.abs(nextX) < 0.015) { nextX = 0; gx.push(0.5); }
+              if (Math.abs(nextY) < 0.015) { nextY = 0; gy.push(0.5); }
+              setSnapGuides(gx.length || gy.length ? { x: gx, y: gy } : null);
+
+              if (d.kind === 'slotCard') {
+                onMoveSlotCard(index, d.slotId, nextX, nextY);
               } else {
-                setSnapGuides(null);
-                const factor = Math.max(0.2, 1 + (dx + dy) * 1.45);
-                updater(index, d.id, {
-                  w: Math.max(0.05, Math.min(0.92, d.origW * factor)),
-                  h: Math.max(0.025, Math.min(0.92, d.origH * factor)),
-                });
+                onMoveScene(index, nextX, nextY);
               }
               return;
             }
 
-            // Hover cursors for overlays
+            // Hover cursors for added mockups / overlays
             const ovHover = Renderer.hitTestOverlay(page, pos.x, pos.y, canvas.width, canvas.height);
             if (ovHover) {
               onHoverSlot(null, 0, 0);
@@ -283,38 +290,40 @@ const PageCard = React.memo(function PageCard({
               return;
             }
 
-            if (page.templateId === 'free-board') {
+            if (page.hideBaseScene) {
               onHoverSlot(null, 0, 0);
-              const hover = Renderer.hitTestBoardElement(page, pos.x, pos.y, canvas.width, canvas.height);
-              canvas.style.cursor = hover ? (hover.element.locked ? 'not-allowed' : (hover.mode === 'resize' ? 'nwse-resize' : 'grab')) : 'default';
+              canvas.style.cursor = 'default';
               return;
             }
 
             const hit = Renderer.hitTestSlot(canvas, pos.x, pos.y);
-            canvas.style.cursor = hit ? 'pointer' : 'default';
+            canvas.style.cursor = hit ? 'grab' : 'default';
             if (hit) onHoverSlot({ pageIndex: index, slotId: hit.slotId, label: getSlotLabel(page, hit.slotId) }, e.clientX, e.clientY);
             else onHoverSlot(null, 0, 0);
           }}
           onPointerLeave={() => onHoverSlot(null, 0, 0)}
-          onPointerUp={(e) => {
+          onPointerUp={() => {
             const d = dragRef.current;
             setSnapGuides(null);
+            if (canvasRef.current) canvasRef.current.style.cursor = 'default';
             if (!d) return;
-            const wasClick = !d.moved;
-            const wasOverlay = d.kind === 'overlay';
+            const wasMoved = d.moved;
             dragRef.current = null;
-            if (wasOverlay) {
+            if (wasMoved) {
+              handledOverlayClickRef.current = true;
               onBoardDragEnd(index, null, null);
               return;
             }
-            onBoardDragEnd(index, wasClick ? e.clientX : null, wasClick ? e.clientY : null);
+            if (d.kind === 'overlay') {
+              onBoardDragEnd(index, null, null);
+            }
           }}
           onClick={(e) => {
             if (handledOverlayClickRef.current) {
               handledOverlayClickRef.current = false;
               return;
             }
-            if (page.templateId === 'free-board') return;
+            if (page.hideBaseScene) return;
             const pos = norm(e);
             const hit = Renderer.hitTestSlot(canvasRef.current, pos.x, pos.y);
             if (!isActive) onActivate(index);
@@ -358,15 +367,14 @@ export default function StageViewport({
   onMovePage,
   onDuplicatePage,
   onDeletePage,
-  onAddBoardElement,
   onAddOverlay,
   onDropFiles,
   onOpenPopover,
   onClosePopover,
-  onSelectElement,
   onSelectOverlay,
-  onUpdateElement,
   onUpdateOverlay,
+  onMoveScene,
+  onMoveSlotCard,
   onBoardDragEnd,
   onOpenAutoDesign,
   storyCollisionActive = false,
@@ -469,25 +477,20 @@ export default function StageViewport({
 
   const tpl = Templates.getById(activePage.templateId);
   const ratio = getRatioSpec(activePage);
-  const activeSelEl = tpl.isBoard ? (activePage.elements || []).find((e) => e.id === activePage.selectedElementId) : null;
   const activeSelOv = activePage.selectedOverlayId ? (activePage.overlays || []).find((o) => o.id === activePage.selectedOverlayId) : null;
   const dockBadge = activeSelOv
-    ? `Overlay · ${activeSelOv.type}`
-    : tpl.isBoard
-      ? (activeSelEl ? (activeSelEl.type === 'text' ? 'Text Block' : activeSelEl.type === 'palette' ? 'Palette' : (activeSelEl.frame || activeSelEl.type || 'Card')) : 'None')
+    ? `Added · ${activeSelOv.type === 'image' ? (activeSelOv.frame || 'card') : activeSelOv.type}`
+    : activePage.hideBaseScene
+      ? 'Freeform'
       : getSlotLabel(activePage, activePage.activeSlot);
 
   return (
     <section className="stage" id="stage" aria-label="Mockup preview stage">
       <div className="board-toolbar" id="board-toolbar">
-        <span className="board-toolbar-label">{tpl.isBoard ? 'Add to Board:' : 'Add Overlay:'}</span>
-        {tpl.isBoard
-          ? BOARD_CHIPS.map(([kind, label]) => (
-              <button key={kind} type="button" className="add-chip" onClick={() => onAddBoardElement(kind)}>{label}</button>
-            ))
-          : OVERLAY_CHIPS.map(([kind, label]) => (
-              <button key={kind} type="button" className="add-chip" onClick={() => onAddOverlay(kind)}>{label}</button>
-            ))}
+        <span className="board-toolbar-label">Add:</span>
+        {ADD_CHIPS.map(([kind, label]) => (
+          <button key={kind} type="button" className="add-chip" onClick={() => onAddOverlay(kind)}>{label}</button>
+        ))}
       </div>
 
       <div className="stage-viewport" id="stage-viewport" ref={viewportRef}>
@@ -514,25 +517,11 @@ export default function StageViewport({
               onDropFiles={onDropFiles}
               onHoverSlot={handleHoverSlot}
               onClickSlot={handleClickSlot}
-              onSelectElement={onSelectElement}
               onSelectOverlay={onSelectOverlay}
-              onUpdateElement={onUpdateElement}
               onUpdateOverlay={onUpdateOverlay}
-              onBoardDragEnd={(pgIdx, cx, cy) => {
-                onBoardDragEnd(pgIdx);
-                if (cx !== null && cy !== null && viewportRef.current) {
-                  const vpRect = viewportRef.current.getBoundingClientRect();
-                  const scrollTop = viewportRef.current.scrollTop;
-                  const popW = 264;
-                  const popH = 320;
-                  let left = cx - vpRect.left + 16;
-                  let top = cy - vpRect.top + scrollTop - popH * 0.25;
-                  if (left + popW > vpRect.width - 14) left = cx - vpRect.left - popW - 16;
-                  left = Math.max(12, Math.min(vpRect.width - popW - 12, left));
-                  top = Math.max(scrollTop + 12, Math.min(scrollTop + Math.max(12, vpRect.height - popH - 12), top));
-                  onOpenPopover(pgIdx, null, { left: Math.round(left), top: Math.round(top) });
-                }
-              }}
+              onMoveScene={onMoveScene}
+              onMoveSlotCard={onMoveSlotCard}
+              onBoardDragEnd={(pgIdx) => onBoardDragEnd(pgIdx)}
               registerRef={(id, el) => {
                 if (el) cardRefs.current.set(id, el);
                 else cardRefs.current.delete(id);
@@ -558,7 +547,7 @@ export default function StageViewport({
           hidden={!hoverInfo || popoverOpen}
           style={{ left: `${tipPos.left}px`, top: `${tipPos.top}px` }}
         >
-          {hoverInfo ? `Click to edit · ${hoverInfo.label}` : 'Click to edit'}
+          {hoverInfo ? `Drag to move · Click to edit · ${hoverInfo.label}` : 'Click to edit'}
         </div>
 
         <BlockPopover
@@ -586,7 +575,7 @@ export default function StageViewport({
       <div className="stage-dock">
         <div className="slot-strip" id="slot-strip">
           <span className="canvas-hint-text">
-            <span>{tpl.isBoard || activeSelOv ? 'Drag · Snap · Del' : 'Click block'}</span>
+            <span>Drag · Click · Snap</span>
             <span className="canvas-hint-badge"><span className="popover-dot" />{dockBadge}</span>
           </span>
         </div>

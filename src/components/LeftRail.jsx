@@ -197,7 +197,7 @@ export default function LeftRail({
                 <span className="template-name">{tpl.name}</span>
                 <span className="template-desc">{tpl.desc}</span>
               </span>
-              <span className="template-slots-badge">{tpl.isBoard ? '∞' : `${tpl.slots.length}×`}</span>
+              <span className="template-slots-badge">{`${tpl.slots.length}×`}</span>
             </button>
           ))}
         </div>

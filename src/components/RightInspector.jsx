@@ -77,21 +77,44 @@ function ItemEditorFields({
   return (
     <>
       {item.type === 'image' && (
-        <div className="control-block">
-          <label className="control-label">Frame Style</label>
-          <div className="segmented seg-wrap" id={`${idPrefix}-frame-switcher`}>
-            {FRAME_OPTS.map((f) => (
-              <button
-                key={f.id}
-                type="button"
-                className={`seg-btn${(item.frame || 'card') === f.id ? ' active' : ''}`}
-                onClick={() => onChange({ frame: f.id })}
-              >
-                {f.label}
-              </button>
-            ))}
+        <>
+          <div className="control-block">
+            <label className="control-label" htmlFor={`${idPrefix}-img-asset`}>Design / Image</label>
+            <select
+              id={`${idPrefix}-img-asset`}
+              className="studio-input"
+              value={item.assetId || ''}
+              onChange={(e) => onChange({ assetId: e.target.value })}
+            >
+              {assets.map((a) => (
+                <option key={a.id} value={a.id}>{a.name}</option>
+              ))}
+            </select>
           </div>
-        </div>
+          <div className="control-block">
+            <label className="control-label">Frame Style</label>
+            <div className="segmented seg-wrap" id={`${idPrefix}-frame-switcher`}>
+              {FRAME_OPTS.map((f) => (
+                <button
+                  key={f.id}
+                  type="button"
+                  className={`seg-btn${(item.frame || 'card') === f.id ? ' active' : ''}`}
+                  onClick={() => onChange({ frame: f.id })}
+                >
+                  {f.label}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="control-block">
+            <label className="control-label">Fit</label>
+            <div className="segmented">
+              {[['cover', 'Fill'], ['contain', 'Fit'], ['smart', 'Smart']].map(([id, label]) => (
+                <button key={id} type="button" className={`seg-btn${(item.fit || 'cover') === id ? ' active' : ''}`} onClick={() => onChange({ fit: id })}>{label}</button>
+              ))}
+            </div>
+          </div>
+        </>
       )}
 
       {item.type === 'watermark' && (
@@ -363,15 +386,13 @@ export default function RightInspector({
   );
 
   const tpl = Templates.getById(activePage.templateId);
-  const isBoard = Boolean(tpl.isBoard);
   const isStory = activePage.templateId === 'ig-story';
-  const selEl = isBoard ? (activePage.elements || []).find((e) => e.id === activePage.selectedElementId) : null;
   const overlays = activePage.overlays || [];
   const selOv = activePage.selectedOverlayId ? overlays.find((o) => o.id === activePage.selectedOverlayId) : null;
   const media = { ...DEFAULT_SLOT_MEDIA(), ...(activePage.slotMedia[activePage.activeSlot] || {}) };
   const showDevice = supportsDeviceStyle(activePage);
   const showIG = isIGSceneOrCell(activePage, activePage.activeSlot);
-  const showCardStyle = !isBoard && (tpl.isMulti || activePage.templateId === 'ig-carousel' || activePage.templateId === 'ig-post');
+  const showCardStyle = Boolean(tpl.isMulti || activePage.templateId === 'ig-carousel' || activePage.templateId === 'ig-post');
   const cardStyle = activePage.slotStyle?.[activePage.activeSlot] || {};
   const igMeta = activePage.slotMeta?.[activePage.activeSlot] || {};
   const defaultLiked = activePage.templateId === 'ig-carousel' && activePage.activeSlot === 'secondary';
@@ -643,7 +664,7 @@ export default function RightInspector({
                 </div>
               )}
 
-              {!isBoard && (
+              {!activePage.hideBaseScene && (
                 <div className="control-block">
                   <label className="control-label">Finish Color</label>
                   <div className="finish-swatches" id="finish-swatches" role="radiogroup" aria-label="Frame finish">
@@ -663,7 +684,7 @@ export default function RightInspector({
                 </div>
               )}
 
-              {tpl.id === 'browser' && (
+              {tpl.id === 'browser' && !activePage.hideBaseScene && (
                 <div className="control-block">
                   <label className="control-label" htmlFor="browser-url-input">Address Bar</label>
                   <input
@@ -677,8 +698,35 @@ export default function RightInspector({
                 </div>
               )}
 
-              {!isBoard && (
+              <div className="control-block">
+                <div className="control-row">
+                  <label className="control-label" htmlFor="toggle-base-scene">Show Base Layout</label>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    {((activePage.sceneX || 0) !== 0 || (activePage.sceneY || 0) !== 0) && !activePage.hideBaseScene && (
+                      <button type="button" className="text-btn subtle-btn" style={{ padding: 0, fontSize: 10 }} onClick={() => onPatchPage({ sceneX: 0, sceneY: 0 })}>
+                        Center
+                      </button>
+                    )}
+                    <label className="toggle-switch">
+                      <input
+                        type="checkbox"
+                        id="toggle-base-scene"
+                        checked={!activePage.hideBaseScene}
+                        onChange={(e) => onPatchPage({ hideBaseScene: !e.target.checked })}
+                      />
+                      <span className="toggle-track" />
+                    </label>
+                  </div>
+                </div>
+              </div>
+
+              {!activePage.hideBaseScene && (
                 <>
+                  <div className="control-grid-2">
+                    <RangeRow id="slider-scene-x" label="Move X" value={Math.round((activePage.sceneX || 0) * 100)} min={-46} max={46} display={`${Math.round((activePage.sceneX || 0) * 100)}%`} onChange={(v) => onPatchPage({ sceneX: v / 100 }, true)} />
+                    <RangeRow id="slider-scene-y" label="Move Y" value={Math.round((activePage.sceneY || 0) * 100)} min={-46} max={46} display={`${Math.round((activePage.sceneY || 0) * 100)}%`} onChange={(v) => onPatchPage({ sceneY: v / 100 }, true)} />
+                  </div>
+
                   <div className="control-grid-2">
                     <RangeRow id="slider-scale" label="Scale" value={activePage.scale} min={60} max={130} display={`${activePage.scale}%`} onChange={(v) => onPatchPage({ scale: v }, true)} />
                     <RangeRow id="slider-angle" label="Tilt" value={activePage.angle} min={-22} max={22} display={`${activePage.angle}°`} onChange={(v) => onPatchPage({ angle: v }, true)} />
@@ -769,7 +817,7 @@ export default function RightInspector({
               )}
             </section>
 
-            {tpl.isMulti && (
+            {tpl.isMulti && !activePage.hideBaseScene && (
               <section className="inspector-pane-section" id="grid-group">
                 <div className="pane-header">
                   <span className="section-title">Grid Layout</span>
@@ -827,70 +875,62 @@ export default function RightInspector({
               </section>
             )}
 
-            {showCardStyle && onSlotStyleChange && (
+            {showCardStyle && !activePage.hideBaseScene && onSlotStyleChange && (
               <section className="inspector-pane-section" id="card-style-group">
                 <div className="pane-header">
                   <span className="section-title">Selected Card</span>
                   <span className="mono-hint">{curSlotLabel}</span>
                 </div>
                 <div className="control-grid-2">
-                  <RangeRow id="cs-tilt" label="Tilt" value={cardStyle.tilt || 0} min={-18} max={18} display={`${cardStyle.tilt || 0}°`} onChange={(v) => onSlotStyleChange({ tilt: v }, true)} />
-                  <RangeRow id="cs-radius" label="Corners" value={cardStyle.radius ?? activePage.radius} min={0} max={36} display={`${cardStyle.radius ?? activePage.radius}px`} onChange={(v) => onSlotStyleChange({ radius: v }, true)} />
+                  <RangeRow id="cs-offx" label="Move X" value={Math.round((cardStyle.offsetX || 0) * 100)} min={-46} max={46} display={`${Math.round((cardStyle.offsetX || 0) * 100)}%`} onChange={(v) => onSlotStyleChange({ offsetX: v / 100 }, true)} />
+                  <RangeRow id="cs-offy" label="Move Y" value={Math.round((cardStyle.offsetY || 0) * 100)} min={-46} max={46} display={`${Math.round((cardStyle.offsetY || 0) * 100)}%`} onChange={(v) => onSlotStyleChange({ offsetY: v / 100 }, true)} />
                 </div>
                 <div className="control-grid-2">
+                  <RangeRow id="cs-scale" label="Size" value={cardStyle.scale ?? 100} min={50} max={150} display={`${cardStyle.scale ?? 100}%`} onChange={(v) => onSlotStyleChange({ scale: v }, true)} />
+                  <RangeRow id="cs-tilt" label="Tilt" value={cardStyle.tilt || 0} min={-18} max={18} display={`${cardStyle.tilt || 0}°`} onChange={(v) => onSlotStyleChange({ tilt: v }, true)} />
+                </div>
+                <div className="control-grid-2">
+                  <RangeRow id="cs-radius" label="Corners" value={cardStyle.radius ?? activePage.radius} min={0} max={36} display={`${cardStyle.radius ?? activePage.radius}px`} onChange={(v) => onSlotStyleChange({ radius: v }, true)} />
                   <RangeRow id="cs-shadow" label="Shadow" value={cardStyle.shadow ?? activePage.shadow} min={0} max={100} display={`${cardStyle.shadow ?? activePage.shadow}%`} onChange={(v) => onSlotStyleChange({ shadow: v }, true)} />
+                </div>
+                <div className="control-grid-2">
                   <RangeRow id="cs-border" label="Border" value={cardStyle.borderWidth ?? activePage.borderWidth} min={0} max={10} display={`${cardStyle.borderWidth ?? activePage.borderWidth}px`} onChange={(v) => onSlotStyleChange({ borderWidth: v }, true)} />
+                  <div className="card-style-tint-row" style={{ alignItems: 'flex-end', paddingBottom: 3 }}>
+                    <label className="mini-color-chip">
+                      <span>Line</span>
+                      <input type="color" className="mini-color mini-color-inline" value={/^#[0-9a-f]{6}$/i.test(cardStyle.borderColor) ? cardStyle.borderColor : '#d47c54'} onChange={(e) => onSlotStyleChange({ borderColor: e.target.value, borderWidth: Math.max(1, cardStyle.borderWidth ?? 2) }, true)} />
+                    </label>
+                    <label className="mini-color-chip">
+                      <span>Tint</span>
+                      <input type="color" className="mini-color mini-color-inline" value={/^#[0-9a-f]{6}$/i.test(cardStyle.tint) ? cardStyle.tint : '#d47c54'} onChange={(e) => onSlotStyleChange({ tint: e.target.value }, true)} />
+                    </label>
+                  </div>
                 </div>
-                <div className="card-style-tint-row">
-                  <label className="mini-color-chip">
-                    <span>Border</span>
-                    <input type="color" className="mini-color mini-color-inline" value={/^#[0-9a-f]{6}$/i.test(cardStyle.borderColor) ? cardStyle.borderColor : '#d47c54'} onChange={(e) => onSlotStyleChange({ borderColor: e.target.value, borderWidth: Math.max(1, cardStyle.borderWidth ?? 2) }, true)} />
-                  </label>
-                  <label className="mini-color-chip">
-                    <span>Tint</span>
-                    <input type="color" className="mini-color mini-color-inline" value={/^#[0-9a-f]{6}$/i.test(cardStyle.tint) ? cardStyle.tint : '#d47c54'} onChange={(e) => onSlotStyleChange({ tint: e.target.value }, true)} />
-                  </label>
-                  {cardStyle.tint && (
-                    <button type="button" className="text-btn subtle-btn" style={{ padding: '0 4px', fontSize: 10 }} onClick={() => onSlotStyleChange({ tint: '' })}>Clear</button>
-                  )}
-                </div>
-                <div className="control-block" style={{ textAlign: 'right', marginTop: 4 }}>
+                <div className="control-block" style={{ textAlign: 'right', marginTop: 2 }}>
                   <button type="button" className="text-btn subtle-btn" onClick={onResetSlotStyle}>Reset This Card</button>
                 </div>
               </section>
             )}
 
-            {isBoard && (
-              <section className="inspector-pane-section" id="element-group">
-                <div className="pane-header">
-                  <span className="section-title">Selected Board Item</span>
-                  <span className="mono-hint" id="selected-el-label">
-                    {selEl ? (selEl.type === 'text' ? 'Text' : selEl.type === 'palette' ? 'Palette' : (selEl.frame || selEl.type || 'Card')) : 'None'}
-                  </span>
-                </div>
-                {selEl ? (
-                  <ItemEditorFields
-                    item={selEl}
-                    assets={assets}
-                    idPrefix="el"
-                    scope="element"
-                    onChange={onElementChange}
-                    onAction={onBoardAction}
-                    onAlignItems={onAlignItems}
-                  />
-                ) : (
-                  <p className="inline-hint">Click any element on the board to customize it.</p>
-                )}
-              </section>
-            )}
-
             <section className="inspector-pane-section" id="overlays-group">
               <div className="pane-header">
-                <span className="section-title">Floating Elements</span>
+                <span className="section-title">Add Mockups &amp; Elements</span>
                 <span className="mono-hint">{overlays.length} Added</span>
               </div>
               <div className="overlay-chips-row">
-                {[['text', '+ Text'], ['badge', '+ Badge'], ['divider', '+ Divider'], ['shape', '+ Glass'], ['watermark', '+ Logo']].map(([kind, lbl]) => (
+                {[
+                  ['card', '+ Card'],
+                  ['ig-post', '+ IG Post'],
+                  ['phone', '+ Phone'],
+                  ['browser', '+ Browser'],
+                  ['poster', '+ Poster'],
+                  ['text', '+ Text'],
+                  ['badge', '+ Badge'],
+                  ['divider', '+ Divider'],
+                  ['shape', '+ Glass'],
+                  ['watermark', '+ Logo'],
+                  ['palette', '+ Palette'],
+                ].map(([kind, lbl]) => (
                   <button key={kind} type="button" className="mini-action-btn" onClick={() => onAddOverlay(kind)}>
                     {lbl}
                   </button>
@@ -905,7 +945,7 @@ export default function RightInspector({
                       className={`overlay-pill${ov.id === activePage.selectedOverlayId ? ' active' : ''}`}
                       onClick={() => onSelectOverlay(ov.id === activePage.selectedOverlayId ? null : ov.id)}
                     >
-                      <span>{i + 1}. {ov.type}{ov.text ? `: ${String(ov.text).slice(0, 12)}` : ''}</span>
+                      <span>{i + 1}. {ov.type === 'image' ? (ov.frame || 'card') : ov.type}{ov.text ? `: ${String(ov.text).slice(0, 12)}` : ''}</span>
                       {ov.locked && <span className="lock-tag">LOCK</span>}
                     </button>
                   ))}

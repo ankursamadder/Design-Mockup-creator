@@ -2313,9 +2313,10 @@ window.StageRenderer = (() => {
     ];
 
     slotKeys.forEach((slotKey, i) => {
-      const cx = startX + i * (cw + gap);
+      const cs = state.slotStyle?.[slotKey] || {};
+      const cx = startX + i * (cw + gap) + (cs.offsetX || 0) * w;
       const lift = i === 1 ? -ch * 0.028 : ch * 0.018;
-      const cy = baseY + lift;
+      const cy = baseY + lift + (cs.offsetY || 0) * h;
       const meta = state.slotMeta?.[slotKey] || {};
       const cardHandle = (meta.handle || handle).replace(/^@/, '');
       const cardSubtitle = meta.subtitle ?? state.captionSubtitle ?? 'Featured Post';
@@ -2323,17 +2324,18 @@ window.StageRenderer = (() => {
       const cardCaption = meta.caption || `${cardHandle}  ${(defaultCaptions[i].split('  ').slice(1).join('  '))}`;
       const isVerified = meta.verified !== undefined ? Boolean(meta.verified) : true;
       const isLiked = meta.liked !== undefined ? Boolean(meta.liked) : (i === 1);
-      const cs = state.slotStyle?.[slotKey] || {};
       const cardR = cs.radius !== undefined && cs.radius !== null ? Math.max(0, cs.radius) : r;
       const cardShadow = cs.shadow !== undefined && cs.shadow !== null ? cs.shadow / 100 : shadow * (i === 1 ? 1.08 : 0.82);
       const cardBorderW = cs.borderWidth !== undefined && cs.borderWidth !== null ? cs.borderWidth : (state.borderWidth || 0);
       const cardBorderC = cs.borderColor || (dark ? 'rgba(255,255,255,0.12)' : 'rgba(0,0,0,0.08)');
       const tiltRad = ((cs.tilt || 0) * Math.PI) / 180;
+      const cardScale = (cs.scale ?? 100) / 100;
 
       ctx.save();
-      if (tiltRad) {
+      if (tiltRad || cardScale !== 1) {
         ctx.translate(cx + cw / 2, cy + ch / 2);
-        ctx.rotate(tiltRad);
+        if (tiltRad) ctx.rotate(tiltRad);
+        if (cardScale !== 1) ctx.scale(cardScale, cardScale);
         ctx.translate(-(cx + cw / 2), -(cy + ch / 2));
       }
       applyShadow(ctx, cardShadow, 0, ch * 0.045, ch * 0.1, 1);
@@ -3163,24 +3165,26 @@ window.StageRenderer = (() => {
     tpl.slots.forEach((slot, idx) => {
       const col = idx % cols;
       const row = Math.floor(idx / cols);
-      const cx = startX + col * (cellW + gapPx);
-      const cy = startY + row * (cellH + gapPx);
+      const cs = state.slotStyle?.[slot.id] || {};
+      const cx = startX + col * (cellW + gapPx) + (cs.offsetX || 0) * w;
+      const cy = startY + row * (cellH + gapPx) + (cs.offsetY || 0) * h;
       const img = images.slots[slot.id] || images.slots.main;
       const media = state.slotMedia[slot.id] || { fit: 'cover', zoom: 100, panX: 0, panY: 0 };
       const handleLabel = images.slotLabels?.[slot.id] || state.captionTitle;
       const frameStyle = state.slotFrames?.[slot.id] || defaultFrameStyle;
       const meta = state.slotMeta?.[slot.id] || null;
-      const cs = state.slotStyle?.[slot.id] || {};
       const cellR = cs.radius !== undefined && cs.radius !== null ? Math.max(0, cs.radius * (Math.min(w, h) / 1100)) : defaultR;
       const cellShadow = cs.shadow !== undefined && cs.shadow !== null ? cs.shadow / 100 : shadow * 0.78;
       const cellBorderW = cs.borderWidth !== undefined && cs.borderWidth !== null ? cs.borderWidth : defBorderW;
       const cellBorderC = cs.borderColor || defBorderC;
       const tiltRad = ((cs.tilt || 0) * Math.PI) / 180;
+      const cellScale = (cs.scale ?? 100) / 100;
 
       ctx.save();
-      if (tiltRad) {
+      if (tiltRad || cellScale !== 1) {
         ctx.translate(cx + cellW / 2, cy + cellH / 2);
-        ctx.rotate(tiltRad);
+        if (tiltRad) ctx.rotate(tiltRad);
+        if (cellScale !== 1) ctx.scale(cellScale, cellScale);
         ctx.translate(-(cx + cellW / 2), -(cy + cellH / 2));
       }
 
@@ -3462,9 +3466,8 @@ window.StageRenderer = (() => {
     return null;
   }
 
-  function hitTestBoardElement(state, normX, normY, canvasW, canvasH) {
-    if (state.templateId !== 'free-board') return null;
-    return hitTestItems(state.elements || [], normX, normY, canvasW, canvasH);
+  function hitTestBoardElement() {
+    return null;
   }
 
   function hitTestOverlay(state, normX, normY, canvasW, canvasH) {
@@ -3509,7 +3512,7 @@ window.StageRenderer = (() => {
       // 1. Studio Backdrop + Pattern + Cached Shadow Gobo
       drawBackdrop(ctx, width, height, state, images, isExport);
 
-      // 2. Mockup Scene centered with scale, tilt & caption clearance
+      // 2. Base Mockup Scene centered + user drag offset (sceneX, sceneY), scale, tilt & caption clearance
       const finish = window.StageTemplates.getFinish(state.finish);
       const shadow = (state.shadow ?? 68) / 100;
       const capPos = state.captionPos || (state.captionStyle === 'corner' ? 'corner' : 'bottom');
@@ -3518,45 +3521,46 @@ window.StageRenderer = (() => {
         ? (capPos === 'top' || capPos === 'corner' ? height * 0.036 : -height * 0.036)
         : 0;
       const rad = ((state.angle || 0) * Math.PI) / 180;
+      const sceneOffX = (state.sceneX || 0) * width;
+      const sceneOffY = (state.sceneY || 0) * height;
 
       const renderState = isExport ? { ...state, showGuides: false } : state;
-      currentHitSlot = renderState.templateId === 'free-board' ? null : 'main';
-      ctx.save();
-      ctx.translate(width / 2, height / 2 + captionShiftY);
-      if (renderState.templateId !== 'free-board') {
+      if (!renderState.hideBaseScene) {
+        currentHitSlot = 'main';
+        ctx.save();
+        ctx.translate(width / 2 + sceneOffX, height / 2 + captionShiftY + sceneOffY);
         ctx.rotate(rad);
         ctx.scale(scaleFactor, scaleFactor);
-      }
 
-      switch (renderState.templateId) {
-        case 'macbook':         drawMacBook(ctx, width, height, renderState, images, finish, shadow); break;
-        case 'browser':         drawBrowser(ctx, width, height, renderState, images, finish, shadow); break;
-        case 'iphone':          drawIPhone(ctx, width, height, renderState, images, finish, shadow); break;
-        case 'dual-phone':      drawDualPhone(ctx, width, height, renderState, images, finish, shadow); break;
-        case 'multi-device':    drawMultiDevice(ctx, width, height, renderState, images, finish, shadow); break;
-        case 'cards':           drawCards(ctx, width, height, renderState, images, finish, shadow); break;
-        case 'poster':          drawPoster(ctx, width, height, renderState, images, finish, shadow); break;
-        case 'brand-sheet':     drawBrandSheet(ctx, width, height, renderState, images, finish, shadow); break;
-        case 'magazine':        drawMagazine(ctx, width, height, renderState, images, finish, shadow); break;
-        case 'bento':           drawBento(ctx, width, height, renderState, images, finish, shadow); break;
-        case 'ig-post':         drawIGPost(ctx, width, height, renderState, images, finish, shadow); break;
-        case 'ig-story':        drawIGStory(ctx, width, height, renderState, images, finish, shadow); break;
-        case 'ig-carousel':     drawIGCarousel(ctx, width, height, renderState, images, finish, shadow); break;
-        case 'banner-linkedin': drawBannerLinkedIn(ctx, width, height, renderState, images, finish, shadow); break;
-        case 'banner-social':   drawBannerSocial(ctx, width, height, renderState, images, finish, shadow); break;
-        case 'flyer-flatlay':   drawFlyerFlatlay(ctx, width, height, renderState, images, finish, shadow); break;
-        case 'flyer-stand':     drawFlyerStand(ctx, width, height, renderState, images, finish, shadow); break;
-        case 'invite-card':     drawInviteCard(ctx, width, height, renderState, images, finish, shadow); break;
-        case 'logo-showcase':   drawLogoShowcase(ctx, width, height, renderState, images, finish, shadow); break;
-        case 'grid-2up':
-        case 'grid-3up':
-        case 'grid-4up':
-        case 'grid-6up':        drawMultiGrid(ctx, width, height, renderState, images, finish, shadow); break;
-        case 'free-board':      drawFreeBoard(ctx, width, height, renderState, images, finish, shadow, isExport); break;
-        default:                drawMacBook(ctx, width, height, renderState, images, finish, shadow);
+        switch (renderState.templateId) {
+          case 'macbook':         drawMacBook(ctx, width, height, renderState, images, finish, shadow); break;
+          case 'browser':         drawBrowser(ctx, width, height, renderState, images, finish, shadow); break;
+          case 'iphone':          drawIPhone(ctx, width, height, renderState, images, finish, shadow); break;
+          case 'dual-phone':      drawDualPhone(ctx, width, height, renderState, images, finish, shadow); break;
+          case 'multi-device':    drawMultiDevice(ctx, width, height, renderState, images, finish, shadow); break;
+          case 'cards':           drawCards(ctx, width, height, renderState, images, finish, shadow); break;
+          case 'poster':          drawPoster(ctx, width, height, renderState, images, finish, shadow); break;
+          case 'brand-sheet':     drawBrandSheet(ctx, width, height, renderState, images, finish, shadow); break;
+          case 'magazine':        drawMagazine(ctx, width, height, renderState, images, finish, shadow); break;
+          case 'bento':           drawBento(ctx, width, height, renderState, images, finish, shadow); break;
+          case 'ig-post':         drawIGPost(ctx, width, height, renderState, images, finish, shadow); break;
+          case 'ig-story':        drawIGStory(ctx, width, height, renderState, images, finish, shadow); break;
+          case 'ig-carousel':     drawIGCarousel(ctx, width, height, renderState, images, finish, shadow); break;
+          case 'banner-linkedin': drawBannerLinkedIn(ctx, width, height, renderState, images, finish, shadow); break;
+          case 'banner-social':   drawBannerSocial(ctx, width, height, renderState, images, finish, shadow); break;
+          case 'flyer-flatlay':   drawFlyerFlatlay(ctx, width, height, renderState, images, finish, shadow); break;
+          case 'flyer-stand':     drawFlyerStand(ctx, width, height, renderState, images, finish, shadow); break;
+          case 'invite-card':     drawInviteCard(ctx, width, height, renderState, images, finish, shadow); break;
+          case 'logo-showcase':   drawLogoShowcase(ctx, width, height, renderState, images, finish, shadow); break;
+          case 'grid-2up':
+          case 'grid-3up':
+          case 'grid-4up':
+          case 'grid-6up':        drawMultiGrid(ctx, width, height, renderState, images, finish, shadow); break;
+          default:                drawMacBook(ctx, width, height, renderState, images, finish, shadow);
+        }
+        ctx.restore();
+        currentHitSlot = null;
       }
-      ctx.restore();
-      currentHitSlot = null;
 
       if (shouldRecord) {
         hitBoxesByCanvas.set(canvas, lastSlotHits.slice());
@@ -3568,7 +3572,7 @@ window.StageRenderer = (() => {
       // 4. Optional Editorial Portfolio Caption
       drawCaptionOverlay(ctx, width, height, state);
 
-      // 5. Floating Addable Overlays (Badges, Dividers, Glass Cards, Logos, Text on ANY page)
+      // 5. Added Mockups, Cards & Elements (Card, IG Post, Phone, Browser, Poster, Text, Badge, Divider, Glass, Logo, Palette)
       drawOverlays(ctx, width, height, renderState, images, finish, shadow, isExport);
 
       // 6. Magnetic Snap Guides (live drag only, never exported)
@@ -3577,7 +3581,7 @@ window.StageRenderer = (() => {
       }
 
       // 7. Interactive Hover / Selected Block Highlight (preview only, never exported)
-      if (shouldRecord && renderState.templateId !== 'free-board' && !renderState.selectedOverlayId) {
+      if (shouldRecord && !renderState.hideBaseScene && !renderState.selectedOverlayId) {
         const boxes = hitBoxesByCanvas.get(canvas) || [];
         if (opts.selectedSlot) {
           boxes.filter((b) => b.slotId === opts.selectedSlot)

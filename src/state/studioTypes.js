@@ -62,6 +62,9 @@ export function createPageSnapshot(overrides = {}) {
     browserUrl: overrides.browserUrl || 'atelierkova.studio',
     scale: overrides.scale ?? 100,
     angle: overrides.angle ?? 0,
+    sceneX: overrides.sceneX ?? 0,
+    sceneY: overrides.sceneY ?? 0,
+    hideBaseScene: Boolean(overrides.hideBaseScene),
     shadow: overrides.shadow ?? 68,
     shadowStyle: overrides.shadowStyle || 'ambient',
     shadowColor: overrides.shadowColor || '#0a0908',
@@ -110,8 +113,26 @@ export function createPageSnapshot(overrides = {}) {
       slot6: 'sample-poster',
     },
     slotMedia,
-    elements: overrides.elements ? JSON.parse(JSON.stringify(overrides.elements)) : defaultBoardElements(),
-    selectedElementId: overrides.selectedElementId || 'el-1',
+    elements: overrides.elements ? JSON.parse(JSON.stringify(overrides.elements)) : [],
+    selectedElementId: overrides.selectedElementId || null,
+  };
+}
+
+export function migrateLegacyPage(rawPage) {
+  if (!rawPage || rawPage.templateId !== 'free-board') return rawPage;
+  const legacyEls = Array.isArray(rawPage.elements) && rawPage.elements.length
+    ? JSON.parse(JSON.stringify(rawPage.elements))
+    : defaultBoardElements();
+  const existingOverlays = Array.isArray(rawPage.overlays) ? JSON.parse(JSON.stringify(rawPage.overlays)) : [];
+  const merged = [...legacyEls, ...existingOverlays];
+  return {
+    ...rawPage,
+    templateId: 'macbook',
+    hideBaseScene: true,
+    overlays: merged,
+    selectedOverlayId: rawPage.selectedOverlayId || rawPage.selectedElementId || merged[0]?.id || null,
+    elements: [],
+    selectedElementId: null,
   };
 }
 

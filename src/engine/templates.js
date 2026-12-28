@@ -421,20 +421,6 @@ window.StageTemplates = (() => {
       ],
       icon: `<svg width="34" height="24" viewBox="0 0 34 24" fill="none"><rect x="2.5" y="3.5" width="8.5" height="7.5" rx="1" stroke="currentColor" stroke-width="1.2"/><rect x="12.75" y="3.5" width="8.5" height="7.5" rx="1" stroke="currentColor" stroke-width="1.2"/><rect x="23" y="3.5" width="8.5" height="7.5" rx="1" stroke="currentColor" stroke-width="1.2"/><rect x="2.5" y="13" width="8.5" height="7.5" rx="1" stroke="currentColor" stroke-width="1.2"/><rect x="12.75" y="13" width="8.5" height="7.5" rx="1" stroke="currentColor" stroke-width="1.2"/><rect x="23" y="13" width="8.5" height="7.5" rx="1" stroke="currentColor" stroke-width="1.2"/></svg>`,
     },
-    {
-      id: 'free-board',
-      name: 'Free Collage Board',
-      desc: 'Add, drag & resize items',
-      category: 'multi',
-      isBoard: true,
-      defaultFinish: 'ivory',
-      defaultBackdrop: 'plaster',
-      defaultRatio: '16:9',
-      defaultAngle: 0,
-      defaultScale: 100,
-      slots: [{ id: 'main', label: 'Canvas Base', defaultAsset: 'sample-web' }],
-      icon: `<svg width="34" height="24" viewBox="0 0 34 24" fill="none"><rect x="3" y="4" width="15" height="11" rx="1.4" transform="rotate(-5 10.5 9.5)" stroke="currentColor" stroke-width="1.3"/><rect x="18" y="6" width="12" height="14" rx="1.6" fill="var(--bg-panel)" stroke="currentColor" stroke-width="1.4"/><line x1="7" y1="19" x2="15" y2="19" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>`,
-    },
   ];
 
   // Simple one-click mood presets for effortless customization

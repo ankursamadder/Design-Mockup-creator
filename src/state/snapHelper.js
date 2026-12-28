@@ -63,10 +63,34 @@ export function computeSnap(candidateX, candidateY, elW, elH, otherElements, act
 
 export function createOverlayItem(kind, assets = [], pagePalette = [], existingCount = 0) {
   const id = `ov-${Date.now()}-${Math.floor(Math.random() * 999)}`;
-  const shift = ((existingCount % 5) - 2) * 0.03;
+  const shift = ((existingCount % 5) - 2) * 0.035;
   const accent = pagePalette?.[0] || '#d47c54';
-  const defAsset = assets[0]?.id || 'sample-brand';
+  const defAsset = assets[existingCount % Math.max(1, assets.length)]?.id || 'sample-brand';
 
+  if (kind === 'palette') {
+    return {
+      id, type: 'palette', x: 0.5, y: 0.84 + shift * 0.4, w: 0.42, h: 0.11,
+      rotation: 0, radius: 12, shadow: 55, opacity: 100, locked: false,
+    };
+  }
+  if (kind === 'phone') {
+    return {
+      id, type: 'image', frame: 'phone', assetId: defAsset,
+      x: 0.5 + shift, y: 0.5 + shift, w: 0.2, h: 0.62,
+      rotation: 0, radius: 18, shadow: 85, opacity: 100, borderWidth: 0, fit: 'cover', locked: false,
+    };
+  }
+  if (['card', 'ig-post', 'browser', 'poster'].includes(kind)) {
+    return {
+      id, type: 'image', frame: kind, assetId: defAsset,
+      x: 0.5 + shift, y: 0.5 + shift,
+      w: kind === 'ig-post' ? 0.27 : (kind === 'poster' ? 0.26 : 0.34),
+      h: kind === 'ig-post' ? 0.48 : (kind === 'poster' ? 0.46 : 0.4),
+      rotation: 0, radius: 14, shadow: 75, opacity: 100,
+      borderWidth: kind === 'poster' ? 0 : 1, borderColor: 'rgba(255,255,255,0.2)',
+      fit: 'cover', locked: false,
+    };
+  }
   if (kind === 'badge') {
     return {
       id, type: 'badge', text: 'CASE STUDY', font: 'mono', fontSize: 18, fontWeight: 700,
