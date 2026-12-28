@@ -1,63 +1,181 @@
-// Magnetic center/edge/margin snap calculator for Free Collage Board & page overlays
+// Magnetic edge, center, margin & equal-spacing snap calculator across all cards & elements
 const SNAP_THRESHOLD = 0.014;
 
-export function computeSnap(candidateX, candidateY, elW, elH, otherElements, activeId) {
+export function computeSnap(candidateX, candidateY, elW, elH, otherTargets, activeId, opts = {}) {
+  if (opts.bypass) {
+    return { x: candidateX, y: candidateY, guides: null };
+  }
+  const threshold = opts.threshold || SNAP_THRESHOLD;
   const halfW = elW / 2;
   const halfH = elH / 2;
+  const others = (otherTargets || []).filter((o) => o && o.id !== activeId);
 
-  const targetXs = [0.05, 0.5, 0.95];
-  const targetYs = [0.05, 0.5, 0.95];
+  const xTargets = [
+    { pos: 0.05, from: 0, to: 1, isMargin: true, isCenter: false },
+    { pos: 0.5, from: 0, to: 1, isMargin: false, isCenter: true },
+    { pos: 0.95, from: 0, to: 1, isMargin: true, isCenter: false },
+  ];
+  const yTargets = [
+    { pos: 0.05, from: 0, to: 1, isMargin: true, isCenter: false },
+    { pos: 0.5, from: 0, to: 1, isMargin: false, isCenter: true },
+    { pos: 0.95, from: 0, to: 1, isMargin: true, isCenter: false },
+  ];
 
-  (otherElements || []).forEach((other) => {
-    if (other.id === activeId) return;
-    const ow = (other.w || 0.28) / 2;
-    const oh = (other.h || 0.12) / 2;
-    targetXs.push(other.x - ow, other.x, other.x + ow);
-    targetYs.push(other.y - oh, other.y, other.y + oh);
+  others.forEach((other) => {
+    const ow = (other.w ?? 0.28) / 2;
+    const oh = (other.h ?? 0.12) / 2;
+    const ox = other.x ?? 0.5;
+    const oy = other.y ?? 0.5;
+    const minY = oy - oh;
+    const maxY = oy + oh;
+    const minX = ox - ow;
+    const maxX = ox + ow;
+    xTargets.push(
+      { pos: minX, from: minY, to: maxY, isCenter: false, edge: 'L', targetId: other.id },
+      { pos: ox, from: minY, to: maxY, isCenter: false, edge: 'C', targetId: other.id },
+      { pos: maxX, from: minY, to: maxY, isCenter: false, edge: 'R', targetId: other.id },
+    );
+    yTargets.push(
+      { pos: minY, from: minX, to: maxX, isCenter: false, edge: 'T', targetId: other.id },
+      { pos: oy, from: minX, to: maxX, isCenter: false, edge: 'M', targetId: other.id },
+      { pos: maxY, from: minX, to: maxX, isCenter: false, edge: 'B', targetId: other.id },
+    );
   });
 
+  // Candidate edges/centers relative to candidate center
   const candXs = [
-    { offset: 0, val: candidateX },
-    { offset: halfW, val: candidateX - halfW },
-    { offset: -halfW, val: candidateX + halfW },
+    { offset: 0, val: candidateX, kind: 'C' },
+    { offset: halfW, val: candidateX - halfW, kind: 'L' },
+    { offset: -halfW, val: candidateX + halfW, kind: 'R' },
   ];
   const candYs = [
-    { offset: 0, val: candidateY },
-    { offset: halfH, val: candidateY - halfH },
-    { offset: -halfH, val: candidateY + halfH },
+    { offset: 0, val: candidateY, kind: 'M' },
+    { offset: halfH, val: candidateY - halfH, kind: 'T' },
+    { offset: -halfH, val: candidateY + halfH, kind: 'B' },
   ];
 
   let bestX = null;
-  let bestDx = SNAP_THRESHOLD;
+  let bestDx = threshold;
   for (const c of candXs) {
-    for (const t of targetXs) {
-      const diff = Math.abs(c.val - t);
+    for (const t of xTargets) {
+      const diff = Math.abs(c.val - t.pos);
       if (diff < bestDx) {
         bestDx = diff;
-        bestX = { snapped: t + c.offset, guide: t };
+        bestX = { snapped: t.pos + c.offset, target: t, candKind: c.kind };
       }
     }
   }
 
   let bestY = null;
-  let bestDy = SNAP_THRESHOLD;
+  let bestDy = threshold;
   for (const c of candYs) {
-    for (const t of targetYs) {
-      const diff = Math.abs(c.val - t);
+    for (const t of yTargets) {
+      const diff = Math.abs(c.val - t.pos);
       if (diff < bestDy) {
         bestDy = diff;
-        bestY = { snapped: t + c.offset, guide: t };
+        bestY = { snapped: t.pos + c.offset, target: t, candKind: c.kind };
       }
     }
   }
 
+  const finalX = bestX ? bestX.snapped : candidateX;
+  const finalY = bestY ? bestY.snapped : candidateY;
+  const cLeft = finalX - halfW;
+  const cRight = finalX + halfW;
+  const cTop = finalY - halfH;
+  const cBot = finalY + halfH;
+
+  const xGuides = [];
+  const yGuides = [];
+  const gaps = [];
+
+  if (bestX) {
+    const t = bestX.target;
+    const isCanvasLine = Boolean(t.isCenter || t.isMargin);
+    xGuides.push({
+      pos: t.pos,
+      from: isCanvasLine ? 0 : Math.max(0, Math.min(t.from, cTop) - 0.02),
+      to: isCanvasLine ? 1 : Math.min(1, Math.max(t.to, cBot) + 0.02),
+      isCanvasLine,
+      isCenter: Boolean(t.isCenter),
+      label: t.isCenter ? 'C' : '',
+    });
+  }
+  if (bestY) {
+    const t = bestY.target;
+    const isCanvasLine = Boolean(t.isCenter || t.isMargin);
+    yGuides.push({
+      pos: t.pos,
+      from: isCanvasLine ? 0 : Math.max(0, Math.min(t.from, cLeft) - 0.02),
+      to: isCanvasLine ? 1 : Math.min(1, Math.max(t.to, cRight) + 0.02),
+      isCanvasLine,
+      isCenter: Boolean(t.isCenter),
+      label: t.isCenter ? 'C' : '',
+    });
+  }
+
+  // Equal horizontal gap detection between two neighbors overlapping vertically
+  const hNeighbors = others.filter((o) => {
+    const oh = (o.h ?? 0.12) / 2;
+    const oTop = (o.y ?? 0.5) - oh;
+    const oBot = (o.y ?? 0.5) + oh;
+    return Math.min(cBot, oBot) - Math.max(cTop, oTop) > -0.02;
+  }).sort((a, b) => (a.x ?? 0.5) - (b.x ?? 0.5));
+
+  const leftOf = hNeighbors.filter((o) => (o.x ?? 0.5) + (o.w ?? 0.28) / 2 < cLeft + 0.01);
+  const rightOf = hNeighbors.filter((o) => (o.x ?? 0.5) - (o.w ?? 0.28) / 2 > cRight - 0.01);
+  let snappedGapX = finalX;
+  if (leftOf.length && rightOf.length) {
+    const L = leftOf[leftOf.length - 1];
+    const R = rightOf[0];
+    const lRight = (L.x ?? 0.5) + (L.w ?? 0.28) / 2;
+    const rLeft = (R.x ?? 0.5) - (R.w ?? 0.28) / 2;
+    const idealCenter = (lRight + rLeft) / 2;
+    const gap = idealCenter - halfW - lRight;
+    if (gap > 0.008 && Math.abs(finalX - idealCenter) < threshold) {
+      snappedGapX = idealCenter;
+      gaps.push(
+        { axis: 'x', x1: lRight, x2: idealCenter - halfW, pos: finalY },
+        { axis: 'x', x1: idealCenter + halfW, x2: rLeft, pos: finalY },
+      );
+    }
+  }
+
+  // Equal vertical gap detection between two neighbors overlapping horizontally
+  const vNeighbors = others.filter((o) => {
+    const ow = (o.w ?? 0.28) / 2;
+    const oLeft = (o.x ?? 0.5) - ow;
+    const oRight = (o.x ?? 0.5) + ow;
+    return Math.min(cRight, oRight) - Math.max(cLeft, oLeft) > -0.02;
+  }).sort((a, b) => (a.y ?? 0.5) - (b.y ?? 0.5));
+
+  const above = vNeighbors.filter((o) => (o.y ?? 0.5) + (o.h ?? 0.12) / 2 < cTop + 0.01);
+  const below = vNeighbors.filter((o) => (o.y ?? 0.5) - (o.h ?? 0.12) / 2 > cBot - 0.01);
+  let snappedGapY = finalY;
+  if (above.length && below.length) {
+    const A = above[above.length - 1];
+    const B = below[0];
+    const aBot = (A.y ?? 0.5) + (A.h ?? 0.12) / 2;
+    const bTop = (B.y ?? 0.5) - (B.h ?? 0.12) / 2;
+    const idealCenterY = (aBot + bTop) / 2;
+    const gap = idealCenterY - halfH - aBot;
+    if (gap > 0.008 && Math.abs(finalY - idealCenterY) < threshold) {
+      snappedGapY = idealCenterY;
+      gaps.push(
+        { axis: 'y', y1: aBot, y2: idealCenterY - halfH, pos: snappedGapX },
+        { axis: 'y', y1: idealCenterY + halfH, y2: bTop, pos: snappedGapX },
+      );
+    }
+  }
+
+  const outX = snappedGapX;
+  const outY = snappedGapY;
+  const hasGuides = xGuides.length > 0 || yGuides.length > 0 || gaps.length > 0;
+
   return {
-    x: bestX ? bestX.snapped : candidateX,
-    y: bestY ? bestY.snapped : candidateY,
-    guides: {
-      x: bestX ? [bestX.guide] : [],
-      y: bestY ? [bestY.guide] : [],
-    },
+    x: outX,
+    y: outY,
+    guides: hasGuides ? { x: xGuides, y: yGuides, gaps } : null,
   };
 }
 

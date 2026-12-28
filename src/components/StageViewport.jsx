@@ -200,6 +200,10 @@ const PageCard = React.memo(function PageCard({
                   origY: ovHit.element.y ?? 0.5,
                   origW: ovHit.element.w ?? 0.2,
                   origH: ovHit.element.h ?? 0.1,
+                  snapTargets: [
+                    ...(page.overlays || []).filter((o) => o.id !== ovHit.element.id),
+                    ...Renderer.getSlotBoxesNorm(canvas),
+                  ],
                   moved: false,
                 };
                 canvas.setPointerCapture(e.pointerId);
@@ -217,6 +221,27 @@ const PageCard = React.memo(function PageCard({
               if (hit) {
                 const isCardDraggable = tpl.isMulti || page.templateId === 'ig-carousel';
                 const cs = page.slotStyle?.[hit.slotId] || {};
+                const slotBoxes = Renderer.getSlotBoxesNorm(canvas);
+                let origBox = slotBoxes.find((b) => b.slotId === hit.slotId) || { x: 0.5, y: 0.5, w: 0.3, h: 0.3 };
+                let snapTargets;
+                if (isCardDraggable) {
+                  snapTargets = [
+                    ...(page.overlays || []),
+                    ...slotBoxes.filter((b) => b.slotId !== hit.slotId),
+                  ];
+                } else {
+                  if (slotBoxes.length) {
+                    let minX = Infinity; let maxX = -Infinity; let minY = Infinity; let maxY = -Infinity;
+                    slotBoxes.forEach((b) => {
+                      minX = Math.min(minX, b.x - b.w / 2);
+                      maxX = Math.max(maxX, b.x + b.w / 2);
+                      minY = Math.min(minY, b.y - b.h / 2);
+                      maxY = Math.max(maxY, b.y + b.h / 2);
+                    });
+                    origBox = { x: (minX + maxX) / 2, y: (minY + maxY) / 2, w: maxX - minX, h: maxY - minY };
+                  }
+                  snapTargets = [...(page.overlays || [])];
+                }
                 dragRef.current = {
                   kind: isCardDraggable ? 'slotCard' : 'scene',
                   slotId: hit.slotId,
@@ -224,6 +249,8 @@ const PageCard = React.memo(function PageCard({
                   startY: pos.y,
                   origX: isCardDraggable ? (cs.offsetX || 0) : (page.sceneX || 0),
                   origY: isCardDraggable ? (cs.offsetY || 0) : (page.sceneY || 0),
+                  origBox,
+                  snapTargets,
                   moved: false,
                 };
                 canvas.setPointerCapture(e.pointerId);
@@ -242,11 +269,10 @@ const PageCard = React.memo(function PageCard({
               if (Math.abs(dx) + Math.abs(dy) > 0.008) d.moved = true;
 
               if (d.kind === 'overlay') {
-                const siblings = page.overlays || [];
                 if (d.mode === 'move') {
                   const rawX = Math.max(0.03, Math.min(0.97, d.origX + dx));
                   const rawY = Math.max(0.03, Math.min(0.97, d.origY + dy));
-                  const snapped = computeSnap(rawX, rawY, d.origW, d.origH, siblings, d.id);
+                  const snapped = computeSnap(rawX, rawY, d.origW, d.origH, d.snapTargets, d.id, { bypass: e.altKey });
                   setSnapGuides(snapped.guides);
                   onUpdateOverlay(index, d.id, {
                     x: Math.max(0.03, Math.min(0.97, snapped.x)),
@@ -266,13 +292,23 @@ const PageCard = React.memo(function PageCard({
               if (!d.moved) return;
               canvas.style.cursor = 'grabbing';
               const scaleDiv = ((page.scale ?? 100) / 100) || 1;
-              let nextX = Math.max(-0.46, Math.min(0.46, d.origX + (d.kind === 'slotCard' ? dx / scaleDiv : dx)));
-              let nextY = Math.max(-0.46, Math.min(0.46, d.origY + (d.kind === 'slotCard' ? dy / scaleDiv : dy)));
-              const gx = [];
-              const gy = [];
-              if (Math.abs(nextX) < 0.015) { nextX = 0; gx.push(0.5); }
-              if (Math.abs(nextY) < 0.015) { nextY = 0; gy.push(0.5); }
-              setSnapGuides(gx.length || gy.length ? { x: gx, y: gy } : null);
+              const ob = d.origBox || { x: 0.5, y: 0.5, w: 0.3, h: 0.3 };
+              const candCenterX = ob.x + dx;
+              const candCenterY = ob.y + dy;
+              const snapped = computeSnap(
+                candCenterX,
+                candCenterY,
+                ob.w,
+                ob.h,
+                d.snapTargets,
+                d.kind === 'slotCard' ? `slot:${d.slotId}` : 'scene:base',
+                { bypass: e.altKey },
+              );
+              const sdx = snapped.x - ob.x;
+              const sdy = snapped.y - ob.y;
+              let nextX = Math.max(-0.46, Math.min(0.46, d.origX + (d.kind === 'slotCard' ? sdx / scaleDiv : sdx)));
+              let nextY = Math.max(-0.46, Math.min(0.46, d.origY + (d.kind === 'slotCard' ? sdy / scaleDiv : sdy)));
+              setSnapGuides(snapped.guides);
 
               if (d.kind === 'slotCard') {
                 onMoveSlotCard(index, d.slotId, nextX, nextY);

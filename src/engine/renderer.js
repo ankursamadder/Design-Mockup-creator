@@ -59,6 +59,56 @@ window.StageRenderer = (() => {
     return null;
   }
 
+  function getSlotBoxesNorm(canvas) {
+    if (!canvas || !canvas.width || !canvas.height) return [];
+    const hits = hitBoxesByCanvas.get(canvas) || [];
+    const bySlot = new Map();
+    const cw = canvas.width;
+    const ch = canvas.height;
+    for (let i = 0; i < hits.length; i++) {
+      const box = hits[i];
+      if (!box?.slotId || !box.matrix) continue;
+      const pts = [
+        box.matrix.transformPoint(new DOMPoint(box.x, box.y)),
+        box.matrix.transformPoint(new DOMPoint(box.x + box.w, box.y)),
+        box.matrix.transformPoint(new DOMPoint(box.x + box.w, box.y + box.h)),
+        box.matrix.transformPoint(new DOMPoint(box.x, box.y + box.h)),
+      ];
+      let minX = Infinity; let maxX = -Infinity; let minY = Infinity; let maxY = -Infinity;
+      for (const p of pts) {
+        if (p.x < minX) minX = p.x;
+        if (p.x > maxX) maxX = p.x;
+        if (p.y < minY) minY = p.y;
+        if (p.y > maxY) maxY = p.y;
+      }
+      const prev = bySlot.get(box.slotId);
+      if (prev) {
+        prev.minX = Math.min(prev.minX, minX);
+        prev.maxX = Math.max(prev.maxX, maxX);
+        prev.minY = Math.min(prev.minY, minY);
+        prev.maxY = Math.max(prev.maxY, maxY);
+      } else {
+        bySlot.set(box.slotId, { minX, maxX, minY, maxY });
+      }
+    }
+    const out = [];
+    bySlot.forEach((b, slotId) => {
+      const w = (b.maxX - b.minX) / cw;
+      const h = (b.maxY - b.minY) / ch;
+      if (w > 0.005 && h > 0.005) {
+        out.push({
+          id: `slot:${slotId}`,
+          slotId,
+          x: ((b.minX + b.maxX) / 2) / cw,
+          y: ((b.minY + b.maxY) / 2) / ch,
+          w,
+          h,
+        });
+      }
+    });
+    return out;
+  }
+
   function sampleEdgeColor(img) {
     if (!img || !img.complete || !img.naturalWidth) return '#1e1e20';
     if (edgeColorCache.has(img)) return edgeColorCache.get(img);
@@ -3425,23 +3475,113 @@ window.StageRenderer = (() => {
   function drawSnapGuides(ctx, w, h, guides) {
     if (!guides) return;
     ctx.save();
-    ctx.strokeStyle = '#ff7e4d';
-    ctx.lineWidth = 1.25;
-    ctx.setLineDash([5, 4]);
-    (guides.x || []).forEach((gx) => {
-      const px = Math.round(gx * w) + 0.5;
+
+    const drawMarker = (mx, my) => {
+      ctx.save();
+      ctx.fillStyle = '#ff6e3d';
       ctx.beginPath();
-      ctx.moveTo(px, 0);
-      ctx.lineTo(px, h);
-      ctx.stroke();
-    });
-    (guides.y || []).forEach((gy) => {
-      const py = Math.round(gy * h) + 0.5;
+      ctx.arc(mx, my, 3, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    };
+
+    // Vertical alignment guides (X positions)
+    (guides.x || []).forEach((item) => {
+      const g = typeof item === 'number' ? { pos: item, from: 0, to: 1, isCanvasLine: true } : item;
+      const px = Math.round(g.pos * w) + 0.5;
+      const y1 = Math.round((g.from ?? 0) * h);
+      const y2 = Math.round((g.to ?? 1) * h);
+      ctx.strokeStyle = g.isCanvasLine ? 'rgba(255, 110, 61, 0.82)' : '#ff5e3a';
+      ctx.lineWidth = g.isCanvasLine ? 1.25 : 1.6;
+      ctx.setLineDash(g.isCanvasLine ? [5, 4] : []);
       ctx.beginPath();
-      ctx.moveTo(0, py);
-      ctx.lineTo(w, py);
+      ctx.moveTo(px, y1);
+      ctx.lineTo(px, y2);
       ctx.stroke();
+      ctx.setLineDash([]);
+      if (!g.isCanvasLine) {
+        drawMarker(px, y1);
+        drawMarker(px, y2);
+      }
     });
+
+    // Horizontal alignment guides (Y positions)
+    (guides.y || []).forEach((item) => {
+      const g = typeof item === 'number' ? { pos: item, from: 0, to: 1, isCanvasLine: true } : item;
+      const py = Math.round(g.pos * h) + 0.5;
+      const x1 = Math.round((g.from ?? 0) * w);
+      const x2 = Math.round((g.to ?? 1) * w);
+      ctx.strokeStyle = g.isCanvasLine ? 'rgba(255, 110, 61, 0.82)' : '#ff5e3a';
+      ctx.lineWidth = g.isCanvasLine ? 1.25 : 1.6;
+      ctx.setLineDash(g.isCanvasLine ? [5, 4] : []);
+      ctx.beginPath();
+      ctx.moveTo(x1, py);
+      ctx.lineTo(x2, py);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      if (!g.isCanvasLine) {
+        drawMarker(x1, py);
+        drawMarker(x2, py);
+      }
+    });
+
+    // Equal-spacing gap indicators
+    (guides.gaps || []).forEach((gap) => {
+      ctx.strokeStyle = '#ff4d6d';
+      ctx.fillStyle = '#ff4d6d';
+      ctx.lineWidth = 1.6;
+      ctx.setLineDash([]);
+      if (gap.axis === 'x') {
+        const y = Math.round(gap.pos * h) + 0.5;
+        const x1 = Math.round(gap.x1 * w);
+        const x2 = Math.round(gap.x2 * w);
+        if (x2 - x1 < 4) return;
+        ctx.beginPath();
+        ctx.moveTo(x1, y);
+        ctx.lineTo(x2, y);
+        ctx.moveTo(x1, y - 5);
+        ctx.lineTo(x1, y + 5);
+        ctx.moveTo(x2, y - 5);
+        ctx.lineTo(x2, y + 5);
+        ctx.stroke();
+        const midX = (x1 + x2) / 2;
+        const label = `${Math.round(x2 - x1)}`;
+        if (x2 - x1 >= 26) {
+          roundedRect(ctx, midX - 13, y - 18, 26, 14, 4);
+          ctx.fill();
+          ctx.fillStyle = '#fff';
+          ctx.font = '600 9px "JetBrains Mono", monospace';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(label, midX, y - 10.5);
+        }
+      } else {
+        const x = Math.round(gap.pos * w) + 0.5;
+        const y1 = Math.round(gap.y1 * h);
+        const y2 = Math.round(gap.y2 * h);
+        if (y2 - y1 < 4) return;
+        ctx.beginPath();
+        ctx.moveTo(x, y1);
+        ctx.lineTo(x, y2);
+        ctx.moveTo(x - 5, y1);
+        ctx.lineTo(x + 5, y1);
+        ctx.moveTo(x - 5, y2);
+        ctx.lineTo(x + 5, y2);
+        ctx.stroke();
+        const midY = (y1 + y2) / 2;
+        const label = `${Math.round(y2 - y1)}`;
+        if (y2 - y1 >= 26) {
+          roundedRect(ctx, x + 7, midY - 7, 26, 14, 4);
+          ctx.fill();
+          ctx.fillStyle = '#fff';
+          ctx.font = '600 9px "JetBrains Mono", monospace';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(label, x + 20, midY + 0.5);
+        }
+      }
+    });
+
     ctx.restore();
   }
 
@@ -3600,5 +3740,5 @@ window.StageRenderer = (() => {
     }
   }
 
-  return { render, hitTestBoardElement, hitTestOverlay, hitTestSlot, sampleEdgeColor };
+  return { render, hitTestBoardElement, hitTestOverlay, hitTestSlot, getSlotBoxesNorm, sampleEdgeColor };
 })();
