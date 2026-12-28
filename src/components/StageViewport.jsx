@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Renderer, Templates } from '../engine/index.js';
 import { getRatioSpec, getSlotLabel } from '../state/studioTypes.js';
 import { getResolvedImages } from '../state/imageStore.js';
@@ -84,6 +84,7 @@ const PageCard = React.memo(function PageCard({
   onOverlayAction,
   onMoveScene,
   onMoveSlotCard,
+  getPrevPageTargets,
   registerRef,
 }) {
   const canvasRef = useRef(null);
@@ -208,7 +209,8 @@ const PageCard = React.memo(function PageCard({
                   ) * (180 / Math.PI),
                   snapTargets: [
                     ...(page.overlays || []).filter((o) => o.id !== ovHit.element.id),
-                    ...Renderer.getSlotBoxesNorm(canvas),
+                    ...Renderer.getAllSlotExactBoxesNorm(canvas),
+                    ...(getPrevPageTargets ? getPrevPageTargets(index) : []),
                   ],
                   moved: false,
                 };
@@ -227,13 +229,15 @@ const PageCard = React.memo(function PageCard({
               if (hit) {
                 const isCardDraggable = tpl.isMulti || page.templateId === 'ig-carousel';
                 const cs = page.slotStyle?.[hit.slotId] || {};
-                const slotBoxes = Renderer.getSlotBoxesNorm(canvas);
+                const slotBoxes = Renderer.getAllSlotExactBoxesNorm(canvas);
+                const prevTargets = getPrevPageTargets ? getPrevPageTargets(index) : [];
                 let origBox = slotBoxes.find((b) => b.slotId === hit.slotId) || { x: 0.5, y: 0.5, w: 0.3, h: 0.3 };
                 let snapTargets;
                 if (isCardDraggable) {
                   snapTargets = [
                     ...(page.overlays || []),
                     ...slotBoxes.filter((b) => b.slotId !== hit.slotId),
+                    ...prevTargets,
                   ];
                 } else {
                   if (slotBoxes.length) {
@@ -246,7 +250,7 @@ const PageCard = React.memo(function PageCard({
                     });
                     origBox = { x: (minX + maxX) / 2, y: (minY + maxY) / 2, w: maxX - minX, h: maxY - minY };
                   }
-                  snapTargets = [...(page.overlays || [])];
+                  snapTargets = [...(page.overlays || []), ...prevTargets];
                 }
                 dragRef.current = {
                   kind: isCardDraggable ? 'slotCard' : 'scene',
@@ -323,7 +327,9 @@ const PageCard = React.memo(function PageCard({
                       x: d.origX,
                       y: Math.min(0.96, d.origY + sz.h / 2 + 0.055),
                       text: sz.sizeBadge,
-                      color: sz.sizes.length ? '#0ea5e9' : 'rgba(18, 16, 14, 0.9)',
+                      color: sz.sizes.some((s) => s.isPrevPage)
+                        ? '#8b5cf6'
+                        : (sz.sizes.length ? '#0ea5e9' : 'rgba(18, 16, 14, 0.9)'),
                     },
                   });
                   onUpdateOverlay(index, d.id, { w: sz.w, h: sz.h });
@@ -609,7 +615,42 @@ export default function StageViewport({
 }) {
   const viewportRef = useRef(null);
   const cardRefs = useRef(new Map());
+  const pagesRef = useRef(pages);
+  pagesRef.current = pages;
   const lastSlotBoxRef = useRef(null);
+  const getPrevPageTargets = useCallback((pgIdx) => {
+    if (pgIdx <= 0) return [];
+    const prevPage = pagesRef.current?.[pgIdx - 1];
+    if (!prevPage) return [];
+    const label = `P${pgIdx}`;
+    const out = [];
+    (prevPage.overlays || []).forEach((o) => {
+      out.push({
+        id: `prev:${o.id}`,
+        x: o.x ?? 0.5,
+        y: o.y ?? 0.5,
+        w: o.w ?? 0.2,
+        h: o.h ?? 0.1,
+        isPrevPage: true,
+        pageLabel: label,
+      });
+    });
+    if (!prevPage.hideBaseScene) {
+      const prevNode = cardRefs.current.get(prevPage.id);
+      const prevCanvas = prevNode?.querySelector?.('canvas') || null;
+      if (prevCanvas) {
+        Renderer.getAllSlotExactBoxesNorm(prevCanvas).forEach((b) => {
+          out.push({
+            ...b,
+            id: `prev:${b.id}`,
+            isPrevPage: true,
+            pageLabel: label,
+          });
+        });
+      }
+    }
+    return out;
+  }, []);
   const [viewportRect, setViewportRect] = useState({ width: 760, height: 620 });
   const [hoverInfo, setHoverInfo] = useState(null);
   const [tipPos, setTipPos] = useState({ left: 0, top: 0 });
@@ -737,6 +778,7 @@ export default function StageViewport({
               onOverlayAction={onOverlayAction}
               onMoveScene={onMoveScene}
               onMoveSlotCard={onMoveSlotCard}
+              getPrevPageTargets={getPrevPageTargets}
               onBoardDragEnd={(pgIdx) => onBoardDragEnd(pgIdx)}
               registerRef={(id, el) => {
                 if (el) cardRefs.current.set(id, el);

@@ -37,12 +37,27 @@ export function computeSizeSnap(candW, candH, otherTargets, activeId, docW = 192
   const sizes = [];
   if (bestW) {
     outW = bestW.w;
-    sizes.push({ axis: 'w', target: bestW, px: Math.round(outW * docW) });
+    sizes.push({
+      axis: 'w',
+      target: bestW,
+      px: Math.round(outW * docW),
+      isPrevPage: Boolean(bestW.isPrevPage),
+      pageLabel: bestW.pageLabel || '',
+    });
   }
   if (bestH) {
     outH = bestH.h;
-    sizes.push({ axis: 'h', target: bestH, px: Math.round(outH * docH) });
+    sizes.push({
+      axis: 'h',
+      target: bestH,
+      px: Math.round(outH * docH),
+      isPrevPage: Boolean(bestH.isPrevPage),
+      pageLabel: bestH.pageLabel || '',
+    });
   }
+
+  const prevSize = sizes.find((s) => s.isPrevPage);
+  const dimText = `${Math.round(outW * docW)} × ${Math.round(outH * docH)} px`;
 
   return {
     w: outW,
@@ -50,7 +65,7 @@ export function computeSizeSnap(candW, candH, otherTargets, activeId, docW = 192
     matchedW: bestW,
     matchedH: bestH,
     sizes,
-    sizeBadge: `${Math.round(outW * docW)} × ${Math.round(outH * docH)} px`,
+    sizeBadge: prevSize ? `↑ ${prevSize.pageLabel || 'P1'} · ${dimText}` : dimText,
   };
 }
 
@@ -85,15 +100,18 @@ export function computeSnap(candidateX, candidateY, elW, elH, otherTargets, acti
     const maxY = oy + oh;
     const minX = ox - ow;
     const maxX = ox + ow;
+    const isPrevPage = Boolean(other.isPrevPage);
+    const pageLabel = other.pageLabel || '';
+    const targetBox = isPrevPage ? { id: other.id, x: ox, y: oy, w: ow * 2, h: oh * 2, pageLabel } : null;
     xTargets.push(
-      { pos: minX, from: minY, to: maxY, isCenter: false, edge: 'L', targetId: other.id },
-      { pos: ox, from: minY, to: maxY, isCenter: false, edge: 'C', targetId: other.id },
-      { pos: maxX, from: minY, to: maxY, isCenter: false, edge: 'R', targetId: other.id },
+      { pos: minX, from: minY, to: maxY, isCenter: false, edge: 'L', targetId: other.id, isPrevPage, pageLabel, targetBox },
+      { pos: ox, from: minY, to: maxY, isCenter: false, edge: 'C', targetId: other.id, isPrevPage, pageLabel, targetBox },
+      { pos: maxX, from: minY, to: maxY, isCenter: false, edge: 'R', targetId: other.id, isPrevPage, pageLabel, targetBox },
     );
     yTargets.push(
-      { pos: minY, from: minX, to: maxX, isCenter: false, edge: 'T', targetId: other.id },
-      { pos: oy, from: minX, to: maxX, isCenter: false, edge: 'M', targetId: other.id },
-      { pos: maxY, from: minX, to: maxX, isCenter: false, edge: 'B', targetId: other.id },
+      { pos: minY, from: minX, to: maxX, isCenter: false, edge: 'T', targetId: other.id, isPrevPage, pageLabel, targetBox },
+      { pos: oy, from: minX, to: maxX, isCenter: false, edge: 'M', targetId: other.id, isPrevPage, pageLabel, targetBox },
+      { pos: maxY, from: minX, to: maxX, isCenter: false, edge: 'B', targetId: other.id, isPrevPage, pageLabel, targetBox },
     );
   });
 
@@ -142,15 +160,19 @@ export function computeSnap(candidateX, candidateY, elW, elH, otherTargets, acti
   const xGuides = [];
   const yGuides = [];
   const gaps = [];
+  const ghostsMap = new Map();
 
   if (bestX) {
     const t = bestX.target;
     const isCanvasLine = Boolean(t.isCenter || t.isMargin);
+    if (t.isPrevPage && t.targetBox) ghostsMap.set(t.targetBox.id, t.targetBox);
     xGuides.push({
       pos: t.pos,
-      from: isCanvasLine ? 0 : Math.max(0, Math.min(t.from, cTop) - 0.02),
-      to: isCanvasLine ? 1 : Math.min(1, Math.max(t.to, cBot) + 0.02),
+      from: (isCanvasLine || t.isPrevPage) ? 0 : Math.max(0, Math.min(t.from, cTop) - 0.02),
+      to: (isCanvasLine || t.isPrevPage) ? 1 : Math.min(1, Math.max(t.to, cBot) + 0.02),
       isCanvasLine,
+      isPrevPage: Boolean(t.isPrevPage),
+      pageLabel: t.pageLabel || '',
       isCenter: Boolean(t.isCenter),
       label: t.isCenter ? 'C' : '',
     });
@@ -158,27 +180,33 @@ export function computeSnap(candidateX, candidateY, elW, elH, otherTargets, acti
   if (bestY) {
     const t = bestY.target;
     const isCanvasLine = Boolean(t.isCenter || t.isMargin);
+    if (t.isPrevPage && t.targetBox) ghostsMap.set(t.targetBox.id, t.targetBox);
     yGuides.push({
       pos: t.pos,
-      from: isCanvasLine ? 0 : Math.max(0, Math.min(t.from, cLeft) - 0.02),
-      to: isCanvasLine ? 1 : Math.min(1, Math.max(t.to, cRight) + 0.02),
+      from: (isCanvasLine || t.isPrevPage) ? 0 : Math.max(0, Math.min(t.from, cLeft) - 0.02),
+      to: (isCanvasLine || t.isPrevPage) ? 1 : Math.min(1, Math.max(t.to, cRight) + 0.02),
       isCanvasLine,
+      isPrevPage: Boolean(t.isPrevPage),
+      pageLabel: t.pageLabel || '',
       isCenter: Boolean(t.isCenter),
       label: t.isCenter ? 'C' : '',
     });
   }
 
+  // Only measure card-to-card spacing against siblings on the SAME page
+  const samePageOthers = others.filter((o) => !o.isPrevPage);
+
   // Gather existing pairwise horizontal & vertical gaps among sibling cards for pattern matching
   const refHGaps = [];
   const refVGaps = [];
-  for (let i = 0; i < others.length; i++) {
-    const a = others[i];
+  for (let i = 0; i < samePageOthers.length; i++) {
+    const a = samePageOthers[i];
     const ax1 = (a.x ?? 0.5) - (a.w ?? 0.28) / 2;
     const ax2 = (a.x ?? 0.5) + (a.w ?? 0.28) / 2;
     const ay1 = (a.y ?? 0.5) - (a.h ?? 0.12) / 2;
     const ay2 = (a.y ?? 0.5) + (a.h ?? 0.12) / 2;
-    for (let j = i + 1; j < others.length; j++) {
-      const b = others[j];
+    for (let j = i + 1; j < samePageOthers.length; j++) {
+      const b = samePageOthers[j];
       const bx1 = (b.x ?? 0.5) - (b.w ?? 0.28) / 2;
       const bx2 = (b.x ?? 0.5) + (b.w ?? 0.28) / 2;
       const by1 = (b.y ?? 0.5) - (b.h ?? 0.12) / 2;
@@ -203,7 +231,7 @@ export function computeSnap(candidateX, candidateY, elW, elH, otherTargets, acti
   }
 
   // Horizontal neighbor spacing (midpoint equal gap + pairwise match + live px readout)
-  const hNeighbors = others.filter((o) => {
+  const hNeighbors = samePageOthers.filter((o) => {
     const oh = (o.h ?? 0.12) / 2;
     const oTop = (o.y ?? 0.5) - oh;
     const oBot = (o.y ?? 0.5) + oh;
@@ -293,7 +321,7 @@ export function computeSnap(candidateX, candidateY, elW, elH, otherTargets, acti
   }
 
   // Vertical neighbor spacing (midpoint equal gap + pairwise match + live px readout)
-  const vNeighbors = others.filter((o) => {
+  const vNeighbors = samePageOthers.filter((o) => {
     const ow = (o.w ?? 0.28) / 2;
     const oLeft = (o.x ?? 0.5) - ow;
     const oRight = (o.x ?? 0.5) + ow;
@@ -380,11 +408,12 @@ export function computeSnap(candidateX, candidateY, elW, elH, otherTargets, acti
     }
   }
 
-  const hasGuides = xGuides.length > 0 || yGuides.length > 0 || gaps.length > 0;
+  const ghosts = Array.from(ghostsMap.values());
+  const hasGuides = xGuides.length > 0 || yGuides.length > 0 || gaps.length > 0 || ghosts.length > 0;
   return {
     x: outX,
     y: outY,
-    guides: hasGuides ? { x: xGuides, y: yGuides, gaps } : null,
+    guides: hasGuides ? { x: xGuides, y: yGuides, gaps, ghosts } : null,
   };
 }
 

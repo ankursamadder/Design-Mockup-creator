@@ -172,6 +172,36 @@ window.StageRenderer = (() => {
     return null;
   }
 
+  function getAllSlotExactBoxesNorm(canvas) {
+    if (!canvas || !canvas.width || !canvas.height) return [];
+    const cw = canvas.width;
+    const ch = canvas.height;
+    const seen = new Set();
+    const out = [];
+    const frames = slotFramesByCanvas.get(canvas) || [];
+    for (let i = frames.length - 1; i >= 0; i--) {
+      const f = frames[i];
+      if (!f?.slotId || !f.matrix || seen.has(f.slotId)) continue;
+      seen.add(f.slotId);
+      const m = f.matrix;
+      const center = m.transformPoint(new DOMPoint(f.x + f.w / 2, f.y + f.h / 2));
+      const normW = (f.w * Math.hypot(m.a, m.b)) / cw;
+      const normH = (f.h * Math.hypot(m.c, m.d)) / ch;
+      if (normW > 0.005 && normH > 0.005) {
+        out.push({
+          id: `slot:${f.slotId}`,
+          slotId: f.slotId,
+          x: center.x / cw,
+          y: center.y / ch,
+          w: normW,
+          h: normH,
+        });
+      }
+    }
+    if (!out.length) return getSlotBoxesNorm(canvas);
+    return out;
+  }
+
   function sampleEdgeColor(img) {
     if (!img || !img.complete || !img.naturalWidth) return '#1e1e20';
     if (edgeColorCache.has(img)) return edgeColorCache.get(img);
@@ -3583,14 +3613,50 @@ window.StageRenderer = (() => {
     if (!guides) return;
     ctx.save();
 
-    const drawMarker = (mx, my) => {
+    const drawMarker = (mx, my, col = '#ff6e3d') => {
       ctx.save();
-      ctx.fillStyle = '#ff6e3d';
+      ctx.fillStyle = col;
       ctx.beginPath();
       ctx.arc(mx, my, 3, 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
     };
+
+    const drawTagPill = (px, py, text, col = '#8b5cf6') => {
+      ctx.save();
+      ctx.font = '600 9.5px "JetBrains Mono", monospace';
+      const pw = Math.max(32, ctx.measureText(text).width + 10);
+      const bx = Math.max(pw / 2 + 4, Math.min(w - pw / 2 - 4, px));
+      const by = Math.max(11, Math.min(h - 11, py));
+      roundedRect(ctx, bx - pw / 2, by - 8, pw, 16, 4);
+      ctx.fillStyle = col;
+      ctx.fill();
+      ctx.fillStyle = '#fff';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(text, bx, by + 0.5);
+      ctx.restore();
+    };
+
+    // Subtle ghost footprints for matched items on the page above
+    (guides.ghosts || []).forEach((gh) => {
+      const gx = (gh.x - gh.w / 2) * w;
+      const gy = (gh.y - gh.h / 2) * h;
+      const gw = gh.w * w;
+      const ghPx = gh.h * h;
+      ctx.save();
+      ctx.strokeStyle = 'rgba(139, 92, 246, 0.42)';
+      ctx.fillStyle = 'rgba(139, 92, 246, 0.05)';
+      ctx.lineWidth = 1.25;
+      ctx.setLineDash([5, 4]);
+      ctx.fillRect(gx, gy, gw, ghPx);
+      ctx.strokeRect(gx, gy, gw, ghPx);
+      ctx.setLineDash([]);
+      if (gh.pageLabel) {
+        drawTagPill(gx + Math.min(gw / 2, 26), Math.max(12, gy - 10), `↑ ${gh.pageLabel}`, 'rgba(139, 92, 246, 0.88)');
+      }
+      ctx.restore();
+    });
 
     // Vertical alignment guides (X positions)
     (guides.x || []).forEach((item) => {
@@ -3598,17 +3664,30 @@ window.StageRenderer = (() => {
       const px = Math.round(g.pos * w) + 0.5;
       const y1 = Math.round((g.from ?? 0) * h);
       const y2 = Math.round((g.to ?? 1) * h);
-      ctx.strokeStyle = g.isCanvasLine ? 'rgba(255, 110, 61, 0.82)' : '#ff5e3a';
-      ctx.lineWidth = g.isCanvasLine ? 1.25 : 1.6;
-      ctx.setLineDash(g.isCanvasLine ? [5, 4] : []);
-      ctx.beginPath();
-      ctx.moveTo(px, y1);
-      ctx.lineTo(px, y2);
-      ctx.stroke();
-      ctx.setLineDash([]);
-      if (!g.isCanvasLine) {
-        drawMarker(px, y1);
-        drawMarker(px, y2);
+      if (g.isPrevPage) {
+        ctx.strokeStyle = 'rgba(139, 92, 246, 0.92)';
+        ctx.lineWidth = 1.6;
+        ctx.setLineDash([6, 4]);
+        ctx.beginPath();
+        ctx.moveTo(px, y1);
+        ctx.lineTo(px, y2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        drawMarker(px, 6, '#8b5cf6');
+        drawTagPill(px, 18, `↑ ${g.pageLabel || 'P1'}`, '#8b5cf6');
+      } else {
+        ctx.strokeStyle = g.isCanvasLine ? 'rgba(255, 110, 61, 0.82)' : '#ff5e3a';
+        ctx.lineWidth = g.isCanvasLine ? 1.25 : 1.6;
+        ctx.setLineDash(g.isCanvasLine ? [5, 4] : []);
+        ctx.beginPath();
+        ctx.moveTo(px, y1);
+        ctx.lineTo(px, y2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        if (!g.isCanvasLine) {
+          drawMarker(px, y1);
+          drawMarker(px, y2);
+        }
       }
     });
 
@@ -3618,17 +3697,30 @@ window.StageRenderer = (() => {
       const py = Math.round(g.pos * h) + 0.5;
       const x1 = Math.round((g.from ?? 0) * w);
       const x2 = Math.round((g.to ?? 1) * w);
-      ctx.strokeStyle = g.isCanvasLine ? 'rgba(255, 110, 61, 0.82)' : '#ff5e3a';
-      ctx.lineWidth = g.isCanvasLine ? 1.25 : 1.6;
-      ctx.setLineDash(g.isCanvasLine ? [5, 4] : []);
-      ctx.beginPath();
-      ctx.moveTo(x1, py);
-      ctx.lineTo(x2, py);
-      ctx.stroke();
-      ctx.setLineDash([]);
-      if (!g.isCanvasLine) {
-        drawMarker(x1, py);
-        drawMarker(x2, py);
+      if (g.isPrevPage) {
+        ctx.strokeStyle = 'rgba(139, 92, 246, 0.92)';
+        ctx.lineWidth = 1.6;
+        ctx.setLineDash([6, 4]);
+        ctx.beginPath();
+        ctx.moveTo(x1, py);
+        ctx.lineTo(x2, py);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        drawMarker(6, py, '#8b5cf6');
+        drawTagPill(26, py - 12, `↑ ${g.pageLabel || 'P1'}`, '#8b5cf6');
+      } else {
+        ctx.strokeStyle = g.isCanvasLine ? 'rgba(255, 110, 61, 0.82)' : '#ff5e3a';
+        ctx.lineWidth = g.isCanvasLine ? 1.25 : 1.6;
+        ctx.setLineDash(g.isCanvasLine ? [5, 4] : []);
+        ctx.beginPath();
+        ctx.moveTo(x1, py);
+        ctx.lineTo(x2, py);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        if (!g.isCanvasLine) {
+          drawMarker(x1, py);
+          drawMarker(x2, py);
+        }
       }
     });
 
@@ -3690,7 +3782,7 @@ window.StageRenderer = (() => {
 
     // Matched Size Snapping dimension bars (same W / same H in true px)
     (guides.sizes || []).forEach((sz) => {
-      const col = '#0ea5e9';
+      const col = sz.isPrevPage ? '#8b5cf6' : '#0ea5e9';
       ctx.strokeStyle = col;
       ctx.fillStyle = col;
       ctx.lineWidth = 1.8;
@@ -3741,12 +3833,13 @@ window.StageRenderer = (() => {
       };
       const t = sz.target;
       const cur = sz.current;
+      const lbl = sz.isPrevPage ? `↑ ${sz.pageLabel || 'P1'} · ${sz.px}px` : `${sz.px}px`;
       if (sz.axis === 'w' && t && cur) {
-        drawWBar(t.x * w, (t.y + t.h / 2) * h + 12, t.w * w, `${sz.px}px`);
-        drawWBar(cur.x * w, (cur.y + cur.h / 2) * h + 12, cur.w * w, `${sz.px}px`);
+        if (!sz.isPrevPage) drawWBar(t.x * w, (t.y + t.h / 2) * h + 12, t.w * w, lbl);
+        drawWBar(cur.x * w, (cur.y + cur.h / 2) * h + 12, cur.w * w, lbl);
       } else if (sz.axis === 'h' && t && cur) {
-        drawHBar((t.x + t.w / 2) * w + 12, t.y * h, t.h * h, `${sz.px}px`);
-        drawHBar((cur.x + cur.w / 2) * w + 12, cur.y * h, cur.h * h, `${sz.px}px`);
+        if (!sz.isPrevPage) drawHBar((t.x + t.w / 2) * w + 12, t.y * h, t.h * h, lbl);
+        drawHBar((cur.x + cur.w / 2) * w + 12, cur.y * h, cur.h * h, lbl);
       }
     });
 
@@ -3932,5 +4025,5 @@ window.StageRenderer = (() => {
     }
   }
 
-  return { render, hitTestBoardElement, hitTestOverlay, hitTestSlot, getSlotBoxesNorm, getSlotExactBoxNorm, sampleEdgeColor };
+  return { render, hitTestBoardElement, hitTestOverlay, hitTestSlot, getSlotBoxesNorm, getSlotExactBoxNorm, getAllSlotExactBoxesNorm, sampleEdgeColor };
 })();
