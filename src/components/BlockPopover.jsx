@@ -26,25 +26,55 @@ export default function BlockPopover({
   onFlipV,
   onFrameChange,
   onIGMetaChange,
+  onStoryPropsChange,
   onSlotStyleChange,
   onResetSlotStyle,
-  onBoardAction,
   onDuplicateSlot,
+  onDuplicateOverlay,
 }) {
   if (!open) return null;
 
   const tpl = Templates.getById(activePage.templateId);
-  const activeAssetId = activePage.slots[activePage.activeSlot];
-  const media = { ...DEFAULT_SLOT_MEDIA(), ...(activePage.slotMedia[activePage.activeSlot] || {}) };
+  const selOv = activePage.selectedOverlayId
+    ? (activePage.overlays || []).find((o) => o.id === activePage.selectedOverlayId) || null
+    : null;
+  const isOvTarget = Boolean(selOv && (selOv.type === 'image' || selOv.type === 'watermark'));
 
-  const title = `${getSlotLabel(activePage, activePage.activeSlot)} · Page ${activePageIndex + 1}`;
-  const showFrame = Boolean(tpl.isMulti);
-  const curFrame = activePage.slotFrames?.[activePage.activeSlot] || activePage.gridFrame || 'card';
-  const showIG = isIGSceneOrCell(activePage, activePage.activeSlot);
-  const showCardStyle = Boolean(tpl.isMulti || activePage.templateId === 'ig-carousel' || activePage.templateId === 'ig-post');
+  const activeAssetId = isOvTarget ? selOv.assetId : activePage.slots[activePage.activeSlot];
+  const rawMedia = isOvTarget ? (selOv.media || { fit: selOv.fit || 'cover' }) : (activePage.slotMedia[activePage.activeSlot] || {});
+  const media = { ...DEFAULT_SLOT_MEDIA(), ...rawMedia };
+
+  const title = isOvTarget
+    ? `${selOv.frame ? selOv.frame.toUpperCase() : 'Card'} Copy · Page ${activePageIndex + 1}`
+    : `${getSlotLabel(activePage, activePage.activeSlot)} · Page ${activePageIndex + 1}`;
+
+  const showFrame = isOvTarget ? selOv.type === 'image' : Boolean(tpl.isMulti);
+  const curFrame = isOvTarget
+    ? (selOv.frame || 'card')
+    : (activePage.slotFrames?.[activePage.activeSlot] || activePage.gridFrame || 'card');
+
+  const isStoryTarget = isOvTarget
+    ? (selOv.frame === 'phone' && Boolean(selOv.storyChrome))
+    : (activePage.templateId === 'ig-story');
+  const curStoryChrome = isOvTarget ? (selOv.storyChrome || 'full') : (activePage.storyChrome || 'full');
+  const curStorySafe = isOvTarget
+    ? (Boolean(selOv.storySafeFit) || media.fit === 'safe')
+    : (Boolean(activePage.storySafeFit) || media.fit === 'safe');
+
+  const showIG = isOvTarget
+    ? (selOv.frame === 'ig-post' || (selOv.frame === 'phone' && Boolean(selOv.storyChrome)))
+    : isIGSceneOrCell(activePage, activePage.activeSlot);
+
+  const showCardStyle = !isOvTarget && Boolean(tpl.isMulti || activePage.templateId === 'ig-carousel' || activePage.templateId === 'ig-post');
   const cardStyle = activePage.slotStyle?.[activePage.activeSlot] || {};
-  const igMeta = activePage.slotMeta?.[activePage.activeSlot] || {};
-  const defaultLiked = activePage.templateId === 'ig-carousel' && activePage.activeSlot === 'secondary';
+  const igMeta = isOvTarget ? (selOv.meta || {}) : (activePage.slotMeta?.[activePage.activeSlot] || {});
+  const defaultLiked = !isOvTarget && activePage.templateId === 'ig-carousel' && activePage.activeSlot === 'secondary';
+
+  const handleDup = () => {
+    if (isOvTarget && onDuplicateOverlay) onDuplicateOverlay();
+    else if (onDuplicateSlot) onDuplicateSlot(activePage.activeSlot);
+    onClose();
+  };
 
   return (
     <div
@@ -61,17 +91,14 @@ export default function BlockPopover({
           <strong id="popover-slot-title">{title}</strong>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-          {onDuplicateSlot && (
+          {(onDuplicateSlot || onDuplicateOverlay) && (
             <button
               type="button"
               id="popover-dup-slot-btn"
               className="text-btn subtle-btn"
               style={{ fontSize: 10.5, padding: '2px 6px' }}
-              title="Duplicate this card as a free movable card on the page"
-              onClick={() => {
-                onDuplicateSlot(activePage.activeSlot);
-                onClose();
-              }}
+              title="Duplicate this card with exact size and settings"
+              onClick={handleDup}
             >
               Duplicate
             </button>
@@ -105,14 +132,20 @@ export default function BlockPopover({
       <div className="popover-section">
         <div className="popover-row" style={{ marginBottom: 6 }}>
           <div className="segmented" id="popover-fit-switcher">
-            {['cover', 'contain', 'smart'].map((fit) => (
+            {(isStoryTarget ? ['cover', 'contain', 'smart', 'safe'] : ['cover', 'contain', 'smart']).map((fit) => (
               <button
                 key={fit}
                 type="button"
-                className={`seg-btn${media.fit === fit ? ' active' : ''}`}
-                onClick={() => onMediaChange({ fit })}
+                className={`seg-btn${(isStoryTarget && fit === 'safe' ? curStorySafe : (!isStoryTarget || !curStorySafe) && media.fit === fit) ? ' active' : ''}`}
+                onClick={() => {
+                  if (fit === 'safe') onStoryPropsChange?.({ storySafeFit: true });
+                  else {
+                    if (isStoryTarget && curStorySafe) onStoryPropsChange?.({ storySafeFit: false });
+                    onMediaChange({ fit });
+                  }
+                }}
               >
-                {fit === 'cover' ? 'Fill' : fit === 'contain' ? 'Fit' : 'Smart'}
+                {fit === 'cover' ? 'Fill' : fit === 'contain' ? 'Fit' : fit === 'smart' ? 'Smart' : 'Safe'}
               </button>
             ))}
           </div>
@@ -141,6 +174,24 @@ export default function BlockPopover({
         />
       </div>
 
+      {isStoryTarget && onStoryPropsChange && (
+        <div className="popover-section" id="popover-story-section">
+          <span className="popover-label" style={{ display: 'block', marginBottom: 5 }}>Story Overlay</span>
+          <div className="segmented">
+            {[['full', 'Full UI'], ['minimal', 'Bars'], ['off', 'Off']].map(([id, label]) => (
+              <button
+                key={id}
+                type="button"
+                className={`seg-btn${curStoryChrome === id ? ' active' : ''}`}
+                onClick={() => onStoryPropsChange({ storyChrome: id })}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
       {showFrame && (
         <div className="popover-section" id="popover-frame-section">
           <span className="popover-label" style={{ display: 'block', marginBottom: 5 }}>Block Frame</span>
@@ -163,10 +214,9 @@ export default function BlockPopover({
       {showIG && (
         <div className="popover-section" id="popover-ig-section">
           <span className="popover-label" style={{ display: 'block', marginBottom: 5 }}>Instagram Card</span>
-          <div className="control-grid-2" style={{ marginBottom: 5 }}>
+          <div className="popover-ig-grid">
             <input
               type="text"
-              id="popover-ig-handle"
               className="studio-input mini-inp"
               placeholder="@handle"
               value={igMeta.handle || ''}
@@ -174,7 +224,6 @@ export default function BlockPopover({
             />
             <input
               type="text"
-              id="popover-ig-likes"
               className="studio-input mini-inp"
               placeholder="1,284 likes"
               value={igMeta.likes || ''}
@@ -204,7 +253,7 @@ export default function BlockPopover({
 
       {showCardStyle && onSlotStyleChange && (
         <div className="popover-section" id="popover-card-style-section">
-          <div className="control-row" style={{ marginBottom: 4 }}>
+          <div className="control-row" style={{ marginBottom: 5 }}>
             <span className="popover-label">Card Style</span>
             <button type="button" className="text-btn subtle-btn" style={{ padding: 0, fontSize: 10 }} onClick={onResetSlotStyle}>Reset</button>
           </div>

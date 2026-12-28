@@ -340,6 +340,7 @@ export default function RightInspector({
   onFlipH,
   onFlipV,
   onIGMetaChange,
+  onStoryPropsChange,
   onSlotStyleChange,
   onResetSlotStyle,
   onElementChange,
@@ -386,20 +387,28 @@ export default function RightInspector({
   );
 
   const tpl = Templates.getById(activePage.templateId);
-  const isStory = activePage.templateId === 'ig-story';
   const overlays = activePage.overlays || [];
   const selOv = activePage.selectedOverlayId ? overlays.find((o) => o.id === activePage.selectedOverlayId) : null;
-  const media = { ...DEFAULT_SLOT_MEDIA(), ...(activePage.slotMedia[activePage.activeSlot] || {}) };
+  const isOvTarget = Boolean(selOv && (selOv.type === 'image' || selOv.type === 'watermark'));
+  const isStory = isOvTarget ? (selOv.frame === 'phone' && Boolean(selOv.storyChrome)) : (activePage.templateId === 'ig-story');
+  const media = {
+    ...DEFAULT_SLOT_MEDIA(),
+    ...(isOvTarget ? (selOv.media || { fit: selOv.fit || 'cover' }) : (activePage.slotMedia[activePage.activeSlot] || {})),
+  };
   const showDevice = supportsDeviceStyle(activePage);
-  const showIG = isIGSceneOrCell(activePage, activePage.activeSlot);
-  const showCardStyle = Boolean(tpl.isMulti || activePage.templateId === 'ig-carousel' || activePage.templateId === 'ig-post');
+  const showIG = isOvTarget
+    ? (selOv.frame === 'ig-post' || (selOv.frame === 'phone' && Boolean(selOv.storyChrome)))
+    : isIGSceneOrCell(activePage, activePage.activeSlot);
+  const showCardStyle = !isOvTarget && Boolean(tpl.isMulti || activePage.templateId === 'ig-carousel' || activePage.templateId === 'ig-post');
   const cardStyle = activePage.slotStyle?.[activePage.activeSlot] || {};
-  const igMeta = activePage.slotMeta?.[activePage.activeSlot] || {};
-  const defaultLiked = activePage.templateId === 'ig-carousel' && activePage.activeSlot === 'secondary';
-  const curSlotLabel = getSlotLabel(activePage, activePage.activeSlot);
+  const igMeta = isOvTarget ? (selOv.meta || {}) : (activePage.slotMeta?.[activePage.activeSlot] || {});
+  const defaultLiked = !isOvTarget && activePage.templateId === 'ig-carousel' && activePage.activeSlot === 'secondary';
+  const curSlotLabel = isOvTarget ? `${selOv.frame || 'card'} copy` : getSlotLabel(activePage, activePage.activeSlot);
 
-  const storyChrome = activePage.storyChrome || 'full';
-  const isStorySafe = Boolean(activePage.storySafeFit) || media.fit === 'safe';
+  const storyChrome = isOvTarget ? (selOv.storyChrome || 'full') : (activePage.storyChrome || 'full');
+  const isStorySafe = isOvTarget
+    ? (Boolean(selOv.storySafeFit) || media.fit === 'safe')
+    : (Boolean(activePage.storySafeFit) || media.fit === 'safe');
   const storyCollision = analysis?.storyCollision;
   const hasStoryWarning = isStory && storyChrome !== 'off' && !isStorySafe && storyCollision && storyCollision.risk !== 'none';
 
@@ -983,7 +992,7 @@ export default function RightInspector({
                     type="button"
                     id="story-safe-fit-btn"
                     className="mini-action-btn accent-btn"
-                    onClick={() => onPatchPage({ storySafeFit: true })}
+                    onClick={() => (onStoryPropsChange || onPatchPage)({ storySafeFit: true })}
                   >
                     Fit in Safe Zone
                   </button>
@@ -991,7 +1000,7 @@ export default function RightInspector({
                     type="button"
                     id="story-hide-ui-btn"
                     className="mini-action-btn"
-                    onClick={() => onPatchPage({ storyChrome: 'off', storySafeFit: false })}
+                    onClick={() => (onStoryPropsChange || onPatchPage)({ storyChrome: 'off', storySafeFit: false })}
                   >
                     Hide Story UI
                   </button>
@@ -1013,7 +1022,7 @@ export default function RightInspector({
                         key={id}
                         type="button"
                         className={`seg-btn${storyChrome === id ? ' active' : ''}`}
-                        onClick={() => onPatchPage({ storyChrome: id })}
+                        onClick={() => (onStoryPropsChange || onPatchPage)({ storyChrome: id })}
                       >
                         {label}
                       </button>
@@ -1029,7 +1038,7 @@ export default function RightInspector({
                         id="toggle-story-safe-fit"
                         checked={isStorySafe}
                         onChange={(e) => {
-                          onPatchPage({ storySafeFit: e.target.checked });
+                          (onStoryPropsChange || onPatchPage)({ storySafeFit: e.target.checked });
                           if (!e.target.checked && media.fit === 'safe') onMediaChange({ fit: 'cover' });
                         }}
                       />
@@ -1072,9 +1081,9 @@ export default function RightInspector({
                       className={`seg-btn${(isStory && id === 'safe' ? isStorySafe : (!isStorySafe && media.fit === id)) ? ' active' : ''}`}
                       onClick={() => {
                         if (id === 'safe') {
-                          onPatchPage({ storySafeFit: true });
+                          (onStoryPropsChange || onPatchPage)({ storySafeFit: true });
                         } else {
-                          if (isStorySafe) onPatchPage({ storySafeFit: false });
+                          if (isStorySafe) (onStoryPropsChange || onPatchPage)({ storySafeFit: false });
                           onMediaChange({ fit: id });
                         }
                       }}

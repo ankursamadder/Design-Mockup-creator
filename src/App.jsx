@@ -627,18 +627,41 @@ export default function App() {
     setScrollTargetId(movedId);
   }, [pages]);
 
-  // Image, IG meta & universal card/scene move helpers
+  // Image, Story, IG meta & universal card/scene move helpers
   const handleMediaChange = useCallback((patch, draft = false) => {
     updateActivePage((p) => {
-      if (p.selectedOverlayId && patch.fit) {
+      if (p.selectedOverlayId) {
         const sel = (p.overlays || []).find((o) => o.id === p.selectedOverlayId);
-        if (sel && sel.type === 'image') {
-          return { ...p, overlays: p.overlays.map((o) => (o.id === sel.id ? { ...o, fit: patch.fit } : o)) };
+        if (sel && (sel.type === 'image' || sel.type === 'watermark')) {
+          const nextMedia = { ...DEFAULT_SLOT_MEDIA(), ...(sel.media || { fit: sel.fit || 'cover' }), ...patch };
+          return {
+            ...p,
+            overlays: p.overlays.map((o) => (
+              o.id === sel.id
+                ? { ...o, fit: nextMedia.fit, media: nextMedia }
+                : o
+            )),
+          };
         }
       }
       const cur = { ...DEFAULT_SLOT_MEDIA(), ...(p.slotMedia[p.activeSlot] || {}) };
       return { ...p, slotMedia: { ...p.slotMedia, [p.activeSlot]: { ...cur, ...patch } } };
     }, draft);
+  }, [updateActivePage]);
+
+  const handleStoryPropsChange = useCallback((patch) => {
+    updateActivePage((p) => {
+      if (p.selectedOverlayId) {
+        const sel = (p.overlays || []).find((o) => o.id === p.selectedOverlayId);
+        if (sel && sel.type === 'image' && sel.frame === 'phone') {
+          return {
+            ...p,
+            overlays: p.overlays.map((o) => (o.id === sel.id ? { ...o, ...patch } : o)),
+          };
+        }
+      }
+      return { ...p, ...patch };
+    });
   }, [updateActivePage]);
 
   const handleMoveScene = useCallback((pgIdx, sceneX, sceneY) => {
@@ -661,6 +684,17 @@ export default function App() {
 
   const handleIGMetaChange = useCallback((patch, draft = false) => {
     updateActivePage((p) => {
+      if (p.selectedOverlayId) {
+        const sel = (p.overlays || []).find((o) => o.id === p.selectedOverlayId);
+        if (sel && sel.type === 'image') {
+          return {
+            ...p,
+            overlays: p.overlays.map((o) => (
+              o.id === sel.id ? { ...o, meta: { ...(o.meta || {}), ...patch } } : o
+            )),
+          };
+        }
+      }
       const cur = p.slotMeta?.[p.activeSlot] || {};
       return { ...p, slotMeta: { ...(p.slotMeta || {}), [p.activeSlot]: { ...cur, ...patch } } };
     }, draft);
@@ -1459,23 +1493,46 @@ export default function App() {
           onSelectOverlay={handleSelectOverlay}
           onUpdateOverlay={handleUpdateOverlay}
           onOverlayAction={handleOverlayAction}
-          onDuplicateSlot={(slotId) => {
+          onDuplicateSlot={(slotId, slotBox) => {
             updateActivePage((p) => {
               const assetId = p.slots?.[slotId] || p.slots?.main || 'sample-web';
-              const frame = p.slotFrames?.[slotId] || (p.templateId === 'ig-carousel' || p.templateId === 'ig-post' ? 'ig-post' : (p.templateId === 'iphone' || p.templateId === 'ig-story' ? 'phone' : (p.templateId === 'browser' ? 'browser' : (p.templateId === 'poster' ? 'poster' : (p.gridFrame || 'card')))));
+              const isStory = p.templateId === 'ig-story';
+              const frame = p.slotFrames?.[slotId] || (p.templateId === 'ig-carousel' || p.templateId === 'ig-post' ? 'ig-post' : (p.templateId === 'iphone' || isStory ? 'phone' : (p.templateId === 'browser' ? 'browser' : (p.templateId === 'poster' ? 'poster' : (p.gridFrame || 'card')))));
               const cs = p.slotStyle?.[slotId] || {};
+              const srcMedia = { ...DEFAULT_SLOT_MEDIA(), ...(p.slotMedia?.[slotId] || {}) };
+              const srcMeta = p.slotMeta?.[slotId] ? { ...p.slotMeta[slotId] } : null;
               const baseItem = createOverlayItem(frame, assets, p.palette, (p.overlays || []).length);
+              const w = slotBox?.w && slotBox.w > 0.04 ? slotBox.w : baseItem.w;
+              const h = slotBox?.h && slotBox.h > 0.04 ? slotBox.h : baseItem.h;
+              const placeRight = slotBox ? (slotBox.x + w + 0.05) : 0.54;
+              const nextX = slotBox
+                ? (placeRight + w / 2 <= 0.96 ? placeRight : Math.max(0.08, slotBox.x + 0.05))
+                : Math.min(0.88, (baseItem.x ?? 0.5) + 0.04);
+              const nextY = slotBox ? slotBox.y : Math.min(0.88, (baseItem.y ?? 0.5) + 0.04);
               const dupCard = {
                 ...baseItem,
                 assetId,
-                x: Math.min(0.88, (baseItem.x ?? 0.5) + 0.04),
-                y: Math.min(0.88, (baseItem.y ?? 0.5) + 0.04),
-                rotation: cs.tilt || 0,
+                w,
+                h,
+                x: nextX,
+                y: nextY,
+                fit: srcMedia.fit,
+                media: srcMedia,
+                ...(srcMeta ? { meta: srcMeta } : {}),
+                ...(isStory ? {
+                  storyChrome: p.storyChrome || 'full',
+                  storySafeFit: Boolean(p.storySafeFit),
+                  deviceStyle: p.deviceStyle || 'phone',
+                } : {}),
+                rotation: cs.tilt ?? (p.templateId === 'ig-story' || p.templateId === 'iphone' || p.templateId === 'macbook' ? (p.angle || 0) : 0),
                 radius: cs.radius ?? p.radius ?? 14,
+                shadow: cs.shadow ?? p.shadow ?? 68,
+                borderWidth: cs.borderWidth ?? p.borderWidth ?? 0,
+                ...(cs.borderColor ? { borderColor: cs.borderColor } : {}),
               };
               return { ...p, overlays: [...(p.overlays || []), dupCard], selectedOverlayId: dupCard.id };
             });
-            showToast('Duplicated card');
+            showToast('Duplicated 1:1 copy');
           }}
           onMoveScene={handleMoveScene}
           onMoveSlotCard={handleMoveSlotCard}
@@ -1497,16 +1554,48 @@ export default function App() {
           onAssignAssetToActive={handleAssignAsset}
           onMediaChange={handleMediaChange}
           onResetMedia={() => {
-            updateActivePage((p) => ({ ...p, slotMedia: { ...p.slotMedia, [p.activeSlot]: DEFAULT_SLOT_MEDIA() } }));
+            updateActivePage((p) => {
+              if (p.selectedOverlayId) {
+                const sel = (p.overlays || []).find((o) => o.id === p.selectedOverlayId);
+                if (sel && (sel.type === 'image' || sel.type === 'watermark')) {
+                  return { ...p, overlays: p.overlays.map((o) => (o.id === sel.id ? { ...o, fit: 'cover', media: DEFAULT_SLOT_MEDIA() } : o)) };
+                }
+              }
+              return { ...p, slotMedia: { ...p.slotMedia, [p.activeSlot]: DEFAULT_SLOT_MEDIA() } };
+            });
             showToast('Image adjustments reset');
           }}
-          onRotate={() => handleMediaChange({ rotate: (((activePage.slotMedia[activePage.activeSlot]?.rotate || 0) + 90) % 360) })}
-          onFlipH={() => handleMediaChange({ flipH: !activePage.slotMedia[activePage.activeSlot]?.flipH })}
-          onFlipV={() => handleMediaChange({ flipV: !activePage.slotMedia[activePage.activeSlot]?.flipV })}
+          onRotate={() => {
+            const cur = activeSelOv && (activeSelOv.type === 'image' || activeSelOv.type === 'watermark')
+              ? (activeSelOv.media || {})
+              : (activePage.slotMedia[activePage.activeSlot] || {});
+            handleMediaChange({ rotate: (((cur.rotate || 0) + 90) % 360) });
+          }}
+          onFlipH={() => {
+            const cur = activeSelOv && (activeSelOv.type === 'image' || activeSelOv.type === 'watermark')
+              ? (activeSelOv.media || {})
+              : (activePage.slotMedia[activePage.activeSlot] || {});
+            handleMediaChange({ flipH: !cur.flipH });
+          }}
+          onFlipV={() => {
+            const cur = activeSelOv && (activeSelOv.type === 'image' || activeSelOv.type === 'watermark')
+              ? (activeSelOv.media || {})
+              : (activePage.slotMedia[activePage.activeSlot] || {});
+            handleMediaChange({ flipV: !cur.flipV });
+          }}
           onFrameChange={(frame) => {
-            updateActivePage((p) => ({ ...p, slotFrames: { ...(p.slotFrames || {}), [p.activeSlot]: frame } }));
+            updateActivePage((p) => {
+              if (p.selectedOverlayId) {
+                const sel = (p.overlays || []).find((o) => o.id === p.selectedOverlayId);
+                if (sel && sel.type === 'image') {
+                  return { ...p, overlays: p.overlays.map((o) => (o.id === sel.id ? { ...o, frame } : o)) };
+                }
+              }
+              return { ...p, slotFrames: { ...(p.slotFrames || {}), [p.activeSlot]: frame } };
+            });
           }}
           onIGMetaChange={handleIGMetaChange}
+          onStoryPropsChange={handleStoryPropsChange}
           onSlotStyleChange={handleSlotStyleChange}
           onResetSlotStyle={handleResetSlotStyle}
           onBoardAction={handleBoardAction}
@@ -1542,13 +1631,37 @@ export default function App() {
           }}
           onMediaChange={handleMediaChange}
           onResetMedia={() => {
-            updateActivePage((p) => ({ ...p, slotMedia: { ...p.slotMedia, [p.activeSlot]: DEFAULT_SLOT_MEDIA() } }));
+            updateActivePage((p) => {
+              if (p.selectedOverlayId) {
+                const sel = (p.overlays || []).find((o) => o.id === p.selectedOverlayId);
+                if (sel && (sel.type === 'image' || sel.type === 'watermark')) {
+                  return { ...p, overlays: p.overlays.map((o) => (o.id === sel.id ? { ...o, fit: 'cover', media: DEFAULT_SLOT_MEDIA() } : o)) };
+                }
+              }
+              return { ...p, slotMedia: { ...p.slotMedia, [p.activeSlot]: DEFAULT_SLOT_MEDIA() } };
+            });
             showToast('Image adjustments reset');
           }}
-          onRotate={() => handleMediaChange({ rotate: (((activePage.slotMedia[activePage.activeSlot]?.rotate || 0) + 90) % 360) })}
-          onFlipH={() => handleMediaChange({ flipH: !activePage.slotMedia[activePage.activeSlot]?.flipH })}
-          onFlipV={() => handleMediaChange({ flipV: !activePage.slotMedia[activePage.activeSlot]?.flipV })}
+          onRotate={() => {
+            const cur = activeSelOv && (activeSelOv.type === 'image' || activeSelOv.type === 'watermark')
+              ? (activeSelOv.media || {})
+              : (activePage.slotMedia[activePage.activeSlot] || {});
+            handleMediaChange({ rotate: (((cur.rotate || 0) + 90) % 360) });
+          }}
+          onFlipH={() => {
+            const cur = activeSelOv && (activeSelOv.type === 'image' || activeSelOv.type === 'watermark')
+              ? (activeSelOv.media || {})
+              : (activePage.slotMedia[activePage.activeSlot] || {});
+            handleMediaChange({ flipH: !cur.flipH });
+          }}
+          onFlipV={() => {
+            const cur = activeSelOv && (activeSelOv.type === 'image' || activeSelOv.type === 'watermark')
+              ? (activeSelOv.media || {})
+              : (activePage.slotMedia[activePage.activeSlot] || {});
+            handleMediaChange({ flipV: !cur.flipV });
+          }}
           onIGMetaChange={handleIGMetaChange}
+          onStoryPropsChange={handleStoryPropsChange}
           onSlotStyleChange={handleSlotStyleChange}
           onResetSlotStyle={handleResetSlotStyle}
           onElementChange={handleElementChange}

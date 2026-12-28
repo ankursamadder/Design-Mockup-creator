@@ -407,8 +407,22 @@ const PageCard = React.memo(function PageCard({
             const pos = norm(e);
             const hit = Renderer.hitTestSlot(canvasRef.current, pos.x, pos.y);
             if (!isActive) onActivate(index);
-            if (hit) onClickSlot(index, hit.slotId, e.clientX, e.clientY);
-            else onClickSlot(index, null, 0, 0);
+            if (hit) {
+              const slotBox = Renderer.getSlotBoxesNorm(canvasRef.current).find((b) => b.slotId === hit.slotId) || null;
+              onClickSlot(index, hit.slotId, e.clientX, e.clientY, false, slotBox);
+            } else {
+              onClickSlot(index, null, 0, 0);
+            }
+          }}
+          onDoubleClick={(e) => {
+            const canvas = canvasRef.current;
+            if (!canvas) return;
+            const pos = norm(e);
+            const ovHit = Renderer.hitTestOverlay(page, pos.x, pos.y, canvas.width, canvas.height);
+            if (ovHit && (ovHit.element.type === 'image' || ovHit.element.type === 'watermark')) {
+              onSelectOverlay(index, ovHit.element.id);
+              onClickSlot(index, null, e.clientX, e.clientY, true);
+            }
           }}
         />
 
@@ -433,6 +447,31 @@ const PageCard = React.memo(function PageCard({
               onPointerDown={(e) => e.stopPropagation()}
               onClick={(e) => e.stopPropagation()}
             >
+              {(sel.type === 'image' || sel.type === 'watermark') && (
+                <>
+                  <button
+                    type="button"
+                    className="sel-act-btn"
+                    id="sel-edit-btn"
+                    title="Edit image, zoom, fit, Story UI & frame"
+                    onClick={(e) => {
+                      const frameRect = canvasRef.current?.getBoundingClientRect();
+                      const cx = frameRect ? frameRect.left + frameRect.width * (sel.x ?? 0.5) : e.clientX;
+                      const cy = frameRect ? frameRect.top + frameRect.height * (sel.y ?? 0.5) : e.clientY;
+                      onClickSlot(index, null, cx, cy, true);
+                    }}
+                  >
+                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                      <line x1="4" y1="21" x2="4" y2="14" /><line x1="4" y1="10" x2="4" y2="3" />
+                      <line x1="12" y1="21" x2="12" y2="12" /><line x1="12" y1="8" x2="12" y2="3" />
+                      <line x1="20" y1="21" x2="20" y2="16" /><line x1="20" y1="12" x2="20" y2="3" />
+                      <line x1="1" y1="14" x2="7" y2="14" /><line x1="9" y1="8" x2="15" y2="8" /><line x1="17" y1="16" x2="23" y2="16" />
+                    </svg>
+                    <span>Edit</span>
+                  </button>
+                  <span className="sel-act-sep" />
+                </>
+              )}
               <button
                 type="button"
                 className="sel-act-btn"
@@ -559,6 +598,7 @@ export default function StageViewport({
   onFlipV,
   onFrameChange,
   onIGMetaChange,
+  onStoryPropsChange,
   onSlotStyleChange,
   onResetSlotStyle,
   onBoardAction,
@@ -567,6 +607,7 @@ export default function StageViewport({
 }) {
   const viewportRef = useRef(null);
   const cardRefs = useRef(new Map());
+  const lastSlotBoxRef = useRef(null);
   const [viewportRect, setViewportRect] = useState({ width: 760, height: 620 });
   const [hoverInfo, setHoverInfo] = useState(null);
   const [tipPos, setTipPos] = useState({ left: 0, top: 0 });
@@ -628,11 +669,12 @@ export default function StageViewport({
     });
   };
 
-  const handleClickSlot = (pageIndex, slotId, clientX, clientY) => {
-    if (!slotId || !viewportRef.current) {
+  const handleClickSlot = (pageIndex, slotId, clientX, clientY, forOverlay = false, slotBox = null) => {
+    if ((!slotId && !forOverlay) || !viewportRef.current) {
       onClosePopover();
       return;
     }
+    if (!forOverlay) lastSlotBoxRef.current = slotBox;
     setHoverInfo(null);
     const vpRect = viewportRef.current.getBoundingClientRect();
     const scrollTop = viewportRef.current.scrollTop;
@@ -738,10 +780,12 @@ export default function StageViewport({
           onFlipV={onFlipV}
           onFrameChange={onFrameChange}
           onIGMetaChange={onIGMetaChange}
+          onStoryPropsChange={onStoryPropsChange}
           onSlotStyleChange={onSlotStyleChange}
           onResetSlotStyle={onResetSlotStyle}
           onBoardAction={onBoardAction}
-          onDuplicateSlot={onDuplicateSlot}
+          onDuplicateSlot={(slotId) => onDuplicateSlot?.(slotId, lastSlotBoxRef.current)}
+          onDuplicateOverlay={() => onOverlayAction?.('dup')}
         />
       </div>
 

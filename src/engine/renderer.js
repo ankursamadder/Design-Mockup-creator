@@ -2141,27 +2141,12 @@ window.StageRenderer = (() => {
     ctx.restore();
   }
 
-  function drawIGStory(ctx, w, h, state, images, finish, shadow) {
-    const dev = state.deviceStyle || 'phone';
+  function drawStoryPhone(ctx, sw, sh, state, mainImg, mainMedia, meta, finish, shadow, dev, storyChrome, useSafeFit) {
     const isFrameless = dev === 'frameless';
     const isCard = dev === 'card' || finish.id === 'none';
     const isAndroid = dev === 'android';
     const isClay = dev === 'clay';
-    const maxH = h * (isFrameless ? 0.94 : (isCard ? 0.88 : 0.86));
-    const maxW = w * (isFrameless ? 0.94 : 0.78);
-    const aspect = isAndroid ? 9 / 20 : 9 / 19.3;
-    let sh = maxH;
-    let sw = sh * aspect;
-    if (sw > maxW) {
-      sw = maxW;
-      sh = sw / aspect;
-    }
-
-    const meta = state.slotMeta?.main || {};
-    const handle = (meta.handle || toHandle(state.captionTitle)).replace(/^@/, '');
-    const storyChrome = state.storyChrome || 'full'; // 'full' | 'minimal' | 'off'
-    const mainMedia = state.slotMedia?.main || {};
-    const useSafeFit = Boolean(state.storySafeFit) || mainMedia.fit === 'safe';
+    const handle = (meta?.handle || toHandle(state.captionTitle)).replace(/^@/, '');
 
     ctx.save();
     paintPhoneHardware(ctx, sw, sh, finish, shadow, dev, (x, y, cw, ch) => {
@@ -2175,11 +2160,9 @@ window.StageRenderer = (() => {
         ? (!isFrameless && !isCard ? ch * 0.032 : 0)
         : (storyChrome === 'minimal' ? ch * 0.04 : ch * 0.155);
 
-      const mainImg = images.slots.main;
       const edgeMatte = mainImg?.complete ? sampleEdgeColor(mainImg) : '#121215';
 
       if (useSafeFit) {
-        // Fill screen background with edge-matched color so artwork sits cleanly inside the safe area
         ctx.fillStyle = edgeMatte;
         ctx.fillRect(x, y, cw, ch);
         const safePadX = cw * 0.03;
@@ -2201,7 +2184,6 @@ window.StageRenderer = (() => {
         drawImageInRect(ctx, mainImg, x, y, cw, ch, mainMedia, '#121215');
       }
 
-      // Subtle top/bottom UI readability scrims (only when chrome overlays are shown)
       if (storyChrome === 'full') {
         const topScrim = ctx.createLinearGradient(0, y, 0, y + ch * 0.19);
         topScrim.addColorStop(0, useSafeFit ? 'rgba(0,0,0,0.34)' : 'rgba(0,0,0,0.48)');
@@ -2222,7 +2204,6 @@ window.StageRenderer = (() => {
         ctx.fillRect(x, y, cw, ch * 0.11);
       }
 
-      // Progress bars
       const pPad = cw * 0.05;
       const barGap = cw * 0.015;
       const segW = (cw - pPad * 2 - barGap * 2) / 3;
@@ -2235,7 +2216,6 @@ window.StageRenderer = (() => {
         }
       }
 
-      // Story header handle + reply pill (full chrome only)
       if (storyChrome === 'full') {
         const avR = cw * 0.045;
         const avX = x + pPad + avR;
@@ -2257,7 +2237,6 @@ window.StageRenderer = (() => {
         ctx.font = `400 ${Math.round(cw * 0.032)}px "Plus Jakarta Sans", sans-serif`;
         ctx.fillText('2h', x + cw - pPad - cw * 0.06, avY);
 
-        // Reply pill
         const pillH = ch * 0.054;
         const pillY = y + ch - ch * 0.088;
         const pillW = cw - pPad * 2 - cw * 0.14;
@@ -2270,9 +2249,8 @@ window.StageRenderer = (() => {
         ctx.font = `400 ${Math.round(cw * 0.034)}px "Plus Jakarta Sans", sans-serif`;
         ctx.textAlign = 'left';
         ctx.textBaseline = 'middle';
-        ctx.fillText(meta.caption || 'Send message', x + pPad + pillH * 0.45, pillY + pillH / 2, pillW - pillH * 0.7);
+        ctx.fillText(meta?.caption || 'Send message', x + pPad + pillH * 0.45, pillY + pillH / 2, pillW - pillH * 0.7);
 
-        // Heart icon
         const rcx = x + cw - pPad - cw * 0.055;
         const rcy = pillY + pillH / 2;
         const hs = cw * 0.034;
@@ -2280,7 +2258,7 @@ window.StageRenderer = (() => {
         ctx.moveTo(rcx, rcy + hs * 0.5);
         ctx.bezierCurveTo(rcx - hs * 0.78, rcy - hs * 0.12, rcx - hs * 0.4, rcy - hs * 0.68, rcx, rcy - hs * 0.18);
         ctx.bezierCurveTo(rcx + hs * 0.4, rcy - hs * 0.68, rcx + hs * 0.78, rcy - hs * 0.12, rcx, rcy + hs * 0.5);
-        if (meta.liked) {
+        if (meta?.liked) {
           ctx.fillStyle = '#ed4956';
           ctx.fill();
         } else {
@@ -2289,7 +2267,6 @@ window.StageRenderer = (() => {
         }
       }
 
-      // Home indicator bar on phone frames
       if (!isFrameless && !isCard) {
         ctx.fillStyle = 'rgba(255,255,255,0.52)';
         const barW = cw * 0.34;
@@ -2297,7 +2274,6 @@ window.StageRenderer = (() => {
         ctx.fill();
       }
 
-      // Optional UI safe-zone guides (never rendered during export)
       if (state.showGuides) {
         const gTop = ch * 0.13 + uiTopShift;
         const gBot = ch * 0.155;
@@ -2322,6 +2298,27 @@ window.StageRenderer = (() => {
       }
     });
     ctx.restore();
+  }
+
+  function drawIGStory(ctx, w, h, state, images, finish, shadow) {
+    const dev = state.deviceStyle || 'phone';
+    const isFrameless = dev === 'frameless';
+    const isCard = dev === 'card' || finish.id === 'none';
+    const isAndroid = dev === 'android';
+    const maxH = h * (isFrameless ? 0.94 : (isCard ? 0.88 : 0.86));
+    const maxW = w * (isFrameless ? 0.94 : 0.78);
+    const aspect = isAndroid ? 9 / 20 : 9 / 19.3;
+    let sh = maxH;
+    let sw = sh * aspect;
+    if (sw > maxW) {
+      sw = maxW;
+      sh = sw / aspect;
+    }
+    const meta = state.slotMeta?.main || {};
+    const storyChrome = state.storyChrome || 'full';
+    const mainMedia = state.slotMedia?.main || {};
+    const useSafeFit = Boolean(state.storySafeFit) || mainMedia.fit === 'safe';
+    drawStoryPhone(ctx, sw, sh, state, images.slots.main, mainMedia, meta, finish, shadow, dev, storyChrome, useSafeFit);
   }
 
   function drawIGCarousel(ctx, w, h, state, images, finish, shadow) {
@@ -3404,16 +3401,34 @@ window.StageRenderer = (() => {
       });
     } else {
       const img = images.byAssetId?.[el.assetId] || images.slots.main;
-      const media = { fit: el.fit || 'cover', zoom: 100, panX: 0, panY: 0 };
+      const media = {
+        fit: el.fit || el.media?.fit || 'cover',
+        zoom: el.media?.zoom ?? 100,
+        panX: el.media?.panX ?? 0,
+        panY: el.media?.panY ?? 0,
+        rotate: el.media?.rotate ?? 0,
+        flipH: Boolean(el.media?.flipH),
+        flipV: Boolean(el.media?.flipV),
+        brightness: el.media?.brightness ?? 100,
+        contrast: el.media?.contrast ?? 100,
+        saturation: el.media?.saturation ?? 100,
+        blur: el.media?.blur ?? 0,
+      };
       if (el.frame === 'phone') {
-        drawSinglePhone(ctx, 0, 0, eh, img, media, finish, elShadow, undefined, state.deviceStyle || 'phone');
+        const dev = el.deviceStyle || state.deviceStyle || 'phone';
+        if (el.storyChrome) {
+          const useSafe = Boolean(el.storySafeFit) || media.fit === 'safe';
+          drawStoryPhone(ctx, ew, eh, state, img, media, el.meta || null, finish, elShadow, dev, el.storyChrome, useSafe);
+        } else {
+          drawSinglePhone(ctx, 0, 0, eh, img, media, finish, elShadow, undefined, dev);
+        }
       } else {
         applyShadow(ctx, elShadow, 0, eh * 0.045, eh * 0.1, 0.95);
         roundedRect(ctx, -ew / 2, -eh / 2, ew, eh, el.frame === 'poster' ? 2 : r);
         ctx.fillStyle = finish.light ? '#fff' : '#18181b';
         ctx.fill();
         clearShadow(ctx);
-        drawFramedElementContent(ctx, el.frame || 'card', -ew / 2, -eh / 2, ew, eh, img, media, finish, r, state);
+        drawFramedElementContent(ctx, el.frame || 'card', -ew / 2, -eh / 2, ew, eh, img, media, finish, r, state, el.meta?.handle, el.meta || null);
         if ((el.borderWidth || 0) > 0) {
           ctx.strokeStyle = el.borderColor || 'rgba(255,255,255,0.28)';
           ctx.lineWidth = el.borderWidth;
