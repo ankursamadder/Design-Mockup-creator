@@ -9,6 +9,7 @@ window.StageRenderer = (() => {
   const backdropCache = new Map();
   const edgeColorCache = new WeakMap();
   const hitBoxesByCanvas = new WeakMap();
+  const slotFramesByCanvas = new WeakMap();
   let activeDraft = false;
   let activeExport = false;
   let activeShadowStyle = 'ambient';
@@ -16,10 +17,20 @@ window.StageRenderer = (() => {
   let activeShadowAngle = 135;
   let recordingHits = false;
   let lastSlotHits = [];
+  let lastSlotFrames = [];
 
   function registerSlotHit(ctx, slotId, x, y, w, h) {
     if (!recordingHits || !slotId) return;
     lastSlotHits.push({
+      slotId,
+      matrix: ctx.getTransform(),
+      x, y, w, h,
+    });
+  }
+
+  function registerSlotFrame(ctx, slotId, x, y, w, h) {
+    if (!recordingHits || !slotId) return;
+    lastSlotFrames.push({
       slotId,
       matrix: ctx.getTransform(),
       x, y, w, h,
@@ -107,6 +118,58 @@ window.StageRenderer = (() => {
       }
     });
     return out;
+  }
+
+  function getSlotExactBoxNorm(canvas, slotId) {
+    if (!canvas || !canvas.width || !canvas.height || !slotId) return null;
+    const cw = canvas.width;
+    const ch = canvas.height;
+    const frames = slotFramesByCanvas.get(canvas) || [];
+    for (let i = frames.length - 1; i >= 0; i--) {
+      const f = frames[i];
+      if (f.slotId !== slotId || !f.matrix) continue;
+      const m = f.matrix;
+      const center = m.transformPoint(new DOMPoint(f.x + f.w / 2, f.y + f.h / 2));
+      const scaleX = Math.hypot(m.a, m.b);
+      const scaleY = Math.hypot(m.c, m.d);
+      const normW = (f.w * scaleX) / cw;
+      const normH = (f.h * scaleY) / ch;
+      if (normW > 0.005 && normH > 0.005) {
+        const rotation = Math.round(((Math.atan2(m.b, m.a) * 180) / Math.PI) * 10) / 10;
+        return {
+          id: `slot:${slotId}`,
+          slotId,
+          x: center.x / cw,
+          y: center.y / ch,
+          w: normW,
+          h: normH,
+          rotation,
+        };
+      }
+    }
+    // Fallback to hit box (extract unrotated size from matrix if single hit box)
+    const hits = hitBoxesByCanvas.get(canvas) || [];
+    for (let i = hits.length - 1; i >= 0; i--) {
+      const b = hits[i];
+      if (b.slotId !== slotId || !b.matrix) continue;
+      const m = b.matrix;
+      const center = m.transformPoint(new DOMPoint(b.x + b.w / 2, b.y + b.h / 2));
+      const normW = (b.w * Math.hypot(m.a, m.b)) / cw;
+      const normH = (b.h * Math.hypot(m.c, m.d)) / ch;
+      if (normW > 0.005 && normH > 0.005) {
+        const rotation = Math.round(((Math.atan2(m.b, m.a) * 180) / Math.PI) * 10) / 10;
+        return {
+          id: `slot:${slotId}`,
+          slotId,
+          x: center.x / cw,
+          y: center.y / ch,
+          w: normW,
+          h: normH,
+          rotation,
+        };
+      }
+    }
+    return null;
   }
 
   function sampleEdgeColor(img) {
@@ -945,6 +1008,7 @@ window.StageRenderer = (() => {
     const r = Math.max(6, state.radius * (cw / 900));
 
     ctx.save();
+    registerSlotFrame(ctx, currentHitSlot, x, y, cw, totalH);
     applyShadow(ctx, shadow, 0, totalH * 0.055, totalH * 0.14, 0.95);
     roundedRect(ctx, x, y, cw, totalH, r);
     ctx.fillStyle = frameless ? '#111' : finish.barBg;
@@ -1205,6 +1269,7 @@ window.StageRenderer = (() => {
     const sh = phH;
     ctx.save();
     ctx.translate(cx, cy);
+    registerSlotFrame(ctx, currentHitSlot, -sw / 2, -sh / 2, sw, sh);
     paintPhoneHardware(ctx, sw, sh, finish, shadow, deviceStyle, (x, y, w, h) => {
       drawImageInRect(ctx, img, x, y, w, h, media, '#0b0b0d');
     });
@@ -1394,6 +1459,7 @@ window.StageRenderer = (() => {
 
     const x = -outerW / 2;
     const y = -outerH / 2;
+    registerSlotFrame(ctx, currentHitSlot, x, y, outerW, outerH);
 
     if (finish.id === 'none') {
       const r = state.radius * 0.5;
@@ -1706,6 +1772,7 @@ window.StageRenderer = (() => {
       ctx.clip();
       const img = images.slots[cell.slot] || images.slots.main;
       currentHitSlot = cell.slot;
+      registerSlotFrame(ctx, cell.slot, cell.cx, cell.cy, cell.cw, cell.ch);
       drawImageInRect(ctx, img, cell.cx, cell.cy, cell.cw, cell.ch, state.slotMedia[cell.slot]);
       ctx.restore();
 
@@ -1945,6 +2012,7 @@ window.StageRenderer = (() => {
 
     ctx.save();
     if (tiltRad) ctx.rotate(tiltRad);
+    registerSlotFrame(ctx, currentHitSlot, x, y, cw, ch);
     if (isPhoneWrap) {
       const bezel = Math.max(4, cw * (dev === 'clay' ? 0.022 : 0.015));
       const rail = Math.max(2, cw * 0.01);
@@ -2149,6 +2217,7 @@ window.StageRenderer = (() => {
     const handle = (meta?.handle || toHandle(state.captionTitle)).replace(/^@/, '');
 
     ctx.save();
+    registerSlotFrame(ctx, currentHitSlot, -sw / 2, -sh / 2, sw, sh);
     paintPhoneHardware(ctx, sw, sh, finish, shadow, dev, (x, y, cw, ch) => {
       const uiTopShift = (!isFrameless && !isCard && !isClay)
         ? (isAndroid ? ch * 0.028 : ch * 0.044)
@@ -2385,6 +2454,7 @@ window.StageRenderer = (() => {
         if (cardScale !== 1) ctx.scale(cardScale, cardScale);
         ctx.translate(-(cx + cw / 2), -(cy + ch / 2));
       }
+      registerSlotFrame(ctx, slotKey, cx, cy, cw, ch);
       applyShadow(ctx, cardShadow, 0, ch * 0.045, ch * 0.1, 1);
       roundedRect(ctx, cx, cy, cw, ch, cardR);
       ctx.fillStyle = bg;
@@ -2807,6 +2877,7 @@ window.StageRenderer = (() => {
 
     // Main flyer sheet
     ctx.save();
+    registerSlotFrame(ctx, currentHitSlot, -fw / 2, -fh / 2, fw, fh);
     applyShadow(ctx, shadow, fw * 0.03, fh * 0.055, fh * 0.11, 1.1);
     ctx.fillStyle = '#faf7f1';
     ctx.fillRect(-fw / 2, -fh / 2, fw, fh);
@@ -3244,6 +3315,9 @@ window.StageRenderer = (() => {
       }
 
       currentHitSlot = slot.id;
+      if (frameStyle !== 'phone') {
+        registerSlotFrame(ctx, slot.id, cx, cy, cellW, cellH);
+      }
       drawFramedElementContent(ctx, frameStyle, cx, cy, cellW, cellH, img, media, finish, cellR, state, handleLabel, meta);
 
       // Optional per-card translucent color tint
@@ -3759,6 +3833,7 @@ window.StageRenderer = (() => {
     currentHitSlot = null;
     if (shouldRecord) {
       lastSlotHits = [];
+      lastSlotFrames = [];
     }
 
     try {
@@ -3820,6 +3895,7 @@ window.StageRenderer = (() => {
 
       if (shouldRecord) {
         hitBoxesByCanvas.set(canvas, lastSlotHits.slice());
+        slotFramesByCanvas.set(canvas, lastSlotFrames.slice());
       }
 
       // 3. Subtle Vignette & Film/Paper Grain
@@ -3856,5 +3932,5 @@ window.StageRenderer = (() => {
     }
   }
 
-  return { render, hitTestBoardElement, hitTestOverlay, hitTestSlot, getSlotBoxesNorm, sampleEdgeColor };
+  return { render, hitTestBoardElement, hitTestOverlay, hitTestSlot, getSlotBoxesNorm, getSlotExactBoxNorm, sampleEdgeColor };
 })();

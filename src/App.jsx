@@ -1502,13 +1502,19 @@ export default function App() {
               const srcMedia = { ...DEFAULT_SLOT_MEDIA(), ...(p.slotMedia?.[slotId] || {}) };
               const srcMeta = p.slotMeta?.[slotId] ? { ...p.slotMeta[slotId] } : null;
               const baseItem = createOverlayItem(frame, assets, p.palette, (p.overlays || []).length);
-              const w = slotBox?.w && slotBox.w > 0.04 ? slotBox.w : baseItem.w;
-              const h = slotBox?.h && slotBox.h > 0.04 ? slotBox.h : baseItem.h;
-              const placeRight = slotBox ? (slotBox.x + w + 0.05) : 0.54;
-              const nextX = slotBox
-                ? (placeRight + w / 2 <= 0.96 ? placeRight : Math.max(0.08, slotBox.x + 0.05))
+              const w = slotBox?.w && slotBox.w > 0.02 ? slotBox.w : baseItem.w;
+              const h = slotBox?.h && slotBox.h > 0.02 ? slotBox.h : baseItem.h;
+              const placeRight = slotBox ? (slotBox.x + w + 0.04) : 0.54;
+              const maxCenterX = Math.max(0.5, 0.98 - w / 2);
+              const minCenterX = Math.min(0.5, 0.02 + w / 2);
+              const rawX = slotBox
+                ? (placeRight <= maxCenterX ? placeRight : Math.max(minCenterX, slotBox.x + 0.04))
                 : Math.min(0.88, (baseItem.x ?? 0.5) + 0.04);
+              const nextX = Math.max(minCenterX, Math.min(maxCenterX, rawX));
               const nextY = slotBox ? slotBox.y : Math.min(0.88, (baseItem.y ?? 0.5) + 0.04);
+              const exactRot = Number.isFinite(slotBox?.rotation)
+                ? slotBox.rotation
+                : (cs.tilt ?? (p.templateId === 'ig-story' || p.templateId === 'iphone' || p.templateId === 'macbook' ? (p.angle || 0) : 0));
               const dupCard = {
                 ...baseItem,
                 assetId,
@@ -1524,7 +1530,7 @@ export default function App() {
                   storySafeFit: Boolean(p.storySafeFit),
                   deviceStyle: p.deviceStyle || 'phone',
                 } : {}),
-                rotation: cs.tilt ?? (p.templateId === 'ig-story' || p.templateId === 'iphone' || p.templateId === 'macbook' ? (p.angle || 0) : 0),
+                rotation: exactRot,
                 radius: cs.radius ?? p.radius ?? 14,
                 shadow: cs.shadow ?? p.shadow ?? 68,
                 borderWidth: cs.borderWidth ?? p.borderWidth ?? 0,

@@ -408,7 +408,9 @@ const PageCard = React.memo(function PageCard({
             const hit = Renderer.hitTestSlot(canvasRef.current, pos.x, pos.y);
             if (!isActive) onActivate(index);
             if (hit) {
-              const slotBox = Renderer.getSlotBoxesNorm(canvasRef.current).find((b) => b.slotId === hit.slotId) || null;
+              const slotBox = Renderer.getSlotExactBoxNorm(canvasRef.current, hit.slotId)
+                || Renderer.getSlotBoxesNorm(canvasRef.current).find((b) => b.slotId === hit.slotId)
+                || null;
               onClickSlot(index, hit.slotId, e.clientX, e.clientY, false, slotBox);
             } else {
               onClickSlot(index, null, 0, 0);
@@ -784,7 +786,12 @@ export default function StageViewport({
           onSlotStyleChange={onSlotStyleChange}
           onResetSlotStyle={onResetSlotStyle}
           onBoardAction={onBoardAction}
-          onDuplicateSlot={(slotId) => onDuplicateSlot?.(slotId, lastSlotBoxRef.current)}
+          onDuplicateSlot={(slotId) => {
+            const activeNode = cardRefs.current.get(activePage?.id);
+            const activeCanvas = activeNode?.querySelector?.('canvas') || null;
+            const freshBox = (activeCanvas && Renderer.getSlotExactBoxNorm(activeCanvas, slotId)) || lastSlotBoxRef.current;
+            onDuplicateSlot?.(slotId, freshBox);
+          }}
           onDuplicateOverlay={() => onOverlayAction?.('dup')}
         />
       </div>
