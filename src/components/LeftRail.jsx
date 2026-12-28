@@ -28,10 +28,21 @@ export default function LeftRail({
   onOpenQuickStart,
 }) {
   const [dragOver, setDragOver] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
 
   const media = activePage.slotMedia[activePage.activeSlot] || DEFAULT_SLOT_MEDIA();
   const crop = analysis ? Analyzer.getCropRisk(analysis, activePage.templateId, activePage.activeSlot, media.fit) : { risk: 'none' };
-  const filteredTemplates = category === 'all' ? Templates.LIST : Templates.LIST.filter((t) => t.category === category);
+  const q = searchQuery.trim().toLowerCase();
+  const filteredTemplates = Templates.LIST.filter((t) => {
+    const matchesCat = category === 'all' || t.category === category;
+    if (!matchesCat) return false;
+    if (!q) return true;
+    return (
+      t.name.toLowerCase().includes(q) ||
+      t.desc.toLowerCase().includes(q) ||
+      t.category.toLowerCase().includes(q)
+    );
+  });
 
   return (
     <aside className="rail rail-left" aria-label="Designs and Showcase Layouts">
@@ -102,15 +113,18 @@ export default function LeftRail({
         </div>
       </section>
 
-      <details className="inspector-group analyzer-section" id="analyzer-card" open>
+      <details className="inspector-group analyzer-section calm-analyzer" id="analyzer-card" open={crop.risk !== 'none'}>
         <summary className="group-summary">
           <span className="section-title">Design Check</span>
-          <span
-            className={`quality-pill ${analysis ? analysis.quality.level : 'good'}`}
-            id="analysis-quality"
-            title={analysis?.quality.detail || ''}
-          >
-            {analysis ? analysis.quality.label : '—'}
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+            {crop.risk !== 'none' && <span className="tab-warn-dot" title="Crop warning — click Smart Fit" />}
+            <span
+              className={`quality-pill ${analysis ? analysis.quality.level : 'good'}`}
+              id="analysis-quality"
+              title={analysis?.quality.detail || ''}
+            >
+              {analysis ? analysis.quality.label : '—'}
+            </span>
           </span>
         </summary>
         <div className="group-body">
@@ -165,6 +179,32 @@ export default function LeftRail({
         <div className="section-header">
           <h2 className="section-title">Layouts &amp; Scenes</h2>
           <span className="count-badge" id="template-count">{filteredTemplates.length}</span>
+        </div>
+
+        <div className="template-search-wrap">
+          <svg className="template-search-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <circle cx="11" cy="11" r="7" />
+            <line x1="16.5" y1="16.5" x2="21" y2="21" />
+          </svg>
+          <input
+            type="search"
+            id="template-search-input"
+            className="template-search-input"
+            placeholder="Find mockup… (story, billboard)"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            aria-label="Search mockup templates"
+          />
+          {searchQuery && (
+            <button
+              type="button"
+              className="template-search-clear"
+              aria-label="Clear search"
+              onClick={() => setSearchQuery('')}
+            >
+              ×
+            </button>
+          )}
         </div>
 
         <div className="filter-tabs" id="category-tabs" role="tablist" aria-label="Scene categories">

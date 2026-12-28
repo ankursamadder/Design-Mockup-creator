@@ -29,11 +29,19 @@ window.StageAnalyzer = (() => {
     'bento:quaternary': 1.2,
     'ig-post:main': 1,
     'ig-story:main': 9 / 16,
-    'ig-carousel:main': 4 / 5,
-    'ig-carousel:secondary': 4 / 5,
-    'ig-carousel:tertiary': 4 / 5,
+    'ig-carousel:main': 1,
+    'ig-carousel:secondary': 1,
+    'ig-carousel:tertiary': 1,
     'banner-linkedin:main': 4,
     'banner-social:main': 3,
+    'banner-outdoor:main': 2.5,
+    'banner-billboard:main': 2.4,
+    'banner-rollup:main': 85 / 200,
+    'banner-hanging:main': 1 / 2.2,
+    'banner-xstand:main': 3 / 7,
+    'banner-aframe:main': 2 / 3,
+    'banner-feather:main': 1 / 2.75,
+    'banner-lightbox:main': 2 / 3,
     'flyer-flatlay:main': 210 / 297,
     'flyer-stand:main': 210 / 297,
     'invite-card:main': 5 / 7,
@@ -314,16 +322,20 @@ window.StageAnalyzer = (() => {
       recommendedTemplates = ['logo-showcase', 'cards', 'brand-sheet'];
       recommendedRatio = '16:9';
       recommendedFit = 'contain';
-    } else if (ratio >= 2.45) {
+    } else if (ratio >= 2.1) {
       assetType = 'banner';
-      typeLabel = ratio >= 3.4 ? 'LinkedIn Banner' : 'Header Banner';
-      recommendedTemplates = ['banner-linkedin', 'banner-social', 'browser'];
-      recommendedRatio = ratio >= 3.4 ? 'linkedin' : 'twitter';
+      typeLabel = ratio >= 3.4 ? 'LinkedIn Banner' : (ratio >= 2.75 ? 'Header Banner' : 'Outdoor Banner');
+      recommendedTemplates = ratio >= 3.4
+        ? ['banner-linkedin', 'banner-social', 'banner-outdoor']
+        : ['banner-outdoor', 'banner-billboard', 'banner-social'];
+      recommendedRatio = ratio >= 3.4 ? 'linkedin' : (ratio >= 2.75 ? 'twitter' : '16:9');
     } else if (ratio <= 0.63) {
       assetType = 'story';
-      typeLabel = ratio <= 0.5 ? 'Mobile Screen' : 'Story / Reel';
-      recommendedTemplates = ['ig-story', 'iphone', 'dual-phone'];
-      recommendedRatio = '9:16';
+      typeLabel = ratio <= 0.5 ? 'Mobile / Roll-Up' : 'Story / Reel';
+      recommendedTemplates = ratio <= 0.46
+        ? ['banner-rollup', 'banner-hanging', 'banner-xstand']
+        : ['ig-story', 'iphone', 'banner-rollup'];
+      recommendedRatio = ratio <= 0.46 ? '4:5' : '9:16';
     } else if (ratio > 0.63 && ratio <= 0.86) {
       assetType = 'flyer';
       typeLabel = Math.abs(ratio - 0.8) < 0.04 ? 'IG Portrait' : 'Flyer / Poster';

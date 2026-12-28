@@ -1999,12 +1999,330 @@ window.StageRenderer = (() => {
       .slice(0, 18) || '@yourstudio';
   }
 
+  // Official-proportion Instagram UI icon paths (cached once for Canvas 2D)
+  let _igPaths = null;
+  function getIGPaths() {
+    if (_igPaths) return _igPaths;
+    if (typeof Path2D === 'undefined') return null;
+    _igPaths = {
+      heartOutline: new Path2D('M16.792 3.904A4.989 4.989 0 0 1 21.5 9.122c0 3.072-2.652 4.959-5.197 7.222-2.512 2.243-3.865 3.469-4.303 3.752-.477-.309-2.143-1.823-4.303-3.752C5.141 14.072 2.5 12.167 2.5 9.122a4.989 4.989 0 0 1 4.708-5.218 4.21 4.21 0 0 1 3.675 1.941c.84 1.175.98 1.763 1.12 1.763s.278-.588 1.11-1.766a4.17 4.17 0 0 1 3.679-1.938m0-2a6.04 6.04 0 0 0-4.797 2.127 6.052 6.052 0 0 0-4.787-2.127A6.985 6.985 0 0 0 .5 9.122c0 3.61 2.55 5.827 5.015 7.97.283.246.569.494.853.747l1.027.918a44.998 44.998 0 0 0 3.518 3.018 2 2 0 0 0 2.174 0 45.263 45.263 0 0 0 3.626-3.115l.922-.824c.293-.26.59-.519.885-.774 2.334-2.025 4.98-4.32 4.98-7.94a6.985 6.985 0 0 0-6.708-7.218Z'),
+      heartFilled: new Path2D('M34.6 3.1c-4.5 0-7.9 1.8-10.6 5.6-2.7-3.7-6.1-5.5-10.6-5.5C6 3.1 0 9.6 0 17.6c0 7.3 5.4 12 10.6 16.5.6.5 1.3 1.1 1.9 1.7l2.3 2c4.4 3.9 6.6 5.9 7.6 6.5.5.3 1.1.5 1.6.5s1.1-.2 1.6-.5c1-.6 2.8-2.2 7.8-6.8l2-1.8c.7-.6 1.3-1.2 2-1.7C42.7 29.6 48 25 48 17.6c0-8-6-14.5-13.4-14.5z'),
+      comment: new Path2D('M20.656 17.008a9.993 9.993 0 1 0-3.59 3.615L22 22Z'),
+      shareOuter: new Path2D('M11.698 20.334L22 3.001H2L9.218 10.084L11.698 20.334Z'),
+      shareLine: new Path2D('M22 3L9.218 10.083'),
+      bookmark: new Path2D('M20 21L12 13.44L4 21V3H20V21Z'),
+      verifiedSeal: new Path2D('M19.998 3.094 14.638 0l-2.972 5.15H5.432v6.354L0 14.64 3.094 20 0 25.359l5.432 3.137v5.905h5.975L14.638 40l5.36-3.094L25.358 40l3.232-5.6h6.162v-6.01L40 25.359 36.905 20 40 14.641l-5.248-3.03v-6.46h-6.419L25.358 0l-5.36 3.094Z'),
+      verifiedCheck: new Path2D('M27.413 14.319l2.254 2.287-11.43 11.5-6.835-6.93 2.244-2.258 4.587 4.581 9.18-9.18Z'),
+    };
+    return _igPaths;
+  }
+
+  function drawIGHeart(ctx, cx, cy, size, color, filled = false) {
+    const paths = getIGPaths();
+    ctx.save();
+    ctx.translate(cx, cy);
+    if (filled && paths) {
+      const s = size / 48;
+      ctx.scale(s, s);
+      ctx.translate(-24, -24);
+      ctx.fillStyle = '#ff3040';
+      ctx.fill(paths.heartFilled);
+    } else if (paths) {
+      const s = size / 24;
+      ctx.scale(s, s);
+      ctx.translate(-12, -12);
+      ctx.fillStyle = color;
+      ctx.fill(paths.heartOutline);
+    }
+    ctx.restore();
+  }
+
+  function drawIGComment(ctx, cx, cy, size, color, strokeW = 2) {
+    const paths = getIGPaths();
+    if (!paths) return;
+    ctx.save();
+    ctx.translate(cx, cy);
+    const s = size / 24;
+    ctx.scale(s, s);
+    ctx.translate(-12, -12);
+    ctx.strokeStyle = color;
+    ctx.lineWidth = strokeW;
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+    ctx.stroke(paths.comment);
+    ctx.restore();
+  }
+
+  function drawIGShare(ctx, cx, cy, size, color, strokeW = 2) {
+    const paths = getIGPaths();
+    if (!paths) return;
+    ctx.save();
+    ctx.translate(cx, cy);
+    const s = size / 24;
+    ctx.scale(s, s);
+    ctx.translate(-12, -11.67);
+    ctx.strokeStyle = color;
+    ctx.lineWidth = strokeW;
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+    ctx.stroke(paths.shareLine);
+    ctx.stroke(paths.shareOuter);
+    ctx.restore();
+  }
+
+  function drawIGBookmark(ctx, cx, cy, size, color, filled = false, strokeW = 2) {
+    const paths = getIGPaths();
+    if (!paths) return;
+    ctx.save();
+    ctx.translate(cx, cy);
+    const s = size / 24;
+    ctx.scale(s, s);
+    ctx.translate(-12, -12);
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+    if (filled) {
+      ctx.fillStyle = color;
+      ctx.fill(paths.bookmark);
+    } else {
+      ctx.strokeStyle = color;
+      ctx.lineWidth = strokeW;
+      ctx.stroke(paths.bookmark);
+    }
+    ctx.restore();
+  }
+
+  function drawIGVerified(ctx, cx, cy, size) {
+    const paths = getIGPaths();
+    ctx.save();
+    ctx.translate(cx, cy);
+    if (paths) {
+      const s = size / 40;
+      ctx.scale(s, s);
+      ctx.translate(-20, -20);
+      ctx.fillStyle = '#0095f6';
+      ctx.fill(paths.verifiedSeal);
+      ctx.fillStyle = '#ffffff';
+      ctx.fill(paths.verifiedCheck);
+    } else {
+      const r = size / 2;
+      ctx.fillStyle = '#0095f6';
+      ctx.beginPath();
+      ctx.arc(0, 0, r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  function drawIGMoreDots(ctx, cx, cy, size, color) {
+    ctx.save();
+    ctx.translate(cx, cy);
+    const s = size / 24;
+    ctx.scale(s, s);
+    ctx.fillStyle = color;
+    for (const dx of [-6, 0, 6]) {
+      ctx.beginPath();
+      ctx.arc(dx, 0, 1.75, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  function drawIGClose(ctx, cx, cy, size, color, strokeW = 2.2) {
+    ctx.save();
+    ctx.translate(cx, cy);
+    const s = size / 24;
+    ctx.scale(s, s);
+    ctx.strokeStyle = color;
+    ctx.lineWidth = strokeW;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(-6.5, -6.5);
+    ctx.lineTo(6.5, 6.5);
+    ctx.moveTo(6.5, -6.5);
+    ctx.lineTo(-6.5, 6.5);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawIGChevron(ctx, cx, cy, r, dir = 'right') {
+    ctx.save();
+    ctx.shadowColor = 'rgba(0,0,0,0.28)';
+    ctx.shadowBlur = Math.max(4, r * 0.6);
+    ctx.shadowOffsetY = Math.max(1, r * 0.14);
+    ctx.fillStyle = 'rgba(255,255,255,0.9)';
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    ctx.save();
+    ctx.strokeStyle = '#262626';
+    ctx.lineWidth = Math.max(1.4, r * 0.2);
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    if (dir === 'right') {
+      ctx.moveTo(cx - r * 0.16, cy - r * 0.34);
+      ctx.lineTo(cx + r * 0.24, cy);
+      ctx.lineTo(cx - r * 0.16, cy + r * 0.34);
+    } else {
+      ctx.moveTo(cx + r * 0.16, cy - r * 0.34);
+      ctx.lineTo(cx - r * 0.24, cy);
+      ctx.lineTo(cx + r * 0.16, cy + r * 0.34);
+    }
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Procedural surface grain/weave pattern cache (vinyl, fabric, cotton paper)
+  const _texCanvasCache = new Map();
+  function drawSurfaceTexture(ctx, x, y, w, h, kind = 'paper', opacity = 0.08) {
+    if (opacity <= 0) return;
+    let tc = _texCanvasCache.get(kind);
+    if (!tc) {
+      tc = document.createElement('canvas');
+      tc.width = 128;
+      tc.height = 128;
+      const tctx = tc.getContext('2d');
+      let seed = kind === 'vinyl' ? 1337 : (kind === 'fabric' ? 4242 : 7919);
+      const rand = () => {
+        seed = (seed * 1664525 + 1013904223) >>> 0;
+        return seed / 4294967296;
+      };
+      if (kind === 'fabric') {
+        for (let py = 0; py < 128; py += 2) {
+          tctx.fillStyle = py % 4 === 0 ? 'rgba(255,255,255,0.28)' : 'rgba(0,0,0,0.2)';
+          tctx.fillRect(0, py, 128, 1);
+        }
+        for (let px = 0; px < 128; px += 2) {
+          tctx.fillStyle = px % 4 === 0 ? 'rgba(0,0,0,0.18)' : 'rgba(255,255,255,0.14)';
+          tctx.fillRect(px, 0, 1, 128);
+        }
+      } else if (kind === 'vinyl') {
+        tctx.fillStyle = 'rgba(255,255,255,0.08)';
+        for (let i = -128; i < 256; i += 6) {
+          tctx.beginPath();
+          tctx.moveTo(i, 0);
+          tctx.lineTo(i + 128, 128);
+          tctx.strokeStyle = 'rgba(0,0,0,0.12)';
+          tctx.lineWidth = 0.8;
+          tctx.stroke();
+        }
+        for (let i = 0; i < 900; i++) {
+          const rx = rand() * 128;
+          const ry = rand() * 128;
+          tctx.fillStyle = rand() > 0.5 ? 'rgba(255,255,255,0.18)' : 'rgba(0,0,0,0.18)';
+          tctx.fillRect(rx, ry, 1.3, 1.3);
+        }
+      } else {
+        // Fine cotton paper grain
+        for (let i = 0; i < 1600; i++) {
+          const rx = rand() * 128;
+          const ry = rand() * 128;
+          const dark = rand() > 0.52;
+          tctx.fillStyle = dark ? 'rgba(60,48,34,0.18)' : 'rgba(255,252,245,0.22)';
+          tctx.fillRect(rx, ry, 1 + rand() * 1.4, 1);
+        }
+      }
+      _texCanvasCache.set(kind, tc);
+    }
+    const pat = ctx.createPattern(tc, 'repeat');
+    if (!pat) return;
+    ctx.save();
+    ctx.globalAlpha = opacity;
+    ctx.fillStyle = pat;
+    ctx.fillRect(x, y, w, h);
+    ctx.restore();
+  }
+
+  function resolveAvatarImage(images, meta, state) {
+    const id = meta?.avatarAssetId || state?.avatarAssetId;
+    if (!id || !images?.byAssetId) return null;
+    const img = images.byAssetId[id];
+    return img && img.complete && img.naturalWidth > 0 ? img : null;
+  }
+
+  function drawIGStoryAvatar(ctx, cx, cy, outerR, bg, accent, letter, hasRing = true, avatarImg = null) {
+    if (hasRing) {
+      const ringGrad = ctx.createLinearGradient(cx - outerR, cy + outerR, cx + outerR, cy - outerR);
+      ringGrad.addColorStop(0, '#feda75');
+      ringGrad.addColorStop(0.35, '#fa7e1e');
+      ringGrad.addColorStop(0.7, '#d62976');
+      ringGrad.addColorStop(1, '#962fbf');
+      ctx.fillStyle = ringGrad;
+      ctx.beginPath();
+      ctx.arc(cx, cy, outerR, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = bg;
+      ctx.beginPath();
+      ctx.arc(cx, cy, outerR * 0.86, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    const innerR = hasRing ? outerR * 0.76 : outerR;
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(cx, cy, innerR, 0, Math.PI * 2);
+    ctx.clip();
+    if (avatarImg && avatarImg.complete && avatarImg.naturalWidth > 0) {
+      const iw = avatarImg.naturalWidth;
+      const ih = avatarImg.naturalHeight;
+      const scale = Math.max((innerR * 2) / iw, (innerR * 2) / ih);
+      const dw = iw * scale;
+      const dh = ih * scale;
+      ctx.drawImage(avatarImg, cx - dw / 2, cy - dh / 2, dw, dh);
+    } else {
+      ctx.fillStyle = accent;
+      ctx.fillRect(cx - innerR, cy - innerR, innerR * 2, innerR * 2);
+      ctx.fillStyle = '#ffffff';
+      ctx.font = `700 ${Math.max(8, Math.round(innerR * 0.96))}px "Plus Jakarta Sans", sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText((letter || 'S').charAt(0).toUpperCase(), cx, cy + 0.5);
+    }
+    ctx.restore();
+  }
+
+  function drawIGCaptionLine(ctx, handle, rawCaption, x, y, maxW, fontSize, ink, muted) {
+    const cleanHandle = (handle || 'studio').replace(/^@/, '');
+    let body = String(rawCaption || '').trim();
+    const esc = cleanHandle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const prefixRe = new RegExp(`^@?${esc}\\s+`, 'i');
+    if (prefixRe.test(body)) {
+      body = body.replace(prefixRe, '');
+    }
+
+    ctx.save();
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'top';
+    ctx.font = `600 ${fontSize}px "Plus Jakarta Sans", sans-serif`;
+    ctx.fillStyle = ink;
+    const handleText = cleanHandle;
+    const hw = Math.min(maxW, ctx.measureText(handleText).width);
+    ctx.fillText(handleText, x, y, maxW);
+
+    const gap = Math.max(4, fontSize * 0.36);
+    const remW = maxW - hw - gap;
+    if (body && remW > 12) {
+      ctx.font = `400 ${fontSize}px "Plus Jakarta Sans", sans-serif`;
+      ctx.fillStyle = muted || ink;
+      ctx.fillText(body, x + hw + gap, y, remW);
+    }
+    ctx.restore();
+  }
+
   function drawIGPost(ctx, w, h, state, images, finish, shadow) {
     const dev = state.deviceStyle || 'card';
     const isPhoneWrap = dev === 'phone' || dev === 'android' || dev === 'clay';
-    const maxH = h * (isPhoneWrap ? 0.78 : 0.82);
+    const meta = state.slotMeta?.main || {};
+    const isPortrait45 = meta.postAspect === '4:5';
+    const headRatio = 0.125;
+    const footRatio = meta.timestamp ? 0.275 : 0.245;
+    const imgRatio = isPortrait45 ? 1.25 : 1.0;
+    const cardAspect = 1 / (headRatio + imgRatio + footRatio);
+    const maxH = h * (isPhoneWrap ? 0.8 : 0.84);
     const maxW = w * 0.68;
-    const cardAspect = 0.74;
     let cw = maxH * cardAspect;
     let ch = maxH;
     if (cw > maxW) {
@@ -2023,8 +2341,8 @@ window.StageRenderer = (() => {
     const cardBorderW = cs.borderWidth !== undefined && cs.borderWidth !== null ? cs.borderWidth : (state.borderWidth || 0);
     const cardBorderC = cs.borderColor || (dark ? 'rgba(255,255,255,0.12)' : 'rgba(0,0,0,0.08)');
     const tiltRad = ((cs.tilt || 0) * Math.PI) / 180;
-    const headH = Math.round(cw * 0.125);
-    const footH = Math.round(cw * 0.245);
+    const headH = Math.round(cw * headRatio);
+    const footH = Math.round(cw * footRatio);
     const imgH = ch - headH - footH;
     const x = -cw / 2;
     const y = -ch / 2;
@@ -2032,12 +2350,14 @@ window.StageRenderer = (() => {
     const ink = dark ? '#f3f2ee' : '#141416';
     const muted = dark ? '#8e8d88' : '#6e6d69';
     const accent = state.palette?.[0] || '#d47c54';
-    const meta = state.slotMeta?.main || {};
     const handle = (meta.handle || toHandle(state.captionTitle)).replace(/^@/, '');
     const subText = meta.subtitle ?? state.captionSubtitle ?? 'Brand Showcase';
     const likesText = meta.likes || '1,284 likes';
     const isVerified = meta.verified !== false;
     const isLiked = Boolean(meta.liked);
+    const isSaved = Boolean(meta.saved);
+    const showRing = meta.storyRing !== undefined ? Boolean(meta.storyRing) : true;
+    const avatarImg = resolveAvatarImage(images, meta, state);
     const capText = meta.caption || `${handle}  ${state.captionTitle || 'New showcase'} — ${subText}`;
 
     ctx.save();
@@ -2086,59 +2406,42 @@ window.StageRenderer = (() => {
     ctx.clip();
 
     // Header
-    const avR = headH * 0.28;
-    const avX = x + cw * 0.05 + avR;
+    const pad = cw * 0.044;
+    const avR = headH * 0.31;
+    const avX = x + pad + avR;
     const avY = y + headH / 2;
-    ctx.fillStyle = accent;
-    ctx.beginPath();
-    ctx.arc(avX, avY, avR, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = '#fff';
-    ctx.font = `700 ${Math.round(avR * 0.9)}px "Plus Jakarta Sans", sans-serif`;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText((handle || 'S').charAt(0).toUpperCase(), avX, avY + 0.5);
+    drawIGStoryAvatar(ctx, avX, avY, avR, bg, accent, (handle || 'S').charAt(0), showRing, avatarImg);
 
-    const nameSize = Math.round(headH * 0.26);
-    const nameX = avX + avR + cw * 0.03;
-    const nameY = avY - headH * 0.08;
+    const hasSub = Boolean(String(subText || '').trim());
+    const nameSize = Math.round(headH * 0.245);
+    const nameX = avX + avR + cw * 0.028;
+    const nameY = hasSub ? avY - headH * 0.1 : avY;
+    const handleMaxW = cw * (isVerified ? 0.52 : 0.58);
     ctx.fillStyle = ink;
     ctx.font = `600 ${nameSize}px "Plus Jakarta Sans", sans-serif`;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
-    ctx.fillText(handle, nameX, nameY, cw * 0.5);
+    ctx.fillText(handle, nameX, nameY, handleMaxW);
 
     if (isVerified) {
-      const hw = Math.min(cw * 0.5, ctx.measureText(handle).width);
-      const vr = Math.max(4, nameSize * 0.42);
-      const vx = nameX + hw + vr + 5;
-      ctx.fillStyle = '#0095f6';
-      ctx.beginPath();
-      ctx.arc(vx, nameY, vr, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = '#fff';
-      ctx.lineWidth = Math.max(1.1, vr * 0.26);
-      ctx.lineCap = 'round';
-      ctx.lineJoin = 'round';
-      ctx.beginPath();
-      ctx.moveTo(vx - vr * 0.42, nameY + vr * 0.02);
-      ctx.lineTo(vx - vr * 0.1, nameY + vr * 0.34);
-      ctx.lineTo(vx + vr * 0.45, nameY - vr * 0.3);
-      ctx.stroke();
+      const hw = Math.min(handleMaxW, ctx.measureText(handle).width);
+      const badgeSize = Math.max(9, nameSize * 0.88);
+      drawIGVerified(ctx, nameX + hw + badgeSize * 0.5 + Math.max(3, nameSize * 0.26), nameY, badgeSize);
     }
 
-    ctx.fillStyle = muted;
-    ctx.font = `400 ${Math.round(headH * 0.19)}px "Plus Jakarta Sans", sans-serif`;
-    ctx.fillText(subText, nameX, avY + headH * 0.17, cw * 0.56);
-
-    // Menu dots
-    const dotX = x + cw - cw * 0.06;
-    ctx.fillStyle = muted;
-    for (let i = -1; i <= 1; i++) {
-      ctx.beginPath();
-      ctx.arc(dotX + i * headH * 0.11, avY, headH * 0.032, 0, Math.PI * 2);
-      ctx.fill();
+    if (hasSub) {
+      ctx.fillStyle = muted;
+      ctx.font = `400 ${Math.round(headH * 0.185)}px "Plus Jakarta Sans", sans-serif`;
+      ctx.fillText(subText, nameX, avY + headH * 0.165, cw * 0.58);
     }
+
+    // Menu dots (•••)
+    const moreSize = Math.max(15, cw * 0.056);
+    drawIGMoreDots(ctx, x + cw - pad - moreSize * 0.35, avY, moreSize, ink);
+
+    // Header hairline
+    ctx.fillStyle = dark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.06)';
+    ctx.fillRect(x, y + headH - 1, cw, 1);
 
     // Main post image (strictly clipped to aperture so footer stays clean)
     ctx.save();
@@ -2155,65 +2458,62 @@ window.StageRenderer = (() => {
     ctx.fillStyle = dark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.06)';
     ctx.fillRect(x, fy, cw, 1);
 
-    // Footer icons & caption
-    const iconY = fy + footH * 0.24;
-    const pad = cw * 0.05;
-    const iconS = footH * 0.145;
-    ctx.lineWidth = Math.max(1.5, cw * 0.0042);
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-
-    // Heart
-    const hx = x + pad + iconS * 0.5;
-    ctx.beginPath();
-    ctx.moveTo(hx, iconY + iconS * 0.45);
-    ctx.bezierCurveTo(hx - iconS * 0.7, iconY - iconS * 0.15, hx - iconS * 0.35, iconY - iconS * 0.65, hx, iconY - iconS * 0.2);
-    ctx.bezierCurveTo(hx + iconS * 0.35, iconY - iconS * 0.65, hx + iconS * 0.7, iconY - iconS * 0.15, hx, iconY + iconS * 0.45);
-    if (isLiked) {
-      ctx.fillStyle = '#ed4956';
-      ctx.fill();
+    // Footer icons & caption (exact Instagram 24x24 proportions + optional counts)
+    const iconY = fy + footH * (meta.timestamp ? 0.21 : 0.24);
+    const iconSize = Math.max(14, cw * 0.058);
+    const countFont = Math.max(9, Math.round(iconSize * 0.56));
+    const bookmarkX = x + cw - pad - iconSize * 0.45;
+    const maxActionX = bookmarkX - iconSize * 0.95;
+    let curX = x + pad + iconSize * 0.5;
+    drawIGHeart(ctx, curX, iconY, iconSize, ink, isLiked);
+    curX += iconSize * 1.54;
+    drawIGComment(ctx, curX, iconY, iconSize, ink, 2.0);
+    if (meta.comments) {
+      ctx.save();
+      ctx.fillStyle = ink;
+      ctx.font = `600 ${countFont}px "Plus Jakarta Sans", sans-serif`;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      const cText = String(meta.comments);
+      const cMax = Math.max(14, maxActionX - (curX + iconSize * 0.62) - iconSize * 1.4);
+      ctx.fillText(cText, curX + iconSize * 0.62, iconY + 0.5, cMax);
+      curX += iconSize * 0.72 + Math.min(cMax, ctx.measureText(cText).width) + iconSize * 0.56;
+      ctx.restore();
     } else {
-      ctx.strokeStyle = ink;
-      ctx.stroke();
+      curX += iconSize * 1.54;
     }
+    if (curX < maxActionX) {
+      drawIGShare(ctx, curX, iconY, iconSize, ink, 2.0);
+      if (meta.shares) {
+        ctx.save();
+        ctx.fillStyle = ink;
+        ctx.font = `600 ${countFont}px "Plus Jakarta Sans", sans-serif`;
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        const sMax = Math.max(0, maxActionX - (curX + iconSize * 0.62));
+        if (sMax > 8) ctx.fillText(String(meta.shares), curX + iconSize * 0.62, iconY + 0.5, sMax);
+        ctx.restore();
+      }
+    }
+    drawIGBookmark(ctx, bookmarkX, iconY, iconSize, ink, isSaved, 2.0);
 
-    // Comment bubble
-    ctx.strokeStyle = ink;
-    ctx.beginPath();
-    ctx.arc(hx + iconS * 2.1, iconY - iconS * 0.02, iconS * 0.46, 0, Math.PI * 2);
-    ctx.stroke();
-
-    // Send plane
-    const sx = hx + iconS * 4.1;
-    ctx.beginPath();
-    ctx.moveTo(sx - iconS * 0.45, iconY - iconS * 0.22);
-    ctx.lineTo(sx + iconS * 0.48, iconY - iconS * 0.45);
-    ctx.lineTo(sx + iconS * 0.05, iconY + iconS * 0.45);
-    ctx.lineTo(sx - iconS * 0.08, iconY + iconS * 0.02);
-    ctx.closePath();
-    ctx.stroke();
-
-    // Bookmark right
-    const bx = x + cw - pad - iconS * 0.45;
-    ctx.beginPath();
-    ctx.moveTo(bx - iconS * 0.36, iconY - iconS * 0.46);
-    ctx.lineTo(bx + iconS * 0.36, iconY - iconS * 0.46);
-    ctx.lineTo(bx + iconS * 0.36, iconY + iconS * 0.46);
-    ctx.lineTo(bx, iconY + iconS * 0.18);
-    ctx.lineTo(bx - iconS * 0.36, iconY + iconS * 0.46);
-    ctx.closePath();
-    ctx.stroke();
-
-    // Likes & caption text
+    // Likes & caption text (bold handle + regular caption + optional timestamp)
     ctx.textAlign = 'left';
     ctx.textBaseline = 'top';
     ctx.fillStyle = ink;
-    ctx.font = `600 ${Math.round(footH * 0.115)}px "Plus Jakarta Sans", sans-serif`;
-    ctx.fillText(likesText, x + pad, fy + footH * 0.47);
+    ctx.font = `600 ${Math.round(footH * (meta.timestamp ? 0.105 : 0.118))}px "Plus Jakarta Sans", sans-serif`;
+    ctx.fillText(likesText, x + pad, fy + footH * (meta.timestamp ? 0.4 : 0.46), cw - pad * 2);
 
-    ctx.fillStyle = ink;
-    ctx.font = `400 ${Math.round(footH * 0.105)}px "Plus Jakarta Sans", sans-serif`;
-    ctx.fillText(capText, x + pad, fy + footH * 0.67, cw - pad * 2);
+    const capFontSize = Math.round(footH * (meta.timestamp ? 0.095 : 0.106));
+    drawIGCaptionLine(ctx, handle, capText, x + pad, fy + footH * (meta.timestamp ? 0.58 : 0.67), cw - pad * 2, capFontSize, ink, dark ? '#e4e4e7' : '#262626');
+
+    if (meta.timestamp) {
+      ctx.fillStyle = muted;
+      ctx.font = `500 ${Math.max(8, Math.round(footH * 0.072))}px "Plus Jakarta Sans", sans-serif`;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'top';
+      ctx.fillText(String(meta.timestamp).toUpperCase(), x + pad, fy + footH * 0.78, cw - pad * 2);
+    }
 
     if (cs.tint) {
       ctx.save();
@@ -2239,7 +2539,7 @@ window.StageRenderer = (() => {
     ctx.restore();
   }
 
-  function drawStoryPhone(ctx, sw, sh, state, mainImg, mainMedia, meta, finish, shadow, dev, storyChrome, useSafeFit) {
+  function drawStoryPhone(ctx, sw, sh, state, mainImg, mainMedia, meta, finish, shadow, dev, storyChrome, useSafeFit, avatarImg = null) {
     const isFrameless = dev === 'frameless';
     const isCard = dev === 'card' || finish.id === 'none';
     const isAndroid = dev === 'android';
@@ -2316,54 +2616,66 @@ window.StageRenderer = (() => {
       }
 
       if (storyChrome === 'full') {
-        const avR = cw * 0.045;
+        const avR = cw * 0.044;
         const avX = x + pPad + avR;
         const avY = barY + ch * 0.042;
-        ctx.fillStyle = state.palette?.[0] || '#d47c54';
-        ctx.beginPath();
-        ctx.arc(avX, avY, avR, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = '#fff';
-        ctx.font = `700 ${Math.round(avR * 0.9)}px "Plus Jakarta Sans", sans-serif`;
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText((handle || 'S').charAt(0).toUpperCase(), avX, avY + 0.5);
+        const showRing = Boolean(meta?.storyRing);
+        drawIGStoryAvatar(ctx, avX, avY, avR, 'rgba(0,0,0,0.45)', state.palette?.[0] || '#d47c54', (handle || 'S').charAt(0), showRing, avatarImg);
 
+        const nameSize = Math.round(cw * 0.036);
+        const nameX = avX + avR + cw * 0.026;
+        const isStoryVerified = meta?.verified !== undefined ? Boolean(meta.verified) : false;
+        const timeStr = String(meta?.timestamp || '2h');
+        const ctrlSize = Math.max(12, cw * 0.062);
+        const closeX = x + cw - pPad - ctrlSize * 0.35;
+        const dotsX = closeX - ctrlSize * 1.15;
+        ctx.font = `400 ${Math.round(cw * 0.032)}px "Plus Jakarta Sans", sans-serif`;
+        const timeW = ctx.measureText(timeStr).width;
+        const badgeSize = Math.max(9, nameSize * 0.9);
+        const reservedRight = (isStoryVerified ? badgeSize + cw * 0.016 : 0) + timeW + cw * 0.04;
+        const handleMaxW = Math.max(30, (dotsX - ctrlSize * 0.65) - nameX - reservedRight);
+        ctx.fillStyle = '#ffffff';
         ctx.textAlign = 'left';
-        ctx.font = `600 ${Math.round(cw * 0.036)}px "Plus Jakarta Sans", sans-serif`;
-        ctx.fillText(handle, avX + avR + cw * 0.028, avY);
+        ctx.textBaseline = 'middle';
+        ctx.font = `600 ${nameSize}px "Plus Jakarta Sans", sans-serif`;
+        ctx.fillText(handle, nameX, avY, handleMaxW);
+
+        let afterNameX = nameX + Math.min(handleMaxW, ctx.measureText(handle).width);
+        if (isStoryVerified) {
+          drawIGVerified(ctx, afterNameX + badgeSize * 0.5 + cw * 0.012, avY, badgeSize);
+          afterNameX += badgeSize + cw * 0.016;
+        }
         ctx.fillStyle = 'rgba(255,255,255,0.74)';
         ctx.font = `400 ${Math.round(cw * 0.032)}px "Plus Jakarta Sans", sans-serif`;
-        ctx.fillText('2h', x + cw - pPad - cw * 0.06, avY);
+        ctx.fillText(timeStr, afterNameX + cw * 0.018, avY);
 
+        // Story header right controls: More dots (•••) + Close (×)
+        drawIGClose(ctx, closeX, avY, ctrlSize, '#ffffff', 2.2);
+        drawIGMoreDots(ctx, dotsX, avY, ctrlSize * 0.95, '#ffffff');
+
+        // Bottom reply bar: pill input + Heart + Share plane
         const pillH = ch * 0.054;
         const pillY = y + ch - ch * 0.088;
-        const pillW = cw - pPad * 2 - cw * 0.14;
+        const iconSize = Math.max(13, cw * 0.066);
+        const iconGap = iconSize * 0.58;
+        const rightIconsW = iconSize * 2 + iconGap;
+        const pillW = cw - pPad * 2 - rightIconsW - cw * 0.035;
         ctx.strokeStyle = 'rgba(255,255,255,0.68)';
         ctx.lineWidth = Math.max(1.2, cw * 0.0038);
         roundedRect(ctx, x + pPad, pillY, pillW, pillH, pillH / 2);
         ctx.stroke();
 
-        ctx.fillStyle = 'rgba(255,255,255,0.88)';
+        ctx.fillStyle = 'rgba(255,255,255,0.9)';
         ctx.font = `400 ${Math.round(cw * 0.034)}px "Plus Jakarta Sans", sans-serif`;
         ctx.textAlign = 'left';
         ctx.textBaseline = 'middle';
-        ctx.fillText(meta?.caption || 'Send message', x + pPad + pillH * 0.45, pillY + pillH / 2, pillW - pillH * 0.7);
+        ctx.fillText(meta?.caption || 'Send message', x + pPad + pillH * 0.44, pillY + pillH / 2, pillW - pillH * 0.68);
 
-        const rcx = x + cw - pPad - cw * 0.055;
         const rcy = pillY + pillH / 2;
-        const hs = cw * 0.034;
-        ctx.beginPath();
-        ctx.moveTo(rcx, rcy + hs * 0.5);
-        ctx.bezierCurveTo(rcx - hs * 0.78, rcy - hs * 0.12, rcx - hs * 0.4, rcy - hs * 0.68, rcx, rcy - hs * 0.18);
-        ctx.bezierCurveTo(rcx + hs * 0.4, rcy - hs * 0.68, rcx + hs * 0.78, rcy - hs * 0.12, rcx, rcy + hs * 0.5);
-        if (meta?.liked) {
-          ctx.fillStyle = '#ed4956';
-          ctx.fill();
-        } else {
-          ctx.strokeStyle = '#fff';
-          ctx.stroke();
-        }
+        const shareX = x + cw - pPad - iconSize * 0.48;
+        const heartX = shareX - iconSize - iconGap;
+        drawIGHeart(ctx, heartX, rcy, iconSize, '#ffffff', Boolean(meta?.liked));
+        drawIGShare(ctx, shareX, rcy, iconSize, '#ffffff', 1.95);
       }
 
       if (!isFrameless && !isCard) {
@@ -2417,7 +2729,7 @@ window.StageRenderer = (() => {
     const storyChrome = state.storyChrome || 'full';
     const mainMedia = state.slotMedia?.main || {};
     const useSafeFit = Boolean(state.storySafeFit) || mainMedia.fit === 'safe';
-    drawStoryPhone(ctx, sw, sh, state, images.slots.main, mainMedia, meta, finish, shadow, dev, storyChrome, useSafeFit);
+    drawStoryPhone(ctx, sw, sh, state, images.slots.main, mainMedia, meta, finish, shadow, dev, storyChrome, useSafeFit, resolveAvatarImage(images, meta, state));
   }
 
   function drawIGCarousel(ctx, w, h, state, images, finish, shadow) {
@@ -2470,6 +2782,9 @@ window.StageRenderer = (() => {
       const cardCaption = meta.caption || `${cardHandle}  ${(defaultCaptions[i].split('  ').slice(1).join('  '))}`;
       const isVerified = meta.verified !== undefined ? Boolean(meta.verified) : true;
       const isLiked = meta.liked !== undefined ? Boolean(meta.liked) : (i === 1);
+      const isSaved = Boolean(meta.saved);
+      const showRing = meta.storyRing !== undefined ? Boolean(meta.storyRing) : true;
+      const cardAvatarImg = resolveAvatarImage(images, meta, state);
       const cardR = cs.radius !== undefined && cs.radius !== null ? Math.max(0, cs.radius) : r;
       const cardShadow = cs.shadow !== undefined && cs.shadow !== null ? cs.shadow / 100 : shadow * (i === 1 ? 1.08 : 0.82);
       const cardBorderW = cs.borderWidth !== undefined && cs.borderWidth !== null ? cs.borderWidth : (state.borderWidth || 0);
@@ -2500,77 +2815,36 @@ window.StageRenderer = (() => {
       const ringR = headH * 0.31;
       const avX = cx + pad + ringR;
       const avY = cy + headH / 2;
+      drawIGStoryAvatar(ctx, avX, avY, ringR, bg, accent, (cardHandle || 'S').charAt(0), showRing, cardAvatarImg);
 
-      // Gradient Instagram story ring
-      const ringGrad = ctx.createLinearGradient(avX - ringR, avY + ringR, avX + ringR, avY - ringR);
-      ringGrad.addColorStop(0, '#feda75');
-      ringGrad.addColorStop(0.35, '#fa7e1e');
-      ringGrad.addColorStop(0.7, '#d62976');
-      ringGrad.addColorStop(1, '#962fbf');
-      ctx.fillStyle = ringGrad;
-      ctx.beginPath();
-      ctx.arc(avX, avY, ringR, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Inner background ring gap
-      ctx.fillStyle = bg;
-      ctx.beginPath();
-      ctx.arc(avX, avY, ringR * 0.86, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Avatar circle
-      ctx.fillStyle = accent;
-      ctx.beginPath();
-      ctx.arc(avX, avY, ringR * 0.76, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = '#fff';
-      ctx.font = `700 ${Math.max(8, Math.round(ringR * 0.72))}px "Plus Jakarta Sans", sans-serif`;
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText((cardHandle || 'S').charAt(0).toUpperCase(), avX, avY + 0.5);
-
-      // Handle + optional verified dot
+      // Handle + scalloped Instagram verified badge
+      const hasSub = Boolean(String(cardSubtitle || '').trim());
       const textX = avX + ringR + cw * 0.032;
-      const nameSize = Math.max(9, Math.round(headH * 0.255));
+      const nameSize = Math.max(9, Math.round(headH * 0.25));
+      const nameY = hasSub ? avY - headH * 0.1 : avY;
+      const handleMaxW = cw * (isVerified ? 0.48 : 0.56);
       ctx.fillStyle = ink;
       ctx.font = `600 ${nameSize}px "Plus Jakarta Sans", sans-serif`;
       ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
-      ctx.fillText(cardHandle, textX, avY - headH * 0.1, cw * 0.5);
+      ctx.fillText(cardHandle, textX, nameY, handleMaxW);
 
       if (isVerified) {
-        const handleW = Math.min(cw * 0.5, ctx.measureText(cardHandle).width);
-        const badgeR = Math.max(4, nameSize * 0.42);
-        const badgeX = textX + handleW + badgeR + 4;
-        const badgeY = avY - headH * 0.1;
-        ctx.fillStyle = '#0095f6';
-        ctx.beginPath();
-        ctx.arc(badgeX, badgeY, badgeR, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.strokeStyle = '#fff';
-        ctx.lineWidth = Math.max(1, badgeR * 0.26);
-        ctx.lineCap = 'round';
-        ctx.lineJoin = 'round';
-        ctx.beginPath();
-        ctx.moveTo(badgeX - badgeR * 0.42, badgeY + badgeR * 0.02);
-        ctx.lineTo(badgeX - badgeR * 0.1, badgeY + badgeR * 0.34);
-        ctx.lineTo(badgeX + badgeR * 0.45, badgeY - badgeR * 0.3);
-        ctx.stroke();
+        const handleW = Math.min(handleMaxW, ctx.measureText(cardHandle).width);
+        const badgeSize = Math.max(8, nameSize * 0.88);
+        drawIGVerified(ctx, textX + handleW + badgeSize * 0.5 + Math.max(2.5, nameSize * 0.24), nameY, badgeSize);
       }
 
       // Subtitle / location line
-      ctx.fillStyle = muted;
-      ctx.font = `400 ${Math.max(7.5, Math.round(headH * 0.185))}px "Plus Jakarta Sans", sans-serif`;
-      ctx.fillText(cardSubtitle, textX, avY + headH * 0.18, cw * 0.58);
+      if (hasSub) {
+        ctx.fillStyle = muted;
+        ctx.font = `400 ${Math.max(7.5, Math.round(headH * 0.185))}px "Plus Jakarta Sans", sans-serif`;
+        ctx.fillText(cardSubtitle, textX, avY + headH * 0.18, cw * 0.56);
+      }
 
       // Right menu dots (•••)
-      const menuX = cx + cw - pad - cw * 0.02;
-      ctx.fillStyle = ink;
-      for (let d = -1; d <= 1; d++) {
-        ctx.beginPath();
-        ctx.arc(menuX + d * headH * 0.1, avY, Math.max(1.2, headH * 0.03), 0, Math.PI * 2);
-        ctx.fill();
-      }
+      const moreSize = Math.max(12, cw * 0.056);
+      drawIGMoreDots(ctx, cx + cw - pad - moreSize * 0.35, avY, moreSize, ink);
 
       // Header hairline
       ctx.fillStyle = divider;
@@ -2601,34 +2875,10 @@ window.StageRenderer = (() => {
       // Floating Instagram carousel next/prev chevron
       const chevR = Math.max(9, cw * 0.038);
       if (i < 2) {
-        const chx = cx + cw - chevR - 9;
-        const chy = iy + imgH / 2;
-        ctx.fillStyle = 'rgba(255,255,255,0.88)';
-        ctx.beginPath();
-        ctx.arc(chx, chy, chevR, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.strokeStyle = '#262626';
-        ctx.lineWidth = Math.max(1.4, chevR * 0.18);
-        ctx.beginPath();
-        ctx.moveTo(chx - chevR * 0.18, chy - chevR * 0.34);
-        ctx.lineTo(chx + chevR * 0.24, chy);
-        ctx.lineTo(chx - chevR * 0.18, chy + chevR * 0.34);
-        ctx.stroke();
+        drawIGChevron(ctx, cx + cw - chevR - 9, iy + imgH / 2, chevR, 'right');
       }
       if (i > 0) {
-        const chx = cx + chevR + 9;
-        const chy = iy + imgH / 2;
-        ctx.fillStyle = 'rgba(255,255,255,0.88)';
-        ctx.beginPath();
-        ctx.arc(chx, chy, chevR, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.strokeStyle = '#262626';
-        ctx.lineWidth = Math.max(1.4, chevR * 0.18);
-        ctx.beginPath();
-        ctx.moveTo(chx + chevR * 0.18, chy - chevR * 0.34);
-        ctx.lineTo(chx - chevR * 0.24, chy);
-        ctx.lineTo(chx + chevR * 0.18, chy + chevR * 0.34);
-        ctx.stroke();
+        drawIGChevron(ctx, cx + chevR + 9, iy + imgH / 2, chevR, 'left');
       }
       ctx.restore();
 
@@ -2640,72 +2890,40 @@ window.StageRenderer = (() => {
       ctx.fillRect(cx, fy, cw, 1);
 
       const iconY = fy + footH * 0.26;
-      const iconS = footH * 0.17;
-      ctx.lineWidth = Math.max(1.4, cw * 0.0048);
-      ctx.lineCap = 'round';
-      ctx.lineJoin = 'round';
-
-      // Heart (filled red if liked)
-      const hx = cx + pad + iconS * 0.55;
-      ctx.beginPath();
-      ctx.moveTo(hx, iconY + iconS * 0.48);
-      ctx.bezierCurveTo(hx - iconS * 0.72, iconY - iconS * 0.14, hx - iconS * 0.38, iconY - iconS * 0.66, hx, iconY - iconS * 0.18);
-      ctx.bezierCurveTo(hx + iconS * 0.38, iconY - iconS * 0.66, hx + iconS * 0.72, iconY - iconS * 0.14, hx, iconY + iconS * 0.48);
-      if (isLiked) {
-        ctx.fillStyle = '#ed4956';
-        ctx.fill();
-      } else {
-        ctx.strokeStyle = ink;
-        ctx.stroke();
-      }
-
-      // Comment bubble
-      ctx.strokeStyle = ink;
-      ctx.beginPath();
-      ctx.arc(hx + iconS * 2.05, iconY - iconS * 0.02, iconS * 0.46, 0, Math.PI * 2);
-      ctx.stroke();
-
-      // Paper-plane share
-      const sx = hx + iconS * 3.95;
-      ctx.beginPath();
-      ctx.moveTo(sx - iconS * 0.44, iconY - iconS * 0.22);
-      ctx.lineTo(sx + iconS * 0.46, iconY - iconS * 0.44);
-      ctx.lineTo(sx + iconS * 0.06, iconY + iconS * 0.44);
-      ctx.lineTo(sx - iconS * 0.08, iconY + iconS * 0.02);
-      ctx.closePath();
-      ctx.stroke();
+      const iconSize = Math.max(11, cw * 0.056);
+      const iconStep = iconSize * 1.48;
+      const hx = cx + pad + iconSize * 0.5;
+      drawIGHeart(ctx, hx, iconY, iconSize, ink, isLiked);
+      drawIGComment(ctx, hx + iconStep, iconY, iconSize, ink, 2.0);
+      drawIGShare(ctx, hx + iconStep * 2, iconY, iconSize, ink, 2.0);
 
       // Centered Instagram carousel dots (active dot in IG blue #0095f6)
-      const dotR = Math.max(2.2, footH * 0.032);
+      const dotR = Math.max(2.1, footH * 0.03);
       for (let d = 0; d < 3; d++) {
         ctx.fillStyle = d === i ? '#0095f6' : (dark ? 'rgba(255,255,255,0.28)' : 'rgba(0,0,0,0.2)');
         ctx.beginPath();
-        ctx.arc(cx + cw / 2 + (d - 1) * dotR * 3.2, iconY, d === i ? dotR * 1.15 : dotR, 0, Math.PI * 2);
+        ctx.arc(cx + cw / 2 + (d - 1) * dotR * 3.1, iconY, d === i ? dotR * 1.15 : dotR, 0, Math.PI * 2);
         ctx.fill();
       }
 
       // Bookmark ribbon right
-      const bx = cx + cw - pad - iconS * 0.45;
-      ctx.strokeStyle = ink;
-      ctx.beginPath();
-      ctx.moveTo(bx - iconS * 0.36, iconY - iconS * 0.46);
-      ctx.lineTo(bx + iconS * 0.36, iconY - iconS * 0.46);
-      ctx.lineTo(bx + iconS * 0.36, iconY + iconS * 0.46);
-      ctx.lineTo(bx, iconY + iconS * 0.18);
-      ctx.lineTo(bx - iconS * 0.36, iconY + iconS * 0.46);
-      ctx.closePath();
-      ctx.stroke();
+      drawIGBookmark(ctx, cx + cw - pad - iconSize * 0.45, iconY, iconSize, ink, isSaved, 2.0);
 
-      // Likes & caption
+      // Likes & caption (bold handle + regular caption + optional timestamp)
       ctx.textAlign = 'left';
       ctx.textBaseline = 'top';
       ctx.fillStyle = ink;
-      ctx.font = `600 ${Math.max(8, Math.round(footH * 0.118))}px "Plus Jakarta Sans", sans-serif`;
-      ctx.fillText(cardLikes, cx + pad, fy + footH * 0.5);
+      ctx.font = `600 ${Math.max(8, Math.round(footH * (meta.timestamp ? 0.106 : 0.118)))}px "Plus Jakarta Sans", sans-serif`;
+      ctx.fillText(cardLikes, cx + pad, fy + footH * (meta.timestamp ? 0.44 : 0.49), cw - pad * 2);
 
-      ctx.fillStyle = dark ? '#d4d4d8' : '#262626';
-      ctx.font = `400 ${Math.max(7.5, Math.round(footH * 0.102))}px "Plus Jakarta Sans", sans-serif`;
-      ctx.fillText(cardCaption, cx + pad, fy + footH * 0.71, cw - pad * 2);
+      const capFontSize = Math.max(7.5, Math.round(footH * (meta.timestamp ? 0.094 : 0.104)));
+      drawIGCaptionLine(ctx, cardHandle, cardCaption, cx + pad, fy + footH * (meta.timestamp ? 0.62 : 0.70), cw - pad * 2, capFontSize, ink, dark ? '#d4d4d8' : '#262626');
+
+      if (meta.timestamp) {
+        ctx.fillStyle = muted;
+        ctx.font = `500 ${Math.max(6.5, Math.round(footH * 0.068))}px "Plus Jakarta Sans", sans-serif`;
+        ctx.fillText(String(meta.timestamp).toUpperCase(), cx + pad, fy + footH * 0.79, cw - pad * 2);
+      }
 
       if (cs.tint) {
         ctx.save();
@@ -2741,6 +2959,7 @@ window.StageRenderer = (() => {
     const accent = state.palette?.[0] || '#0a66c2';
 
     ctx.save();
+    registerSlotFrame(ctx, currentHitSlot, x, y, cw, ch);
     applyShadow(ctx, shadow, 0, ch * 0.06, ch * 0.14, 1.05);
     roundedRect(ctx, x, y, cw, ch, r);
     ctx.fillStyle = bg;
@@ -2772,24 +2991,16 @@ window.StageRenderer = (() => {
     ctx.fillStyle = bg;
     ctx.fillRect(x, y + bannerH, cw, bodyH);
 
-    // Overlapping avatar circle
+    // Overlapping avatar circle (supports custom avatar image)
     const avR = bannerH * 0.36;
     const avX = x + cw * 0.048 + avR;
     const avY = y + bannerH;
+    const liAvatarImg = resolveAvatarImage(images, state.slotMeta?.main, state);
     ctx.fillStyle = bg;
     ctx.beginPath();
     ctx.arc(avX, avY, avR + Math.max(4, cw * 0.006), 0, Math.PI * 2);
     ctx.fill();
-
-    ctx.fillStyle = accent;
-    ctx.beginPath();
-    ctx.arc(avX, avY, avR, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = '#fff';
-    ctx.font = `400 ${Math.round(avR * 0.95)}px "Instrument Serif", Georgia, serif`;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText((state.captionTitle || 'A').charAt(0).toUpperCase(), avX, avY + 1);
+    drawIGStoryAvatar(ctx, avX, avY, avR, bg, accent, (state.captionTitle || 'A').charAt(0), false, liAvatarImg);
 
     // Profile name & headline
     const tx = x + cw * 0.048;
@@ -2832,7 +3043,144 @@ window.StageRenderer = (() => {
   }
 
   function drawBannerSocial(ctx, w, h, state, images, finish, shadow) {
-    const aspect = 3 / 1;
+    const mode = state.socialChrome || 'none';
+    const aspect = mode === 'youtube' ? 2560 / 423 : 3 / 1;
+    const dark = !finish.light;
+    const bg = dark ? '#0f0f11' : '#ffffff';
+    const ink = dark ? '#f3f2ee' : '#0f1419';
+    const muted = dark ? '#9a999e' : '#536471';
+    const accent = state.palette?.[0] || '#d47c54';
+    const avatarImg = resolveAvatarImage(images, state.slotMeta?.main, state);
+    const title = state.captionTitle || 'Atelier Kova';
+    const handle = (state.slotMeta?.main?.handle || toHandle(title)).replace(/^@/, '');
+    const subtitle = state.captionSubtitle || (mode === 'youtube' ? '48.2K subscribers · 124 videos' : 'Visual design studio & creative direction');
+
+    if (mode === 'youtube' || mode === 'x') {
+      const cw = Math.min(w * 0.86, h * 1.9);
+      const bannerH = cw / (mode === 'youtube' ? 4.2 : 3);
+      const bodyH = mode === 'youtube' ? bannerH * 0.95 : bannerH * 0.92;
+      const ch = bannerH + bodyH;
+      const x = -cw / 2;
+      const y = -ch / 2;
+      const r = Math.max(8, cw * 0.014);
+
+      ctx.save();
+      registerSlotFrame(ctx, currentHitSlot, x, y, cw, ch);
+      applyShadow(ctx, shadow, 0, ch * 0.06, ch * 0.14, 1.05);
+      roundedRect(ctx, x, y, cw, ch, r);
+      ctx.fillStyle = bg;
+      ctx.fill();
+      clearShadow(ctx);
+
+      ctx.save();
+      roundedRect(ctx, x, y, cw, ch, r);
+      ctx.clip();
+
+      drawImageInRect(ctx, images.slots.main, x, y, cw, bannerH, state.slotMedia.main, dark ? '#1c1c1e' : '#e5e7eb');
+
+      if (state.showGuides) {
+        const safeW = cw * 0.6;
+        const safeH = bannerH * 0.64;
+        ctx.strokeStyle = 'rgba(212, 124, 84, 0.95)';
+        ctx.lineWidth = 2;
+        ctx.setLineDash([8, 6]);
+        ctx.strokeRect(-safeW / 2, y + (bannerH - safeH) / 2, safeW, safeH);
+        ctx.setLineDash([]);
+        ctx.fillStyle = '#ff9c6e';
+        ctx.font = `600 ${Math.round(Math.max(9, bannerH * 0.075))}px "JetBrains Mono", monospace`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'top';
+        ctx.fillText('ALL-DEVICE SAFE AREA', 0, y + (bannerH - safeH) / 2 + 8);
+      }
+
+      ctx.fillStyle = bg;
+      ctx.fillRect(x, y + bannerH, cw, bodyH);
+
+      if (mode === 'youtube') {
+        const avR = bodyH * 0.34;
+        const avX = x + cw * 0.048 + avR;
+        const avY = y + bannerH + bodyH * 0.5;
+        drawIGStoryAvatar(ctx, avX, avY, avR, bg, accent, title.charAt(0), false, avatarImg);
+
+        const tx = avX + avR + cw * 0.028;
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'top';
+        ctx.fillStyle = ink;
+        ctx.font = `700 ${Math.round(bodyH * 0.18)}px "Plus Jakarta Sans", sans-serif`;
+        ctx.fillText(title, tx, avY - bodyH * 0.24, cw * 0.52);
+
+        ctx.fillStyle = muted;
+        ctx.font = `400 ${Math.round(bodyH * 0.105)}px "Plus Jakarta Sans", sans-serif`;
+        ctx.fillText(`@${handle} · ${subtitle}`, tx, avY - bodyH * 0.02, cw * 0.55);
+
+        // Subscribe pill button
+        const btnH = Math.max(22, bodyH * 0.22);
+        const btnW = cw * 0.14;
+        const btnY = avY + bodyH * 0.13;
+        roundedRect(ctx, tx, btnY, btnW, btnH, btnH / 2);
+        ctx.fillStyle = dark ? '#f1f1f1' : '#0f0f0f';
+        ctx.fill();
+        ctx.fillStyle = dark ? '#0f0f0f' : '#ffffff';
+        ctx.font = `600 ${Math.round(btnH * 0.4)}px "Plus Jakarta Sans", sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('Subscribe', tx + btnW / 2, btnY + btnH / 2 + 0.5);
+      } else {
+        // X / Twitter profile header
+        const avR = bannerH * 0.34;
+        const avX = x + cw * 0.045 + avR;
+        const avY = y + bannerH;
+        ctx.fillStyle = bg;
+        ctx.beginPath();
+        ctx.arc(avX, avY, avR + Math.max(4, cw * 0.0055), 0, Math.PI * 2);
+        ctx.fill();
+        drawIGStoryAvatar(ctx, avX, avY, avR, bg, accent, title.charAt(0), false, avatarImg);
+
+        // Follow pill on top-right
+        const btnH = Math.max(22, bodyH * 0.19);
+        const btnW = cw * 0.125;
+        const btnX = x + cw - cw * 0.045 - btnW;
+        const btnY = y + bannerH + bodyH * 0.1;
+        roundedRect(ctx, btnX, btnY, btnW, btnH, btnH / 2);
+        ctx.fillStyle = dark ? '#eff3f4' : '#0f1419';
+        ctx.fill();
+        ctx.fillStyle = dark ? '#0f1419' : '#ffffff';
+        ctx.font = `700 ${Math.round(btnH * 0.42)}px "Plus Jakarta Sans", sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('Follow', btnX + btnW / 2, btnY + btnH / 2 + 0.5);
+
+        const tx = x + cw * 0.045;
+        const nameY = y + bannerH + avR + bodyH * 0.07;
+        const nameSize = Math.round(bodyH * 0.145);
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = ink;
+        ctx.font = `700 ${nameSize}px "Plus Jakarta Sans", sans-serif`;
+        ctx.fillText(title, tx, nameY, cw * 0.56);
+        if (state.slotMeta?.main?.verified !== false) {
+          const tw = Math.min(cw * 0.56, ctx.measureText(title).width);
+          drawIGVerified(ctx, tx + tw + nameSize * 0.55 + 4, nameY, Math.max(10, nameSize * 0.88));
+        }
+
+        ctx.fillStyle = muted;
+        ctx.font = `400 ${Math.round(bodyH * 0.095)}px "Plus Jakarta Sans", sans-serif`;
+        ctx.fillText(`@${handle}`, tx, nameY + bodyH * 0.145, cw * 0.5);
+
+        ctx.fillStyle = ink;
+        ctx.font = `400 ${Math.round(bodyH * 0.098)}px "Plus Jakarta Sans", sans-serif`;
+        ctx.fillText(subtitle, tx, nameY + bodyH * 0.285, cw * 0.86);
+      }
+
+      ctx.restore();
+      ctx.strokeStyle = dark ? 'rgba(255,255,255,0.12)' : 'rgba(0,0,0,0.1)';
+      ctx.lineWidth = 1.4;
+      roundedRect(ctx, x, y, cw, ch, r);
+      ctx.stroke();
+      ctx.restore();
+      return;
+    }
+
     let bw = w * 0.86;
     let bh = bw / aspect;
     if (bh > h * 0.62) {
@@ -2845,6 +3193,7 @@ window.StageRenderer = (() => {
     const y = -bh / 2;
 
     ctx.save();
+    registerSlotFrame(ctx, currentHitSlot, x, y, bw, bh);
     applyShadow(ctx, shadow, 0, bh * 0.09, bh * 0.2, 1.05);
     roundedRect(ctx, x, y, bw, bh, r);
     ctx.fillStyle = '#141416';
@@ -2884,6 +3233,1173 @@ window.StageRenderer = (() => {
     ctx.restore();
   }
 
+  function drawGrommet(ctx, gx, gy, outerR, isBrass) {
+    ctx.save();
+    // Subtle inset shadow behind metal ring
+    ctx.fillStyle = 'rgba(0,0,0,0.34)';
+    ctx.beginPath();
+    ctx.arc(gx, gy + outerR * 0.16, outerR * 1.15, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Metal flange gradient
+    const mg = ctx.createLinearGradient(gx - outerR, gy - outerR, gx + outerR, gy + outerR);
+    if (isBrass) {
+      mg.addColorStop(0, '#f2dfa8');
+      mg.addColorStop(0.5, '#b89143');
+      mg.addColorStop(1, '#6e521e');
+    } else {
+      mg.addColorStop(0, '#f3f4f6');
+      mg.addColorStop(0.5, '#9ea3ad');
+      mg.addColorStop(1, '#4f535b');
+    }
+    ctx.fillStyle = mg;
+    ctx.beginPath();
+    ctx.arc(gx, gy, outerR, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Dark punched eyelet hole
+    ctx.fillStyle = '#1b1b1d';
+    ctx.beginPath();
+    ctx.arc(gx, gy, outerR * 0.48, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Inner metallic rim highlight
+    ctx.strokeStyle = 'rgba(255,255,255,0.45)';
+    ctx.lineWidth = Math.max(0.8, outerR * 0.12);
+    ctx.beginPath();
+    ctx.arc(gx, gy, outerR * 0.56, Math.PI * 0.9, Math.PI * 1.85);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawBannerOutdoor(ctx, w, h, state, images, finish, shadow) {
+    const aspect = 2.5;
+    let bw = w * 0.80;
+    let bh = bw / aspect;
+    if (bh > h * 0.58) {
+      bh = h * 0.58;
+      bw = bh * aspect;
+    }
+
+    const x = -bw / 2;
+    const y = -bh / 2;
+    const hem = Math.max(10, Math.min(20, bh * 0.055));
+    const gromR = Math.max(4.5, Math.min(9.5, hem * 0.52));
+    const isBrass = finish.id === 'brass' || finish.id === 'oak' || finish.id === 'walnut';
+    const isFrameless = finish.id === 'none';
+
+    ctx.save();
+    registerSlotFrame(ctx, currentHitSlot, x, y, bw, bh);
+
+    // Corner bungee tie cords (subtle diagonal tension lines)
+    if (!isFrameless) {
+      const cordLenX = Math.max(26, bw * 0.052);
+      const cordLenY = Math.max(14, bh * 0.09);
+      const gromOff = hem * 0.65;
+      const corners = [
+        [x + gromOff, y + gromOff, x - cordLenX, y - cordLenY],
+        [x + bw - gromOff, y + gromOff, x + bw + cordLenX, y - cordLenY],
+        [x + gromOff, y + bh - gromOff, x - cordLenX, y + bh + cordLenY],
+        [x + bw - gromOff, y + bh - gromOff, x + bw + cordLenX, y + bh + cordLenY],
+      ];
+      ctx.save();
+      ctx.strokeStyle = finish.light ? '#3d3c3a' : '#2a2a2d';
+      ctx.lineWidth = Math.max(2.2, gromR * 0.44);
+      ctx.lineCap = 'round';
+      corners.forEach(([x1, y1, x2, y2]) => {
+        ctx.beginPath();
+        ctx.moveTo(x1, y1);
+        ctx.lineTo(x2, y2);
+        ctx.stroke();
+        // Tiny cord highlight
+        ctx.strokeStyle = 'rgba(255,255,255,0.22)';
+        ctx.lineWidth = Math.max(0.8, gromR * 0.14);
+        ctx.beginPath();
+        ctx.moveTo(x1, y1 - 0.8);
+        ctx.lineTo(x2, y2 - 0.8);
+        ctx.stroke();
+        ctx.strokeStyle = finish.light ? '#3d3c3a' : '#2a2a2d';
+        ctx.lineWidth = Math.max(2.2, gromR * 0.44);
+      });
+      ctx.restore();
+    }
+
+    // Cast wall shadow behind stretched vinyl sheet
+    applyShadow(ctx, shadow, 0, bh * 0.075, bh * 0.17, 1.05);
+    roundedRect(ctx, x, y, bw, bh, 3);
+    ctx.fillStyle = '#f4f2ed';
+    ctx.fill();
+    clearShadow(ctx);
+
+    // Artwork clipped inside vinyl banner
+    ctx.save();
+    roundedRect(ctx, x, y, bw, bh, 3);
+    ctx.clip();
+    drawImageInRect(ctx, images.slots.main, x, y, bw, bh, state.slotMedia.main, '#eae7e1');
+    drawSurfaceTexture(ctx, x, y, bw, bh, 'vinyl', 0.14);
+
+    // Subtle fabric tension ripple shading (realistic taut vinyl waves)
+    const wave = ctx.createLinearGradient(x, y, x + bw, y);
+    wave.addColorStop(0, 'rgba(0,0,0,0.09)');
+    wave.addColorStop(0.14, 'rgba(255,255,255,0.08)');
+    wave.addColorStop(0.32, 'rgba(0,0,0,0.045)');
+    wave.addColorStop(0.5, 'rgba(255,255,255,0.06)');
+    wave.addColorStop(0.68, 'rgba(0,0,0,0.05)');
+    wave.addColorStop(0.86, 'rgba(255,255,255,0.07)');
+    wave.addColorStop(1, 'rgba(0,0,0,0.1)');
+    ctx.fillStyle = wave;
+    ctx.fillRect(x, y, bw, bh);
+
+    // Subtle top/bottom welded hem bevel shading
+    const topHemG = ctx.createLinearGradient(0, y, 0, y + hem * 1.45);
+    topHemG.addColorStop(0, 'rgba(255,255,255,0.16)');
+    topHemG.addColorStop(0.75, 'rgba(0,0,0,0.04)');
+    topHemG.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = topHemG;
+    ctx.fillRect(x, y, bw, hem * 1.45);
+
+    const botHemG = ctx.createLinearGradient(0, y + bh - hem * 1.45, 0, y + bh);
+    botHemG.addColorStop(0, 'rgba(0,0,0,0)');
+    botHemG.addColorStop(0.3, 'rgba(0,0,0,0.05)');
+    botHemG.addColorStop(1, 'rgba(0,0,0,0.14)');
+    ctx.fillStyle = botHemG;
+    ctx.fillRect(x, y + bh - hem * 1.45, bw, hem * 1.45);
+
+    // Stitched reinforced hem seam line
+    if (!isFrameless) {
+      ctx.strokeStyle = 'rgba(255,255,255,0.34)';
+      ctx.lineWidth = 1.1;
+      ctx.setLineDash([5, 4]);
+      ctx.strokeRect(x + hem * 1.15, y + hem * 1.15, bw - hem * 2.3, bh - hem * 2.3);
+      ctx.setLineDash([]);
+    }
+
+    // Optional print safe-area & grommet guide
+    if (state.showGuides) {
+      const safePad = hem * 2.2;
+      ctx.strokeStyle = 'rgba(212, 124, 84, 0.95)';
+      ctx.lineWidth = 2;
+      ctx.setLineDash([8, 6]);
+      ctx.strokeRect(x + safePad, y + safePad, bw - safePad * 2, bh - safePad * 2);
+      ctx.setLineDash([]);
+      ctx.fillStyle = '#ff9c6e';
+      ctx.font = `600 ${Math.round(Math.max(10, bh * 0.058))}px "JetBrains Mono", monospace`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'top';
+      ctx.fillText('SAFE PRINT AREA (GROMMET MARGIN)', 0, y + safePad + 8);
+    }
+    ctx.restore();
+
+    // Subtle crisp edge stroke
+    ctx.strokeStyle = 'rgba(0,0,0,0.18)';
+    ctx.lineWidth = 1.1;
+    roundedRect(ctx, x, y, bw, bh, 3);
+    ctx.stroke();
+
+    // Metal grommets around perimeter (top & bottom rows + mid sides)
+    if (!isFrameless) {
+      const gromOff = hem * 0.65;
+      const topCols = 5;
+      for (let i = 0; i < topCols; i++) {
+        const gx = x + gromOff + ((bw - gromOff * 2) * i) / (topCols - 1);
+        drawGrommet(ctx, gx, y + gromOff, gromR, isBrass);
+        drawGrommet(ctx, gx, y + bh - gromOff, gromR, isBrass);
+      }
+      drawGrommet(ctx, x + gromOff, y + bh / 2, gromR * 0.94, isBrass);
+      drawGrommet(ctx, x + bw - gromOff, y + bh / 2, gromR * 0.94, isBrass);
+    }
+
+    ctx.restore();
+  }
+
+  function drawBannerBillboard(ctx, w, h, state, images, finish, shadow) {
+    const isFrameless = finish.id === 'none';
+    const aspect = 2.4;
+    let maxW = w * 0.78;
+    let maxH = h * (isFrameless ? 0.64 : 0.46);
+    let bw = maxW;
+    let bh = bw / aspect;
+    if (bh > maxH) {
+      bh = maxH;
+      bw = bh * aspect;
+    }
+
+    const frameT = isFrameless ? 0 : Math.max(8, bw * 0.015);
+    const outerW = bw + frameT * 2;
+    const outerH = bh + frameT * 2;
+    const bx = -bw / 2;
+    const by = -h * 0.09 - bh / 2;
+    const fx = bx - frameT;
+    const fy = by - frameT;
+
+    const steelDark = finish.light ? '#4f545c' : '#1b1d21';
+    const steelMid = finish.light ? '#7c828c' : '#2f3238';
+    const steelHi = finish.light ? '#b7bcc4' : '#585c66';
+
+    ctx.save();
+    registerSlotFrame(ctx, currentHitSlot, bx, by, bw, bh);
+
+    // Architectural support monopole / column with grounded footing inside canvas
+    if (!isFrameless) {
+      const poleW = Math.max(24, bw * 0.072);
+      const poleTop = fy + outerH;
+      const footBaseY = Math.min(h * 0.41, poleTop + h * 0.3);
+      const poleH = Math.max(bh * 0.42, footBaseY - poleTop);
+      const baseW = poleW * 2.15;
+      const baseH = Math.max(10, poleW * 0.28);
+
+      // Ground contact shadow right underneath steel plinth
+      const baseGrad = ctx.createRadialGradient(0, footBaseY + baseH * 0.7, 4, 0, footBaseY + baseH * 0.7, baseW * 1.4);
+      baseGrad.addColorStop(0, `rgba(0,0,0,${Math.min(0.45, shadow * 0.42)})`);
+      baseGrad.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = baseGrad;
+      ctx.beginPath();
+      ctx.ellipse(0, footBaseY + baseH * 0.7, baseW * 1.4, Math.max(9, baseH * 0.9), 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Monopole cylinder
+      applyShadow(ctx, shadow * 0.7, 0, 10, 22, 0.85);
+      const pg = ctx.createLinearGradient(-poleW / 2, 0, poleW / 2, 0);
+      pg.addColorStop(0, steelDark);
+      pg.addColorStop(0.28, steelHi);
+      pg.addColorStop(0.62, steelMid);
+      pg.addColorStop(1, steelDark);
+      ctx.fillStyle = pg;
+      ctx.fillRect(-poleW / 2, poleTop, poleW, poleH);
+      clearShadow(ctx);
+
+      // Steel bolted baseplate flange at bottom of monopole
+      const bpGrad = ctx.createLinearGradient(-baseW / 2, 0, baseW / 2, 0);
+      bpGrad.addColorStop(0, steelDark);
+      bpGrad.addColorStop(0.3, steelHi);
+      bpGrad.addColorStop(0.7, steelMid);
+      bpGrad.addColorStop(1, steelDark);
+      roundedRect(ctx, -baseW / 2, footBaseY - baseH * 0.3, baseW, baseH, 3);
+      ctx.fillStyle = bpGrad;
+      ctx.fill();
+      ctx.fillStyle = 'rgba(0,0,0,0.4)';
+      ctx.fillRect(-baseW / 2, footBaseY + baseH * 0.48, baseW, baseH * 0.22);
+
+      // Gusset collar & horizontal truss bracket under billboard
+      const trussH = Math.max(10, bh * 0.055);
+      ctx.fillStyle = steelDark;
+      ctx.fillRect(-bw * 0.34, poleTop, bw * 0.68, trussH);
+      ctx.fillStyle = steelHi;
+      ctx.globalAlpha = 0.25;
+      ctx.fillRect(-bw * 0.34, poleTop + 1, bw * 0.68, 2);
+      ctx.globalAlpha = 1;
+      // Diagonal knee braces from pole to truss
+      ctx.strokeStyle = steelDark;
+      ctx.lineWidth = Math.max(4, poleW * 0.16);
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(-poleW * 0.4, poleTop + Math.min(poleH * 0.55, bh * 0.26));
+      ctx.lineTo(-bw * 0.24, poleTop + trussH * 0.5);
+      ctx.moveTo(poleW * 0.4, poleTop + Math.min(poleH * 0.55, bh * 0.26));
+      ctx.lineTo(bw * 0.24, poleTop + trussH * 0.5);
+      ctx.stroke();
+    }
+
+    // Main outer steel molding frame
+    applyShadow(ctx, shadow, 0, bh * 0.08, bh * 0.19, 1.1);
+    if (!isFrameless) {
+      const fg = ctx.createLinearGradient(fx, fy, fx + outerW, fy + outerH);
+      fg.addColorStop(0, steelHi);
+      fg.addColorStop(0.25, steelMid);
+      fg.addColorStop(1, steelDark);
+      roundedRect(ctx, fx, fy, outerW, outerH, 4);
+      ctx.fillStyle = fg;
+      ctx.fill();
+    } else {
+      roundedRect(ctx, bx, by, bw, bh, 4);
+      ctx.fillStyle = '#18181b';
+      ctx.fill();
+    }
+    clearShadow(ctx);
+
+    // Artwork panel
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(bx, by, bw, bh);
+    ctx.clip();
+    drawImageInRect(ctx, images.slots.main, bx, by, bw, bh, state.slotMedia.main, '#1e1e22');
+    drawSurfaceTexture(ctx, bx, by, bw, bh, 'vinyl', 0.1);
+
+    // Subtle outdoor sky sheen across glass/vinyl billboard face
+    const sheen = ctx.createLinearGradient(bx, by, bx + bw * 0.45, by + bh);
+    sheen.addColorStop(0, 'rgba(255,255,255,0.09)');
+    sheen.addColorStop(0.5, 'rgba(255,255,255,0)');
+    sheen.addColorStop(1, 'rgba(0,0,0,0.08)');
+    ctx.fillStyle = sheen;
+    ctx.fillRect(bx, by, bw, bh);
+
+    // Subtle warm glow upward from bottom floodlights
+    if (!isFrameless) {
+      for (const frac of [0.2, 0.5, 0.8]) {
+        const lx = bx + bw * frac;
+        const glow = ctx.createRadialGradient(lx, by + bh, 2, lx, by + bh, bh * 0.52);
+        glow.addColorStop(0, 'rgba(255, 244, 214, 0.19)');
+        glow.addColorStop(1, 'rgba(255, 244, 214, 0)');
+        ctx.fillStyle = glow;
+        ctx.fillRect(bx, by, bw, bh);
+      }
+    }
+
+    if (state.showGuides) {
+      const sp = Math.max(12, bh * 0.08);
+      ctx.strokeStyle = 'rgba(212, 124, 84, 0.95)';
+      ctx.lineWidth = 2;
+      ctx.setLineDash([8, 6]);
+      ctx.strokeRect(bx + sp, by + sp, bw - sp * 2, bh - sp * 2);
+      ctx.setLineDash([]);
+      ctx.fillStyle = '#ff9c6e';
+      ctx.font = `600 ${Math.round(Math.max(10, bh * 0.06))}px "JetBrains Mono", monospace`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'top';
+      ctx.fillText('BILLBOARD VIEWABLE SAFE ZONE', 0, by + sp + 8);
+    }
+    ctx.restore();
+
+    // Inner recessed bevel shadow
+    ctx.strokeStyle = 'rgba(0,0,0,0.45)';
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(bx, by, bw, bh);
+
+    // Maintenance catwalk rail & 3 floodlight arms along bottom edge
+    if (!isFrameless) {
+      const railY = fy + outerH + Math.max(8, bh * 0.048);
+      const armLen = Math.max(14, bh * 0.09);
+      ctx.strokeStyle = steelDark;
+      ctx.lineWidth = Math.max(1.8, bh * 0.009);
+      ctx.beginPath();
+      ctx.moveTo(fx + frameT * 0.5, railY);
+      ctx.lineTo(fx + outerW - frameT * 0.5, railY);
+      ctx.stroke();
+
+      // Catwalk vertical stanchions
+      const posts = 8;
+      for (let i = 0; i < posts; i++) {
+        const px = fx + frameT + ((outerW - frameT * 2) * i) / (posts - 1);
+        ctx.beginPath();
+        ctx.moveTo(px, fy + outerH);
+        ctx.lineTo(px, railY);
+        ctx.stroke();
+      }
+
+      // Three floodlight fixtures extending outward from catwalk
+      for (const frac of [0.2, 0.5, 0.8]) {
+        const lx = bx + bw * frac;
+        ctx.strokeStyle = steelDark;
+        ctx.lineWidth = Math.max(2.4, bh * 0.013);
+        ctx.beginPath();
+        ctx.moveTo(lx, fy + outerH);
+        ctx.lineTo(lx, railY + armLen * 0.55);
+        ctx.stroke();
+        // Fixture hood
+        roundedRect(ctx, lx - 10, railY + armLen * 0.36, 20, 6.5, 2);
+        ctx.fillStyle = steelDark;
+        ctx.fill();
+        ctx.fillStyle = 'rgba(255, 240, 198, 0.88)';
+        ctx.fillRect(lx - 7, railY + armLen * 0.34, 14, 2);
+      }
+    }
+
+    ctx.restore();
+  }
+
+  function drawBannerRollup(ctx, w, h, state, images, finish, shadow) {
+    const isFrameless = finish.id === 'none';
+    const aspect = 85 / 200; // True 85×200 cm retractable standee
+    let bh = h * (isFrameless ? 0.88 : 0.77);
+    let bw = bh * aspect;
+    if (bw > w * 0.44) {
+      bw = w * 0.44;
+      bh = bw / aspect;
+    }
+
+    const bx = -bw / 2;
+    const by = -bh / 2 - (isFrameless ? 0 : h * 0.025);
+    const barH = Math.max(8, bw * 0.044);
+    const baseW = bw * 1.07;
+    const baseH = Math.max(18, bw * 0.14);
+
+    const metalDark = finish.light ? '#7e8289' : '#18191d';
+    const metalMid = finish.light ? '#c9ccd1' : '#3a3d45';
+    const metalHi = finish.light ? '#f5f6f8' : '#737782';
+
+    ctx.save();
+    registerSlotFrame(ctx, currentHitSlot, bx, by, bw, bh);
+
+    // Soft studio floor shadow
+    const floorY = by + bh + baseH * 0.88;
+    const floorGrad = ctx.createRadialGradient(0, floorY, 6, 0, floorY, baseW * 0.82);
+    floorGrad.addColorStop(0, `rgba(0,0,0,${Math.min(0.45, shadow * 0.42)})`);
+    floorGrad.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = floorGrad;
+    ctx.beginPath();
+    ctx.ellipse(0, floorY, baseW * 0.82, Math.max(12, baseH * 0.56), 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Stabilizer swing-out feet beneath cassette (scaled proportionally)
+    if (!isFrameless) {
+      const footW = Math.max(14, baseW * 0.068);
+      ctx.fillStyle = '#1b1c1f';
+      for (const side of [-1, 1]) {
+        const fx = side * baseW * 0.34;
+        roundedRect(ctx, fx - footW / 2, by + bh + baseH * 0.72, footW, baseH * 0.3, Math.min(5, footW * 0.25));
+        ctx.fill();
+        ctx.fillStyle = metalMid;
+        roundedRect(ctx, fx - footW * 0.42, by + bh + baseH * 0.65, footW * 0.84, baseH * 0.18, 2);
+        ctx.fill();
+        ctx.fillStyle = '#1b1c1f';
+      }
+    }
+
+    // Banner sheet drop shadow & artwork
+    applyShadow(ctx, shadow * 0.85, bw * 0.04, bh * 0.025, bw * 0.24, 1.0);
+    ctx.fillStyle = '#f8f7f4';
+    ctx.fillRect(bx, by, bw, bh);
+    clearShadow(ctx);
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(bx, by, bw, bh);
+    ctx.clip();
+    drawImageInRect(ctx, images.slots.main, bx, by, bw, bh, state.slotMedia.main, '#f2efe9');
+    drawSurfaceTexture(ctx, bx, by, bw, bh, 'vinyl', 0.11);
+
+    // Subtle vertical curl highlight (authentic retractable vinyl curvature)
+    const curl = ctx.createLinearGradient(bx, 0, bx + bw, 0);
+    curl.addColorStop(0, 'rgba(0,0,0,0.12)');
+    curl.addColorStop(0.12, 'rgba(255,255,255,0.09)');
+    curl.addColorStop(0.5, 'rgba(255,255,255,0.02)');
+    curl.addColorStop(0.88, 'rgba(0,0,0,0.04)');
+    curl.addColorStop(1, 'rgba(0,0,0,0.15)');
+    ctx.fillStyle = curl;
+    ctx.fillRect(bx, by, bw, bh);
+
+    // Subtle shadow cast by top aluminum snap rail
+    if (!isFrameless) {
+      const topS = ctx.createLinearGradient(0, by, 0, by + barH * 1.4);
+      topS.addColorStop(0, 'rgba(0,0,0,0.22)');
+      topS.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = topS;
+      ctx.fillRect(bx, by, bw, barH * 1.4);
+    }
+
+    if (state.showGuides) {
+      const gPad = Math.max(8, bw * 0.06);
+      const botHide = bh * 0.06;
+      ctx.strokeStyle = 'rgba(212, 124, 84, 0.95)';
+      ctx.lineWidth = 2;
+      ctx.setLineDash([7, 5]);
+      ctx.strokeRect(bx + gPad, by + gPad, bw - gPad * 2, bh - gPad - botHide);
+      ctx.setLineDash([]);
+      ctx.fillStyle = '#ff9c6e';
+      ctx.font = `600 ${Math.round(Math.max(8, bw * 0.048))}px "JetBrains Mono", monospace`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'top';
+      ctx.fillText('85×200 SAFE', 0, by + gPad + 8);
+    }
+    ctx.restore();
+
+    // Top aluminum clamp bar
+    if (!isFrameless) {
+      const tg = ctx.createLinearGradient(0, by - barH * 0.65, 0, by + barH * 0.35);
+      tg.addColorStop(0, metalHi);
+      tg.addColorStop(0.5, metalMid);
+      tg.addColorStop(1, metalDark);
+      roundedRect(ctx, bx - 3, by - barH * 0.65, bw + 6, barH, 2.5);
+      ctx.fillStyle = tg;
+      ctx.fill();
+
+      // Side plastic end caps
+      ctx.fillStyle = metalDark;
+      ctx.fillRect(bx - 4, by - barH * 0.65, 4, barH);
+      ctx.fillRect(bx + bw, by - barH * 0.65, 4, barH);
+
+      // Retractable weighted aluminum cassette base
+      const cx = -baseW / 2;
+      const cy = by + bh;
+      const bg = ctx.createLinearGradient(0, cy, 0, cy + baseH);
+      bg.addColorStop(0, metalHi);
+      bg.addColorStop(0.26, metalMid);
+      bg.addColorStop(0.76, metalDark);
+      bg.addColorStop(1, '#121316');
+      roundedRect(ctx, cx, cy, baseW, baseH, Math.min(8, baseH * 0.32));
+      ctx.fillStyle = bg;
+      ctx.fill();
+
+      // Dark slot seam where banner feeds out
+      ctx.fillStyle = 'rgba(0,0,0,0.6)';
+      ctx.fillRect(bx, cy, bw, Math.max(2, baseH * 0.1));
+
+      // Specular metallic ridge
+      ctx.fillStyle = 'rgba(255,255,255,0.34)';
+      ctx.fillRect(cx + 8, cy + baseH * 0.24, baseW - 16, 1.5);
+    }
+
+    ctx.restore();
+  }
+
+  function drawBannerHanging(ctx, w, h, state, images, finish, shadow) {
+    const isFrameless = finish.id === 'none';
+    const aspect = 1 / 2.2;
+    let bh = h * (isFrameless ? 0.86 : 0.72);
+    let bw = bh * aspect;
+    if (bw > w * 0.44) {
+      bw = w * 0.44;
+      bh = bw / aspect;
+    }
+
+    const bx = isFrameless ? -bw / 2 : -bw * 0.34;
+    const by = -bh / 2;
+    const poleX = bx - Math.max(36, bw * 0.24);
+    const poleW = Math.max(12, bw * 0.085);
+    const armH = Math.max(6, bw * 0.036);
+    const pocketH = Math.max(10, bh * 0.042);
+
+    const metalDark = finish.light ? '#3d4147' : '#141518';
+    const metalMid = finish.light ? '#686e78' : '#2a2d33';
+    const metalHi = finish.light ? '#aeb3bd' : '#565a64';
+
+    ctx.save();
+    registerSlotFrame(ctx, currentHitSlot, bx, by, bw, bh);
+
+    if (!isFrameless) {
+      // Vertical lamppost pole with architectural finial cap & base collar (never clips abruptly when scaled/tilted)
+      const poleTop = by - bh * 0.12;
+      const poleBot = by + bh + bh * 0.14;
+      applyShadow(ctx, shadow * 0.7, 6, 10, 24, 0.9);
+      const pg = ctx.createLinearGradient(poleX - poleW / 2, 0, poleX + poleW / 2, 0);
+      pg.addColorStop(0, metalDark);
+      pg.addColorStop(0.32, metalHi);
+      pg.addColorStop(0.7, metalMid);
+      pg.addColorStop(1, metalDark);
+      ctx.fillStyle = pg;
+      roundedRect(ctx, poleX - poleW / 2, poleTop, poleW, poleBot - poleTop, poleW * 0.25);
+      ctx.fill();
+      clearShadow(ctx);
+
+      // Decorative top ball finial on lamppost
+      ctx.fillStyle = metalDark;
+      ctx.beginPath();
+      ctx.arc(poleX, poleTop, poleW * 0.72, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(255,255,255,0.28)';
+      ctx.beginPath();
+      ctx.arc(poleX - poleW * 0.2, poleTop - poleW * 0.2, poleW * 0.2, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Base ring collar
+      roundedRect(ctx, poleX - poleW * 0.85, poleBot - poleW * 0.45, poleW * 1.7, poleW * 0.5, 3);
+      ctx.fillStyle = metalDark;
+      ctx.fill();
+
+      // Top & bottom bracket collars + horizontal mounting arms
+      for (const ay of [by + pocketH * 0.45, by + bh - pocketH * 0.45]) {
+        const ag = ctx.createLinearGradient(0, ay - armH / 2, 0, ay + armH / 2);
+        ag.addColorStop(0, metalHi);
+        ag.addColorStop(0.55, metalMid);
+        ag.addColorStop(1, metalDark);
+        ctx.fillStyle = ag;
+        roundedRect(ctx, poleX - poleW * 0.68, ay - armH / 2, bx + bw + Math.max(12, bw * 0.08) - (poleX - poleW * 0.68), armH, armH / 2);
+        ctx.fill();
+
+        // Clamp collar block on pole
+        roundedRect(ctx, poleX - poleW * 0.76, ay - armH * 1.2, poleW * 1.52, armH * 2.4, 3);
+        ctx.fillStyle = metalDark;
+        ctx.fill();
+        ctx.fillStyle = metalHi;
+        ctx.globalAlpha = 0.28;
+        ctx.fillRect(poleX - poleW * 0.6, ay - armH * 0.95, poleW * 1.2, 1.5);
+        ctx.globalAlpha = 1;
+
+        // Round ball finial end cap
+        ctx.fillStyle = metalDark;
+        ctx.beginPath();
+        ctx.arc(bx + bw + Math.max(12, bw * 0.08), ay, armH * 0.85, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    // Hanging fabric banner sheet
+    applyShadow(ctx, shadow, bw * 0.045, bh * 0.03, bw * 0.24, 1.05);
+    roundedRect(ctx, bx, by, bw, bh, 2);
+    ctx.fillStyle = '#f5f3ee';
+    ctx.fill();
+    clearShadow(ctx);
+
+    ctx.save();
+    roundedRect(ctx, bx, by, bw, bh, 2);
+    ctx.clip();
+    drawImageInRect(ctx, images.slots.main, bx, by, bw, bh, state.slotMedia.main, '#eeebe4');
+    drawSurfaceTexture(ctx, bx, by, bw, bh, 'fabric', 0.12);
+
+    // Gentle outdoor breeze fabric contour shading
+    const breeze = ctx.createLinearGradient(bx, by, bx + bw, by + bh);
+    breeze.addColorStop(0, 'rgba(255,255,255,0.12)');
+    breeze.addColorStop(0.28, 'rgba(0,0,0,0.06)');
+    breeze.addColorStop(0.55, 'rgba(255,255,255,0.07)');
+    breeze.addColorStop(0.84, 'rgba(0,0,0,0.07)');
+    breeze.addColorStop(1, 'rgba(0,0,0,0.12)');
+    ctx.fillStyle = breeze;
+    ctx.fillRect(bx, by, bw, bh);
+
+    // Top & bottom sewn rod-pocket sleeve shading + stitch lines
+    if (!isFrameless) {
+      const topPocketG = ctx.createLinearGradient(0, by, 0, by + pocketH);
+      topPocketG.addColorStop(0, 'rgba(0,0,0,0.2)');
+      topPocketG.addColorStop(0.45, 'rgba(255,255,255,0.16)');
+      topPocketG.addColorStop(0.88, 'rgba(0,0,0,0.24)');
+      topPocketG.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = topPocketG;
+      ctx.fillRect(bx, by, bw, pocketH * 1.15);
+
+      const botPocketG = ctx.createLinearGradient(0, by + bh - pocketH * 1.15, 0, by + bh);
+      botPocketG.addColorStop(0, 'rgba(0,0,0,0)');
+      botPocketG.addColorStop(0.16, 'rgba(0,0,0,0.22)');
+      botPocketG.addColorStop(0.58, 'rgba(255,255,255,0.14)');
+      botPocketG.addColorStop(1, 'rgba(0,0,0,0.22)');
+      ctx.fillStyle = botPocketG;
+      ctx.fillRect(bx, by + bh - pocketH * 1.15, bw, pocketH * 1.15);
+
+      ctx.strokeStyle = 'rgba(255,255,255,0.38)';
+      ctx.lineWidth = 1.1;
+      ctx.setLineDash([4, 3]);
+      ctx.beginPath();
+      ctx.moveTo(bx + 2, by + pocketH * 0.92);
+      ctx.lineTo(bx + bw - 2, by + pocketH * 0.92);
+      ctx.moveTo(bx + 2, by + bh - pocketH * 0.92);
+      ctx.lineTo(bx + bw - 2, by + bh - pocketH * 0.92);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+
+    if (state.showGuides) {
+      const gPad = Math.max(8, bw * 0.065);
+      const topSafe = pocketH * 1.15;
+      ctx.strokeStyle = 'rgba(212, 124, 84, 0.95)';
+      ctx.lineWidth = 2;
+      ctx.setLineDash([7, 5]);
+      ctx.strokeRect(bx + gPad, by + topSafe, bw - gPad * 2, bh - topSafe * 2);
+      ctx.setLineDash([]);
+      ctx.fillStyle = '#ff9c6e';
+      ctx.font = `600 ${Math.round(Math.max(8, bw * 0.048))}px "JetBrains Mono", monospace`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'top';
+      ctx.fillText('POLE POCKET SAFE', bx + bw / 2, by + topSafe + 8);
+    }
+    ctx.restore();
+
+    ctx.strokeStyle = 'rgba(0,0,0,0.16)';
+    ctx.lineWidth = 1;
+    roundedRect(ctx, bx, by, bw, bh, 2);
+    ctx.stroke();
+
+    ctx.restore();
+  }
+
+  function drawBannerXStand(ctx, w, h, state, images, finish, shadow) {
+    const isFrameless = finish.id === 'none';
+    const aspect = 3 / 7; // Classic 60×140 / 80×180 exhibition X-stand
+    let bh = h * (isFrameless ? 0.86 : 0.74);
+    let bw = bh * aspect;
+    if (bw > w * 0.44) {
+      bw = w * 0.44;
+      bh = bw / aspect;
+    }
+
+    const bx = -bw / 2;
+    const by = -bh / 2 - (isFrameless ? 0 : h * 0.03);
+    const gromOff = Math.max(8, bw * 0.055);
+    const gromR = Math.max(4, Math.min(7.5, gromOff * 0.55));
+    const hubX = 0;
+    const hubY = by + bh * 0.62;
+    const floorY = by + bh + Math.max(24, bh * 0.095);
+    const isBrass = finish.id === 'brass';
+
+    ctx.save();
+    registerSlotFrame(ctx, currentHitSlot, bx, by, bw, bh);
+
+    // Floor contact shadow
+    const floorGrad = ctx.createRadialGradient(0, floorY, 6, 0, floorY, bw * 0.9);
+    floorGrad.addColorStop(0, `rgba(0,0,0,${Math.min(0.42, shadow * 0.38)})`);
+    floorGrad.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = floorGrad;
+    ctx.beginPath();
+    ctx.ellipse(0, floorY, bw * 0.9, Math.max(11, bh * 0.032), 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Rear fiberglass / aluminum X-stand legs behind banner
+    if (!isFrameless) {
+      const legColor = finish.light ? '#3e4147' : '#25262a';
+      ctx.save();
+      ctx.strokeStyle = legColor;
+      ctx.lineWidth = Math.max(4, bw * 0.022);
+      ctx.lineCap = 'round';
+      // Lower left & right floor legs
+      ctx.beginPath();
+      ctx.moveTo(hubX, hubY);
+      ctx.lineTo(bx - bw * 0.05, floorY);
+      ctx.moveTo(hubX, hubY);
+      ctx.lineTo(bx + bw * 1.05, floorY);
+      // Rear tripod stabilizer leg
+      ctx.moveTo(hubX, hubY);
+      ctx.lineTo(hubX + bw * 0.14, floorY - bh * 0.02);
+      ctx.stroke();
+
+      // Rubber foot caps
+      ctx.fillStyle = '#121315';
+      for (const [fx, fy] of [[bx - bw * 0.05, floorY], [bx + bw * 1.05, floorY], [hubX + bw * 0.14, floorY - bh * 0.02]]) {
+        ctx.beginPath();
+        ctx.arc(fx, fy, Math.max(3.5, bw * 0.022), 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Upper flexible tension arms aligned straight into corner grommets
+      ctx.lineWidth = Math.max(3, bw * 0.017);
+      ctx.beginPath();
+      ctx.moveTo(hubX, hubY);
+      ctx.lineTo(bx + gromOff, by + gromOff);
+      ctx.moveTo(hubX, hubY);
+      ctx.lineTo(bx + bw - gromOff, by + gromOff);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Banner vinyl sheet held taut
+    applyShadow(ctx, shadow * 0.88, 0, bh * 0.032, bw * 0.22, 1.0);
+    roundedRect(ctx, bx, by, bw, bh, 3);
+    ctx.fillStyle = '#f8f7f4';
+    ctx.fill();
+    clearShadow(ctx);
+
+    ctx.save();
+    roundedRect(ctx, bx, by, bw, bh, 3);
+    ctx.clip();
+    drawImageInRect(ctx, images.slots.main, bx, by, bw, bh, state.slotMedia.main, '#f2efe9');
+    drawSurfaceTexture(ctx, bx, by, bw, bh, 'vinyl', 0.11);
+
+    // Subtle diagonal X tension lighting
+    const tension = ctx.createLinearGradient(bx, by, bx + bw, by + bh);
+    tension.addColorStop(0, 'rgba(255,255,255,0.1)');
+    tension.addColorStop(0.5, 'rgba(0,0,0,0.03)');
+    tension.addColorStop(1, 'rgba(0,0,0,0.11)');
+    ctx.fillStyle = tension;
+    ctx.fillRect(bx, by, bw, bh);
+
+    if (state.showGuides) {
+      const sp = gromOff * 2.1;
+      ctx.strokeStyle = 'rgba(212, 124, 84, 0.95)';
+      ctx.lineWidth = 2;
+      ctx.setLineDash([7, 5]);
+      ctx.strokeRect(bx + sp, by + sp, bw - sp * 2, bh - sp * 2);
+      ctx.setLineDash([]);
+      ctx.fillStyle = '#ff9c6e';
+      ctx.font = `600 ${Math.round(Math.max(8, bw * 0.048))}px "JetBrains Mono", monospace`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'top';
+      ctx.fillText('CORNER HOOK SAFE', 0, by + sp + 8);
+    }
+    ctx.restore();
+
+    ctx.strokeStyle = 'rgba(0,0,0,0.16)';
+    ctx.lineWidth = 1;
+    roundedRect(ctx, bx, by, bw, bh, 3);
+    ctx.stroke();
+
+    // 4 Corner grommets + gripping X-stand hook caps
+    if (!isFrameless) {
+      const corners = [
+        [bx + gromOff, by + gromOff, -1, -1],
+        [bx + bw - gromOff, by + gromOff, 1, -1],
+        [bx + gromOff, by + bh - gromOff, -1, 1],
+        [bx + bw - gromOff, by + bh - gromOff, 1, 1],
+      ];
+      corners.forEach(([gx, gy, dx, dy]) => {
+        drawGrommet(ctx, gx, gy, gromR, isBrass);
+        ctx.save();
+        ctx.fillStyle = '#1b1c1f';
+        ctx.beginPath();
+        ctx.arc(gx + dx * gromR * 0.12, gy + dy * gromR * 0.12, Math.max(2, gromR * 0.34), 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = 'rgba(255,255,255,0.32)';
+        ctx.beginPath();
+        ctx.arc(gx + dx * gromR * 0.04, gy - gromR * 0.06, Math.max(0.8, gromR * 0.12), 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      });
+    }
+
+    ctx.restore();
+  }
+
+  function drawBannerAFrame(ctx, w, h, state, images, finish, shadow) {
+    const isFrameless = finish.id === 'none';
+    const aspect = 2 / 3;
+    let pw = Math.min(w * 0.48, h * 0.52);
+    let ph = pw / aspect;
+    if (ph > h * 0.62) {
+      ph = h * 0.62;
+      pw = ph * aspect;
+    }
+
+    const frameT = isFrameless ? 0 : Math.max(12, pw * 0.055);
+    const outerW = pw + frameT * 2;
+    const outerH = ph + frameT * 2;
+    const legH = isFrameless ? 0 : Math.max(36, ph * 0.18);
+    const fx = -outerW / 2;
+    const fy = -(outerH + legH * 0.55) / 2;
+    const px = -pw / 2;
+    const py = fy + frameT;
+    const footY = fy + outerH + legH * 0.72;
+
+    const frameDark = finish.id === 'oak' ? '#8c6942' : (finish.id === 'walnut' ? '#2c1d14' : (finish.light ? '#7c818a' : '#191a1d'));
+    const frameBody = finish.id === 'none' ? '#be9a70' : finish.body;
+    const frameHi = finish.light ? '#ebe7df' : '#4a4e57';
+
+    ctx.save();
+    registerSlotFrame(ctx, currentHitSlot, px, py, pw, ph);
+
+    // Sidewalk floor shadow
+    const floorGrad = ctx.createRadialGradient(0, footY + 6, 8, 0, footY + 6, outerW * 0.85);
+    floorGrad.addColorStop(0, `rgba(0,0,0,${Math.min(0.46, shadow * 0.42)})`);
+    floorGrad.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = floorGrad;
+    ctx.beginPath();
+    ctx.ellipse(outerW * 0.04, footY + 6, outerW * 0.85, Math.max(14, outerH * 0.06), 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Rear angled A-frame easel board peeking out to the right
+    if (!isFrameless) {
+      ctx.save();
+      ctx.fillStyle = frameDark;
+      ctx.beginPath();
+      ctx.moveTo(fx + outerW * 0.55, fy + 6);
+      ctx.lineTo(fx + outerW + outerW * 0.14, fy + outerH * 0.25);
+      ctx.lineTo(fx + outerW + outerW * 0.19, footY - 8);
+      ctx.lineTo(fx + outerW + outerW * 0.12, footY - 4);
+      ctx.lineTo(fx + outerW - frameT * 0.2, fy + outerH * 0.5);
+      ctx.closePath();
+      ctx.fill();
+      // Metal folding spreader chain bar
+      ctx.strokeStyle = 'rgba(200,204,210,0.65)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(fx + outerW - 4, fy + outerH * 0.72);
+      ctx.lineTo(fx + outerW + outerW * 0.14, fy + outerH * 0.78);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Front A-frame legs
+    if (!isFrameless) {
+      const legW = frameT;
+      for (const lx of [fx, fx + outerW - legW]) {
+        const lg = ctx.createLinearGradient(lx, 0, lx + legW, 0);
+        lg.addColorStop(0, frameHi);
+        lg.addColorStop(0.55, frameBody);
+        lg.addColorStop(1, frameDark);
+        ctx.fillStyle = lg;
+        ctx.fillRect(lx, fy + outerH - 6, legW, legH * 0.78);
+        // Rubber floor glide cap
+        ctx.fillStyle = '#18191c';
+        roundedRect(ctx, lx - 1, footY - 6, legW + 2, 8, 2);
+        ctx.fill();
+      }
+    }
+
+    // Main front board frame
+    applyShadow(ctx, shadow, 0, outerH * 0.04, outerH * 0.1, 1.0);
+    if (!isFrameless) {
+      const fg = ctx.createLinearGradient(fx, fy, fx + outerW, fy + outerH);
+      fg.addColorStop(0, frameHi);
+      fg.addColorStop(0.32, frameBody);
+      fg.addColorStop(1, frameDark);
+      roundedRect(ctx, fx, fy, outerW, outerH, 5);
+      ctx.fillStyle = fg;
+      ctx.fill();
+      if (finish.id === 'oak' || finish.id === 'walnut') {
+        ctx.save();
+        roundedRect(ctx, fx, fy, outerW, outerH, 5);
+        ctx.clip();
+        drawWoodTexture(ctx, fx, fy, outerW, outerH, finish.id === 'walnut');
+        ctx.restore();
+      }
+    } else {
+      roundedRect(ctx, px, py, pw, ph, 4);
+      ctx.fillStyle = '#f8f7f4';
+      ctx.fill();
+    }
+    clearShadow(ctx);
+
+    // Poster artwork inside recessed panel
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(px, py, pw, ph);
+    ctx.clip();
+    drawImageInRect(ctx, images.slots.main, px, py, pw, ph, state.slotMedia.main, '#f2efe9');
+    drawSurfaceTexture(ctx, px, py, pw, ph, 'paper', 0.1);
+    drawGlassSheen(ctx, px, py, pw, ph, 0.065);
+    if (state.showGuides) {
+      const sp = Math.max(10, pw * 0.065);
+      ctx.strokeStyle = 'rgba(212, 124, 84, 0.95)';
+      ctx.lineWidth = 2;
+      ctx.setLineDash([7, 5]);
+      ctx.strokeRect(px + sp, py + sp, pw - sp * 2, ph - sp * 2);
+      ctx.setLineDash([]);
+      ctx.fillStyle = '#ff9c6e';
+      ctx.font = `600 ${Math.round(Math.max(8, pw * 0.045))}px "JetBrains Mono", monospace`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'top';
+      ctx.fillText('A-FRAME SAFE AREA', 0, py + sp + 8);
+    }
+    ctx.restore();
+
+    ctx.strokeStyle = 'rgba(0,0,0,0.32)';
+    ctx.lineWidth = 1.4;
+    ctx.strokeRect(px, py, pw, ph);
+
+    ctx.restore();
+  }
+
+  function drawBannerFeather(ctx, w, h, state, images, finish, shadow) {
+    const isFrameless = finish.id === 'none';
+    const aspect = 1 / 2.75;
+    let fh = h * (isFrameless ? 0.86 : 0.77);
+    let fw = fh * aspect;
+    if (fw > w * 0.42) {
+      fw = w * 0.42;
+      fh = fw / aspect;
+    }
+
+    const bx = -fw * 0.48;
+    const by = -fh / 2 - (isFrameless ? 0 : h * 0.03);
+    const poleX = bx;
+    const poleBot = by + fh + (isFrameless ? 0 : h * 0.085);
+    const metalDark = finish.light ? '#4d5259' : '#18191d';
+    const metalMid = finish.light ? '#8d929b' : '#353840';
+
+    const buildFlagPath = () => {
+      ctx.beginPath();
+      ctx.moveTo(bx, by + fh * 0.92);
+      ctx.lineTo(bx, by + fh * 0.24);
+      ctx.quadraticCurveTo(bx + fw * 0.08, by, bx + fw * 0.56, by);
+      ctx.bezierCurveTo(bx + fw * 1.06, by, bx + fw * 1.08, by + fh * 0.34, bx + fw * 0.92, by + fh * 0.68);
+      ctx.quadraticCurveTo(bx + fw * 0.78, by + fh * 0.94, bx, by + fh * 0.96);
+      ctx.closePath();
+    };
+
+    ctx.save();
+    registerSlotFrame(ctx, currentHitSlot, bx, by, fw, fh * 0.96);
+
+    // Ground contact shadow + weighted X-cross base
+    if (!isFrameless) {
+      const sg = ctx.createRadialGradient(poleX, poleBot + 2, 4, poleX, poleBot + 2, fw * 0.85);
+      sg.addColorStop(0, `rgba(0,0,0,${Math.min(0.45, shadow * 0.4)})`);
+      sg.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = sg;
+      ctx.beginPath();
+      ctx.ellipse(poleX, poleBot + 2, fw * 0.85, Math.max(11, fh * 0.028), 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Weighted cross base arms
+      ctx.strokeStyle = metalDark;
+      ctx.lineWidth = Math.max(6, fw * 0.055);
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(poleX - fw * 0.46, poleBot + 2);
+      ctx.lineTo(poleX + fw * 0.46, poleBot - 2);
+      ctx.moveTo(poleX - fw * 0.22, poleBot - fw * 0.08);
+      ctx.lineTo(poleX + fw * 0.22, poleBot + fw * 0.08);
+      ctx.stroke();
+
+      // Spindle pole rising from cross base to flag pocket
+      ctx.strokeStyle = metalMid;
+      ctx.lineWidth = Math.max(5, fw * 0.036);
+      ctx.beginPath();
+      ctx.moveTo(poleX, poleBot);
+      ctx.lineTo(poleX, by + fh * 0.88);
+      ctx.stroke();
+    }
+
+    // Feather flag body with soft drop shadow
+    applyShadow(ctx, shadow * 0.85, fw * 0.06, fh * 0.03, fw * 0.28, 1.0);
+    buildFlagPath();
+    ctx.fillStyle = '#f8f7f4';
+    ctx.fill();
+    clearShadow(ctx);
+
+    ctx.save();
+    buildFlagPath();
+    ctx.clip();
+    drawImageInRect(ctx, images.slots.main, bx, by, fw * 1.05, fh, state.slotMedia.main, '#eeebe4');
+    drawSurfaceTexture(ctx, bx, by, fw * 1.05, fh, 'fabric', 0.14);
+
+    // Outdoor waving breeze lighting ripple
+    const wave = ctx.createLinearGradient(bx, by, bx + fw, by + fh * 0.7);
+    wave.addColorStop(0, 'rgba(0,0,0,0.16)');
+    wave.addColorStop(0.22, 'rgba(255,255,255,0.14)');
+    wave.addColorStop(0.52, 'rgba(0,0,0,0.06)');
+    wave.addColorStop(0.78, 'rgba(255,255,255,0.1)');
+    wave.addColorStop(1, 'rgba(0,0,0,0.14)');
+    ctx.fillStyle = wave;
+    ctx.fillRect(bx, by, fw * 1.1, fh);
+
+    // Reinforced dark left pole-sleeve seam
+    if (!isFrameless) {
+      const sleeveW = Math.max(8, fw * 0.08);
+      ctx.fillStyle = 'rgba(18,19,22,0.88)';
+      ctx.fillRect(bx, by, sleeveW, fh);
+      ctx.strokeStyle = 'rgba(255,255,255,0.28)';
+      ctx.lineWidth = 1;
+      ctx.setLineDash([4, 3]);
+      ctx.beginPath();
+      ctx.moveTo(bx + sleeveW - 2, by + 10);
+      ctx.lineTo(bx + sleeveW - 2, by + fh * 0.94);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+
+    if (state.showGuides) {
+      ctx.strokeStyle = 'rgba(212, 124, 84, 0.95)';
+      ctx.lineWidth = 2;
+      ctx.setLineDash([7, 5]);
+      ctx.strokeRect(bx + fw * 0.14, by + fh * 0.12, fw * 0.62, fh * 0.64);
+      ctx.setLineDash([]);
+      ctx.fillStyle = '#ff9c6e';
+      ctx.font = `600 ${Math.round(Math.max(8, fw * 0.055))}px "JetBrains Mono", monospace`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'top';
+      ctx.fillText('SAFE ZONE', bx + fw * 0.45, by + fh * 0.14);
+    }
+    ctx.restore();
+
+    ctx.strokeStyle = 'rgba(0,0,0,0.16)';
+    ctx.lineWidth = 1;
+    buildFlagPath();
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawBannerLightbox(ctx, w, h, state, images, finish, shadow) {
+    const isFrameless = finish.id === 'none';
+    const aspect = 2 / 3;
+    let ph = h * (isFrameless ? 0.86 : 0.72);
+    let pw = ph * aspect;
+    if (pw > w * 0.62) {
+      pw = w * 0.62;
+      ph = pw / aspect;
+    }
+
+    const bezel = isFrameless ? 0 : Math.max(12, pw * 0.058);
+    const outerW = pw + bezel * 2;
+    const outerH = ph + bezel * 2;
+    const footH = isFrameless ? 0 : Math.max(24, ph * 0.082);
+    const px = -pw / 2;
+    const py = -(outerH + footH * 0.6) / 2 + bezel;
+    const fx = px - bezel;
+    const fy = py - bezel;
+
+    const aluDark = finish.light ? '#686d75' : '#141518';
+    const aluMid = finish.light ? '#a7acb5' : '#282a30';
+    const aluHi = finish.light ? '#eff1f5' : '#585c66';
+
+    ctx.save();
+    registerSlotFrame(ctx, currentHitSlot, px, py, pw, ph);
+
+    // Pedestal base foot shadow
+    if (!isFrameless) {
+      const floorY = fy + outerH + footH;
+      const fg = ctx.createRadialGradient(0, floorY, 8, 0, floorY, outerW * 0.78);
+      fg.addColorStop(0, `rgba(0,0,0,${Math.min(0.48, shadow * 0.45)})`);
+      fg.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = fg;
+      ctx.beginPath();
+      ctx.ellipse(0, floorY, outerW * 0.78, Math.max(12, footH * 0.45), 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Pedestal neck & floor plate
+      const neckW = outerW * 0.36;
+      const plateW = outerW * 0.68;
+      ctx.fillStyle = aluDark;
+      ctx.fillRect(-neckW / 2, fy + outerH, neckW, footH * 0.65);
+      roundedRect(ctx, -plateW / 2, fy + outerH + footH * 0.58, plateW, footH * 0.42, 4);
+      ctx.fillStyle = aluMid;
+      ctx.fill();
+    }
+
+    // Subtle illuminated ambient halo cast by backlit citylight poster
+    if (shadow > 0) {
+      ctx.save();
+      ctx.shadowColor = 'rgba(255, 248, 225, 0.24)';
+      ctx.shadowBlur = Math.max(24, pw * 0.14);
+      roundedRect(ctx, fx, fy, outerW, outerH, 8);
+      ctx.fillStyle = aluDark;
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // Heavy extruded aluminum lightbox housing
+    applyShadow(ctx, shadow, 0, outerH * 0.045, outerH * 0.12, 1.05);
+    if (!isFrameless) {
+      const mg = ctx.createLinearGradient(fx, fy, fx + outerW, fy + outerH);
+      mg.addColorStop(0, aluHi);
+      mg.addColorStop(0.28, aluMid);
+      mg.addColorStop(1, aluDark);
+      roundedRect(ctx, fx, fy, outerW, outerH, 8);
+      ctx.fillStyle = mg;
+      ctx.fill();
+    } else {
+      roundedRect(ctx, px, py, pw, ph, 4);
+      ctx.fillStyle = '#ffffff';
+      ctx.fill();
+    }
+    clearShadow(ctx);
+
+    // Backlit poster graphic
+    ctx.save();
+    roundedRect(ctx, px, py, pw, ph, 2);
+    ctx.clip();
+    drawImageInRect(ctx, images.slots.main, px, py, pw, ph, state.slotMedia.main, '#f5f2eb');
+
+    // Warm edge-diffused backlight glow
+    const glow = ctx.createRadialGradient(0, py + ph * 0.45, pw * 0.08, 0, py + ph * 0.5, ph * 0.72);
+    glow.addColorStop(0, 'rgba(255, 252, 242, 0.11)');
+    glow.addColorStop(1, 'rgba(0, 0, 0, 0.12)');
+    ctx.fillStyle = glow;
+    ctx.fillRect(px, py, pw, ph);
+
+    // Crisp glass front diagonal reflection
+    drawGlassSheen(ctx, px, py, pw, ph, 0.11);
+
+    if (state.showGuides) {
+      const sp = Math.max(12, pw * 0.06);
+      ctx.strokeStyle = 'rgba(212, 124, 84, 0.95)';
+      ctx.lineWidth = 2;
+      ctx.setLineDash([7, 5]);
+      ctx.strokeRect(px + sp, py + sp, pw - sp * 2, ph - sp * 2);
+      ctx.setLineDash([]);
+      ctx.fillStyle = '#ff9c6e';
+      ctx.font = `600 ${Math.round(Math.max(8, pw * 0.045))}px "JetBrains Mono", monospace`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'top';
+      ctx.fillText('LIGHTBOX VISIBLE AREA', 0, py + sp + 8);
+    }
+    ctx.restore();
+
+    // Inner recessed dark rubber gasket
+    if (!isFrameless) {
+      ctx.strokeStyle = 'rgba(0,0,0,0.55)';
+      ctx.lineWidth = 2;
+      roundedRect(ctx, px, py, pw, ph, 2);
+      ctx.stroke();
+    }
+
+    ctx.restore();
+  }
+
   function drawFlyerFlatlay(ctx, w, h, state, images, finish, shadow) {
     const aspect = 210 / 297; // True ISO A4 ratio
     let fh = h * 0.78;
@@ -2918,6 +4434,7 @@ window.StageRenderer = (() => {
     ctx.rect(-fw / 2, -fh / 2, fw, fh);
     ctx.clip();
     drawImageInRect(ctx, images.slots.main, -fw / 2, -fh / 2, fw, fh, state.slotMedia.main, '#f5f1e9');
+    drawSurfaceTexture(ctx, -fw / 2, -fh / 2, fw, fh, 'paper', 0.14);
 
     // Subtle paper directional light curl
     const curl = ctx.createLinearGradient(-fw / 2, -fh / 2, fw / 2, fh / 2);
@@ -2974,6 +4491,7 @@ window.StageRenderer = (() => {
 
     // Flyer sheet inside stand
     ctx.save();
+    registerSlotFrame(ctx, currentHitSlot, -fw / 2, fy, fw, fh);
     applyShadow(ctx, shadow * 0.8, 0, fh * 0.03, fh * 0.08, 0.9);
     ctx.fillStyle = '#faf7f1';
     roundedRect(ctx, -fw / 2, fy, fw, fh, 3);
@@ -2984,6 +4502,7 @@ window.StageRenderer = (() => {
     roundedRect(ctx, -fw / 2, fy, fw, fh, 3);
     ctx.clip();
     drawImageInRect(ctx, images.slots.main, -fw / 2, fy, fw, fh, state.slotMedia.main, '#f5f1e9');
+    drawSurfaceTexture(ctx, -fw / 2, fy, fw, fh, 'paper', 0.12);
     drawGlassSheen(ctx, -fw / 2, fy, fw, fh, 0.09);
     ctx.restore();
 
@@ -3047,6 +4566,7 @@ window.StageRenderer = (() => {
     const cx = -cardW / 2;
     const cy = ey - cardH * 0.56;
     ctx.save();
+    registerSlotFrame(ctx, currentHitSlot, cx, cy, cardW, cardH);
     applyShadow(ctx, shadow * 0.75, 0, 10, 26, 0.95);
     roundedRect(ctx, cx, cy, cardW, cardH, 4);
     ctx.fillStyle = '#faf7f1';
@@ -3057,6 +4577,7 @@ window.StageRenderer = (() => {
     roundedRect(ctx, cx, cy, cardW, cardH, 4);
     ctx.clip();
     drawImageInRect(ctx, images.slots.main, cx, cy, cardW, cardH, state.slotMedia.main, '#f5f1e9');
+    drawSurfaceTexture(ctx, cx, cy, cardW, cardH, 'paper', 0.13);
     ctx.restore();
     ctx.restore();
 
@@ -3142,6 +4663,7 @@ window.StageRenderer = (() => {
     }
 
     tile(x, y, leftW, bh, '#f7f4ed', `PRIMARY / LIGHT · #F7F4ED`, 'rgba(20,18,16,0.52)');
+    registerSlotFrame(ctx, currentHitSlot, x, y, leftW, bh);
     tile(rightX, y, rightW, rightH, '#161618', `DARK · #161618`, 'rgba(244,242,236,0.54)');
     tile(rightX, y + rightH + gap, rightW, rightH, accent, `ACCENT · ${accent.toUpperCase()}`, window.StagePalette.isLightColor(accent) ? 'rgba(20,18,16,0.6)' : 'rgba(255,255,255,0.65)');
   }
@@ -3174,7 +4696,10 @@ window.StageRenderer = (() => {
       const meta = metaOverride || {};
       const handleText = (meta.handle || handleOverride || state.captionTitle || 'studio').replace(/^@/, '');
       const isLiked = Boolean(meta.liked);
+      const isSaved = Boolean(meta.saved);
       const isVerified = meta.verified !== undefined ? Boolean(meta.verified) : false;
+      const showRing = meta.storyRing !== undefined ? Boolean(meta.storyRing) : true;
+      const gridAvatarImg = resolveAvatarImage(images, meta, state);
 
       roundedRect(ctx, x, y, w, h, r);
       ctx.fillStyle = bg;
@@ -3182,30 +4707,32 @@ window.StageRenderer = (() => {
       ctx.save();
       roundedRect(ctx, x, y, w, h, r);
       ctx.clip();
-      // Header dot & per-cell handle
-      const avR = headH * 0.28;
-      ctx.fillStyle = state.palette?.[0] || '#d47c54';
-      ctx.beginPath();
-      ctx.arc(x + headH * 0.52, y + headH / 2, avR, 0, Math.PI * 2);
-      ctx.fill();
-      const nameFont = Math.max(8, Math.round(headH * 0.33));
+      // Header avatar ring & per-cell handle
+      const pad = Math.max(8, headH * 0.3);
+      const avR = headH * 0.3;
+      const avX = x + pad + avR;
+      const avY = y + headH / 2;
+      const cleanHandle = toHandle(handleText).replace('@', '');
+      drawIGStoryAvatar(ctx, avX, avY, avR, bg, state.palette?.[0] || '#d47c54', (cleanHandle || 'S').charAt(0), showRing, gridAvatarImg);
+
+      const nameFont = Math.max(8, Math.round(headH * 0.31));
+      const nameX = avX + avR + Math.max(5, headH * 0.22);
+      const handleMaxW = Math.max(20, w - (nameX - x) - pad - headH * (isVerified ? 1.15 : 0.7));
       ctx.fillStyle = ink;
       ctx.font = `600 ${nameFont}px "Plus Jakarta Sans", sans-serif`;
       ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
-      const cleanHandle = toHandle(handleText).replace('@', '');
-      ctx.fillText(cleanHandle, x + headH * 0.94, y + headH / 2 + 0.5, w - headH * 1.9);
+      ctx.fillText(cleanHandle, nameX, avY + 0.5, handleMaxW);
 
       if (isVerified) {
-        const hw = Math.min(w - headH * 1.9, ctx.measureText(cleanHandle).width);
-        const vr = Math.max(3.5, nameFont * 0.38);
-        const vx = x + headH * 0.94 + hw + vr + 4;
-        const vy = y + headH / 2;
-        ctx.fillStyle = '#0095f6';
-        ctx.beginPath();
-        ctx.arc(vx, vy, vr, 0, Math.PI * 2);
-        ctx.fill();
+        const hw = Math.min(handleMaxW, ctx.measureText(cleanHandle).width);
+        const badgeSize = Math.max(7.5, nameFont * 0.88);
+        drawIGVerified(ctx, nameX + hw + badgeSize * 0.5 + 3, avY, badgeSize);
       }
+
+      const moreSize = Math.max(10, Math.min(headH * 0.52, w * 0.068));
+      drawIGMoreDots(ctx, x + w - pad - moreSize * 0.35, avY, moreSize, ink);
+
       // Clipped artwork
       ctx.save();
       ctx.beginPath();
@@ -3213,33 +4740,33 @@ window.StageRenderer = (() => {
       ctx.clip();
       drawImageInRect(ctx, img, x, y + headH, w, imgH, media, dark ? '#1d1d20' : '#f1ede5');
       ctx.restore();
-      // Footer line & heart/likes
+      // Footer line & authentic Instagram action icons
       const fy = y + headH + imgH;
       ctx.fillStyle = bg;
       ctx.fillRect(x, fy, w, footH);
       ctx.fillStyle = dark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.06)';
       ctx.fillRect(x, fy, w, 1);
 
-      const heartX = x + headH * 0.48;
-      const heartY = fy + footH * 0.48;
-      const hs = Math.max(4, footH * 0.22);
-      ctx.beginPath();
-      ctx.moveTo(heartX, heartY + hs * 0.5);
-      ctx.bezierCurveTo(heartX - hs * 0.72, heartY - hs * 0.14, heartX - hs * 0.38, heartY - hs * 0.65, heartX, heartY - hs * 0.18);
-      ctx.bezierCurveTo(heartX + hs * 0.38, heartY - hs * 0.65, heartX + hs * 0.72, heartY - hs * 0.14, heartX, heartY + hs * 0.5);
-      if (isLiked) {
-        ctx.fillStyle = '#ed4956';
-        ctx.fill();
-      } else {
-        ctx.strokeStyle = ink;
-        ctx.lineWidth = 1.4;
-        ctx.stroke();
+      const iconSize = Math.max(10, Math.min(footH * 0.44, w * 0.068));
+      const iconStep = iconSize * 1.48;
+      const iconY = fy + footH * 0.5;
+      const hx = x + pad + iconSize * 0.48;
+      drawIGHeart(ctx, hx, iconY, iconSize, ink, isLiked);
+      drawIGComment(ctx, hx + iconStep, iconY, iconSize, ink, 2.0);
+      drawIGShare(ctx, hx + iconStep * 2, iconY, iconSize, ink, 2.0);
+      drawIGBookmark(ctx, x + w - pad - iconSize * 0.45, iconY, iconSize, ink, isSaved, 2.0);
+
+      if (meta.likes) {
+        const likesX = hx + iconStep * 2 + iconSize * 0.85;
+        const maxLikesW = (x + w - pad - iconSize * 0.95) - likesX;
+        if (maxLikesW > 26) {
+          ctx.fillStyle = ink;
+          ctx.font = `600 ${Math.max(7, Math.round(footH * 0.28))}px "Plus Jakarta Sans", sans-serif`;
+          ctx.textAlign = 'left';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(meta.likes, likesX, iconY + 0.5, maxLikesW);
+        }
       }
-      ctx.fillStyle = muted;
-      ctx.font = `500 ${Math.max(7.5, Math.round(footH * 0.31))}px "Plus Jakarta Sans", sans-serif`;
-      ctx.textAlign = 'left';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(meta.likes || '○  ↗', heartX + hs * 1.9, fy + footH * 0.5, w - headH * 1.3);
       ctx.restore();
       return;
     }
@@ -3953,6 +5480,15 @@ window.StageRenderer = (() => {
         currentHitSlot = 'main';
         ctx.save();
         ctx.translate(width / 2 + sceneOffX, height / 2 + captionShiftY + sceneOffY);
+        const tiltXRad = ((renderState.tiltX || 0) * Math.PI) / 180;
+        const tiltYRad = ((renderState.tiltY || 0) * Math.PI) / 180;
+        if (tiltXRad || tiltYRad) {
+          const sx = Math.max(0.84, Math.cos(tiltYRad * 0.72));
+          const sy = Math.max(0.84, Math.cos(tiltXRad * 0.72));
+          const kx = Math.sin(tiltYRad) * 0.24;
+          const ky = Math.sin(tiltXRad) * 0.24;
+          ctx.transform(sx, ky, kx, sy, 0, 0);
+        }
         ctx.rotate(rad);
         ctx.scale(scaleFactor, scaleFactor);
 
@@ -3970,8 +5506,16 @@ window.StageRenderer = (() => {
           case 'ig-post':         drawIGPost(ctx, width, height, renderState, images, finish, shadow); break;
           case 'ig-story':        drawIGStory(ctx, width, height, renderState, images, finish, shadow); break;
           case 'ig-carousel':     drawIGCarousel(ctx, width, height, renderState, images, finish, shadow); break;
-          case 'banner-linkedin': drawBannerLinkedIn(ctx, width, height, renderState, images, finish, shadow); break;
-          case 'banner-social':   drawBannerSocial(ctx, width, height, renderState, images, finish, shadow); break;
+          case 'banner-linkedin':  drawBannerLinkedIn(ctx, width, height, renderState, images, finish, shadow); break;
+          case 'banner-social':    drawBannerSocial(ctx, width, height, renderState, images, finish, shadow); break;
+          case 'banner-outdoor':   drawBannerOutdoor(ctx, width, height, renderState, images, finish, shadow); break;
+          case 'banner-billboard': drawBannerBillboard(ctx, width, height, renderState, images, finish, shadow); break;
+          case 'banner-rollup':    drawBannerRollup(ctx, width, height, renderState, images, finish, shadow); break;
+          case 'banner-hanging':   drawBannerHanging(ctx, width, height, renderState, images, finish, shadow); break;
+          case 'banner-xstand':    drawBannerXStand(ctx, width, height, renderState, images, finish, shadow); break;
+          case 'banner-aframe':    drawBannerAFrame(ctx, width, height, renderState, images, finish, shadow); break;
+          case 'banner-feather':   drawBannerFeather(ctx, width, height, renderState, images, finish, shadow); break;
+          case 'banner-lightbox':  drawBannerLightbox(ctx, width, height, renderState, images, finish, shadow); break;
           case 'flyer-flatlay':   drawFlyerFlatlay(ctx, width, height, renderState, images, finish, shadow); break;
           case 'flyer-stand':     drawFlyerStand(ctx, width, height, renderState, images, finish, shadow); break;
           case 'invite-card':     drawInviteCard(ctx, width, height, renderState, images, finish, shadow); break;

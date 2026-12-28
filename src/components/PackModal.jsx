@@ -75,7 +75,7 @@ export default function PackModal({
               Portfolio Deck (4)
             </button>
             <button type="button" className={`seg-btn${packMode === 'campaign' ? ' active' : ''}`} onClick={() => onModeChange('campaign')}>
-              All-Sizes Campaign (6)
+              All-Sizes Campaign ({packMode === 'campaign' ? slides.length : 8})
             </button>
           </div>
         </div>
@@ -88,7 +88,7 @@ export default function PackModal({
 
         <div className="modal-footer">
           <span className="mono-meta" id="pack-status">
-            {packMode === 'campaign' ? '6 native-size assets (PNG or single PDF)' : `4 portfolio slides · ${r.width}×${r.height}`}
+            {packMode === 'campaign' ? `${slides.length} native-size assets (PNG or single PDF)` : `${slides.length} portfolio slides · ${r.width}×${r.height}`}
           </span>
           <div className="modal-actions">
             <button type="button" className="ghost-btn" id="pack-cancel-btn" onClick={onClose}>Cancel</button>

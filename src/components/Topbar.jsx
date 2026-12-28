@@ -11,10 +11,16 @@ const CORE_RATIOS = [
 ];
 
 const EXTRA_RATIOS = [
-  { section: 'Banners', items: [
+  { section: 'Digital Banners', items: [
     { id: 'linkedin', label: 'LinkedIn Banner', meta: '1584×396' },
     { id: 'youtube', label: 'YouTube Art', meta: '2560×1440' },
     { id: 'twitter', label: 'X / Header Banner', meta: '1500×500' },
+  ]},
+  { section: 'Outdoor & Event Banners', items: [
+    { id: 'outdoor-vinyl', label: 'Outdoor Vinyl', meta: '2500×1000' },
+    { id: 'billboard', label: 'Highway Billboard', meta: '2400×1000' },
+    { id: 'rollup', label: 'Roll-Up Stand', meta: '850×2000' },
+    { id: 'pole-banner', label: 'Pole Banner', meta: '600×1320' },
   ]},
   { section: 'Print & Cards', items: [
     { id: 'a4', label: 'A4 Flyer', meta: '1240×1754' },

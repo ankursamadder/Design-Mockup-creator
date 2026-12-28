@@ -340,15 +340,20 @@ export async function getResolvedImagesForExport(pageState, assets) {
   };
 
   const neededIds = new Set();
+  if (pageState.avatarAssetId) neededIds.add(pageState.avatarAssetId);
   ALL_SLOT_KEYS.forEach((slotId) => {
     const asset = getAssetById(assets, pageState.slots[slotId]);
     if (asset) neededIds.add(asset.id);
+    const metaAv = pageState.slotMeta?.[slotId]?.avatarAssetId;
+    if (metaAv) neededIds.add(metaAv);
   });
   (pageState.elements || []).forEach((el) => {
     if (el.assetId) neededIds.add(el.assetId);
+    if (el.meta?.avatarAssetId) neededIds.add(el.meta.avatarAssetId);
   });
   (pageState.overlays || []).forEach((ov) => {
     if (ov.assetId) neededIds.add(ov.assetId);
+    if (ov.meta?.avatarAssetId) neededIds.add(ov.meta.avatarAssetId);
   });
 
   await Promise.all(Array.from(neededIds).map((id) => resolveAssetOriginal(assets.find((a) => a.id === id))));
